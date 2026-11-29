@@ -4931,6 +4931,8 @@ MachineRehomeExportBody = typing.TypedDict("MachineRehomeExportBody", {
     "binding": "MachineRehomeBinding",
     "action": "MachineAction",
     "deadline": "str",
+    "report_source_stop": "typing.NotRequired[bool]",
+    "source_branch": "typing.NotRequired[BranchBody | None]",
 })
 
 # MachineRehomeReceiveBody is the target's hop. Its action still names the source
@@ -4939,6 +4941,8 @@ MachineRehomeReceiveBody = typing.TypedDict("MachineRehomeReceiveBody", {
     "binding": "MachineRehomeBinding",
     "action": "MachineAction",
     "deadline": "str",
+    "report_source_stop": "typing.NotRequired[bool]",
+    "source_branch": "typing.NotRequired[BranchBody | None]",
     "blob": "str",
 })
 
@@ -4949,6 +4953,8 @@ StreamRehomeExport = typing.TypedDict("StreamRehomeExport", {
     "binding": "MachineRehomeBinding",
     "action": "MachineAction",
     "deadline": "str",
+    "report_source_stop": "typing.NotRequired[bool]",
+    "source_branch": "typing.NotRequired[BranchBody | None]",
 })
 
 # StreamRehomeReceive offers the target's receive hop with the sealed export.
@@ -4958,6 +4964,8 @@ StreamRehomeReceive = typing.TypedDict("StreamRehomeReceive", {
     "binding": "MachineRehomeBinding",
     "action": "MachineAction",
     "deadline": "str",
+    "report_source_stop": "typing.NotRequired[bool]",
+    "source_branch": "typing.NotRequired[BranchBody | None]",
     "blob": "str",
 })
 
@@ -4970,6 +4978,7 @@ MachineRehomeAnswer = typing.TypedDict("MachineRehomeAnswer", {
     "size": "typing.NotRequired[int]",
     "cwd": "typing.NotRequired[str]",
     "compacted": "typing.NotRequired[bool]",
+    "source_stopped": "typing.NotRequired[bool]",
     "standing": "typing.NotRequired[AccountSpend | None]",
 })
 
@@ -5014,9 +5023,14 @@ MachineRemovalAnswer = typing.TypedDict("MachineRemovalAnswer", {
 # alone: "held" while the door holds the machine's HPKE public key, "none" while it holds none, so
 # the agent posts it again (key-account-move design §Machine keys); absent when the answering door
 # predates machine keys.
+#
+# HeldBranches is the census's too: the branches of the census's repository that a session enrolled
+# now executes a card on, whose worktrees the machine's reaper keeps. Absent when the door could not
+# read them, or predates them; empty when nothing is held.
 MachineReportAnswer = typing.TypedDict("MachineReportAnswer", {
     "status": "str",
     "machine_key": "typing.NotRequired[str]",
+    "held_branches": "typing.NotRequired[list[str] | None]",
 })
 
 # MachineSandbox is what a machine's census says of its sandboxing (doc 209 §4.3). Enabled says

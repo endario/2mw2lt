@@ -1270,7 +1270,7 @@ A Claude Code session that stopped on its limit, or is about to, can continue on
 on the same machine, or an explicitly named machine, with its conversation, name and card:
 
 ```bash
-say "rehome: token @lease <session> to [vendor <vendor>] <account> [machine <name>] [model <model>] [effort <level>] [compact [without checkpoint]] because <why>"
+say "rehome: token @lease <session> to [vendor <vendor>] <account> [machine <name>] [model <model>] [effort <level>] [compact [without checkpoint]] [working] because <why>"
 ```
 
 For `rehome:`, name the account by its stable team number under its vendor, or by the team owner's
@@ -1283,8 +1283,11 @@ resumes on the launcher's defaults.
 `machine <name>` goes after the account; quote a name with spaces. Before asking, read both
 machines' census capabilities (`rehome_protocol: 1`) and the target's `rehome_imports` and launcher
 accounts. An agent without `rehome_protocol: 1` is refused; `machine auto` and `within` are not
-served. No machine, or an explicit source machine, keeps the same-machine path. Cross-machine
-moves require a clean source worktree on a branch whose HEAD matches the branch pushed to `origin`.
+served. No machine, or an explicit source machine, keeps the same-machine path. A cross-machine move
+automatically saves dirty or unpushed work on `wip/rehome-<action id>` when the source checkout
+passes the workspace's rescue publishing checks. The resumed session works on that branch.
+Bring the rescued work back onto the card's branch to continue an existing pull request.
+An offline source requires a fresh launch from a checkpoint.
 After export, the source transcript stays in manual quarantine, outside automatic same-machine
 recovery. A failed move restores the coordinator's assignment, not the source transcript;
 recovering that copy is manual. `rehomed` requires the resumed session's own bind, not just a
@@ -1293,8 +1296,9 @@ the real throwaway-session proof are the seat's decision. Follow the
 rehome runbook for the
 throwaway roundtrip, receipt and bind checks, return preparation and per-leg rollback.
 
-Prefer it to a pack-up whenever an account on that machine has runway. The session must
-be out of its turn: a busy one is refused, and stopping one early is your deliberate call.
+Prefer it to a pack-up whenever an account on that machine has runway. An active turn
+is refused unless you explicitly ask with `working`. A cross-machine move can also stop a source
+the coordinator already reads as stuck or unable to act.
 `compact` runs on the account it leaves, so ask for it only while that account can still run it,
 and never on one already stopped by its limit; compact on the new account afterwards with
 `control:` instead. A move across Anthropic organizations keeps the conversation but not the

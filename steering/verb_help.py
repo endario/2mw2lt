@@ -41,7 +41,7 @@ _RAW_FORMS = {
     "effort": ["effort: token <lease token> <item> <level>"],
     "wake": ["wake: token <lease token> <session> because <reason>"],
     "control": ["control: token <lease token> <session> effort <level> because <reason>", "control: token <lease token> <session> model <model> because <reason>", "control: token <lease token> <session> compact [without checkpoint] because <reason>"],
-    "rehome": ["rehome: token <lease token> <session> to [vendor <vendor>] <account> [machine <name>] [model <model>] [effort <level>] [compact [without checkpoint]] because <reason>"],
+    "rehome": ["rehome: token <lease token> <session> to [vendor <vendor>] <account> [machine <name>] [model <model>] [effort <level>] [compact [without checkpoint]] [working] because <reason>"],
     "interrupt": ["interrupt: token <lease token> <session> [working] because <reason>"],
     "respond": ["respond: token <lease token> <session> <need> deny because <reason>", "respond: token <lease token> <session> <need> esc because <reason>", "respond: token <lease token> <session> <need> answer <option label>[; <option label>...] because <reason>"],
     "park": ["park: token <lease token> <session> [until <time or duration>] because <reason>"],

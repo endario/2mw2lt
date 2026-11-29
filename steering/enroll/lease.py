@@ -97,6 +97,7 @@ _ACTION = {
                          r"(?:\s+machine\s+(?P<machine>\"[^\"\n]{1,64}\"|'[^'\n]{1,64}'|[^\s\"']{1,64}))?"
                          r"(?:\s+model\s+(?P<model>\S{1,128}))?(?:\s+effort\s+(?P<effort>low|medium|high|xhigh|max))?"
                          r"(?P<compact>\s+compact(?:\s+without\s+checkpoint)?)?"
+                         r"(?:\s+(?P<working>working))?"
                          r"\s+because\s+(?P<reason>\S.*?)\s*$", re.S),
     # A park stops an idle session's process and keeps its enrolment, for a wake to resume it.
     "park": re.compile(r"^park:\s*token\s+@lease\s+(?P<to>\S+)(?:\s+until\s+(?P<until>\S+))?\s+because\s+(?P<reason>\S.*?)\s*$", re.S),
@@ -111,7 +112,7 @@ _ACTION_USAGE = {
     "wake": "wake: token @lease <session> because <reason>",
     "control": "control: token @lease <session> effort <level> | model <model> | compact [without checkpoint] because <reason>",
     "retire": "retire: token @lease <session> [to <successor>] because <reason>",
-    "rehome": "rehome: token @lease <session> to [vendor <vendor>] <account> [machine <name>] [model <model>] [effort <level>] [compact [without checkpoint]] because <reason>",
+    "rehome": "rehome: token @lease <session> to [vendor <vendor>] <account> [machine <name>] [model <model>] [effort <level>] [compact [without checkpoint]] [working] because <reason>",
     "park": "park: token @lease <session> [until <time or duration>] because <reason>",
 }
 # The seat's keep of a session it leaves idle on purpose, with its plan, and the keep's clearing
@@ -431,7 +432,7 @@ def _go_action(rec: dict, verb: str, line: str, key: str) -> tuple[int, str, boo
         labels = [unquote(l) for l in raw]
         body["kind"] = "answer"
         body["answer"] = {"need": m["need"].lower(), "choice": m["choice"] or "answer", **({"labels": labels} if labels else {})}
-    if verb == "interrupt" and m["working"]:
+    if verb in ("interrupt", "rehome") and m["working"]:
         body["interrupt_working"] = True
     if verb == "control":
         body["value"] = " ".join(m["value"].split())
