@@ -1296,12 +1296,12 @@ the real throwaway-session proof are the seat's decision. Follow the
 rehome runbook for the
 throwaway roundtrip, receipt and bind checks, return preparation and per-leg rollback.
 
-Prefer it to a pack-up whenever an account on that machine has runway. An active turn
-is refused unless you explicitly ask with `working`. A cross-machine move can also stop a source
-the coordinator already reads as stuck or unable to act.
-`compact` runs on the account it leaves, so ask for it only while that account can still run it,
-and never on one already stopped by its limit; compact on the new account afterwards with
-`control:` instead. A move across Anthropic organizations keeps the conversation but not the
+Prefer it to a pack-up whenever an account on that machine has runway. A same-machine
+move needs `working` to end an active turn. A cross-machine move authorizes the agent to stop the
+source itself, even mid-turn. The agent verifies exit before saving work and exporting.
+Use `compact` with a same-machine move while its source account can still run it. For a
+cross-machine move, compact separately with `control:` before or after the move. A move across
+Anthropic organizations keeps the conversation but not the
 session's earlier thinking. Once it settles `rehomed`, relay the session to continue its card.
 
 ## Park a session to free its slot

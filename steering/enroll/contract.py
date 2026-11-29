@@ -6840,8 +6840,9 @@ BranchBound = typing.TypedDict("BranchBound", {
 })
 
 # SessionStatus is what a session says of itself (steering/verb_grammar.py parse_status): announce
-# what it is doing, and on which branch; blocked, by what; done, with what. The incumbent's line
-# says `on` for both a branch and a blocker; the wire names them apart.
+# what it is doing, and on which branch; blocked, by what; done, with what. A turn is the machine's
+# neutral record of one ending, never the worker's done. The incumbent's line says `on` for both a
+# branch and a blocker; the wire names them apart.
 #
 # An announce's repo is the repository its branch is in, which binds the branch to the card the
 # session executes; its harness and account are the incumbent's `as <harness>/<account>`, a claim

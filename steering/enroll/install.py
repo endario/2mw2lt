@@ -1093,7 +1093,7 @@ def record(root: Path, door: str, authority: str) -> None:
 # What install writes into a checkout, relative to its root, and where its sessions' worktrees go:
 # a rescue's `git add -A` in a repository that does not ignore them would commit each as a gitlink.
 LOCAL_FILES = (".env", ".claude/settings.local.json", ".claude/.settings.local.json.lock", ".claude/steering-launch.py",
-               ".claude/steering-workspace", ".claude/steering-tokens", ".claude/worktrees")
+               ".claude/steering-workspace", ".claude/steering-tokens", ".claude/steering-titles", ".claude/worktrees")
 
 
 def exclude_local(root: Path) -> None:
