@@ -1185,8 +1185,15 @@ async function holdPolled($: EngineInterface, ps: string, session: string, gen: 
   const arm: { woke: boolean; refused?: Line } = { woke: false }
   let admitted: string | undefined
   let held = ''
+  // The highest delivery sequence this arm has processed. The agent keeps each frame until the
+  // poll after it names the sequence, so a response the module did not process can be offered again.
+  let through = 0
   while (gen === generation) {
-    const r = await $.http.fetch(framesRoute(a, admitted ?? session, held), { headers: holdHeaders(a, ps) })
+    const { value: pending = [] } = await $.state.get(PENDING)
+    const { value: bulletins = [] } = await $.state.get(BULLETINS)
+    const r = await $.http.fetch(framesRoute(a, admitted ?? session, held),
+      { headers: { ...holdHeaders(a, ps), 'X-Steering-Frames-Delivery': '2', 'X-Steering-Frames-Through': String(through),
+        'X-Steering-Frames-Pending': JSON.stringify([...new Set([...pending, ...bulletins])]) } })
     let body: { held?: Record<string, unknown>; frames?: Line[]; refused?: unknown; retry?: unknown; remedy?: unknown; serves?: unknown } = {}
     try { body = JSON.parse(r.text) } catch { /* not the agent's answer */ }
     if (gen !== generation) {
@@ -1215,6 +1222,7 @@ async function holdPolled($: EngineInterface, ps: string, session: string, gen: 
     }
     if (body.held) {
       held = String(body.held.hold_id ?? '')
+      through = 0
       holdId = held
       holdName = String(body.held.session ?? session)
       if (typeof body.held.frames === 'string') framesPath = body.held.frames
@@ -1223,6 +1231,7 @@ async function holdPolled($: EngineInterface, ps: string, session: string, gen: 
     }
     for (const l of body.frames ?? []) {
       await onLine($, l, ps, session, arm)
+      if (typeof l.seq === 'number' && Number.isSafeInteger(l.seq) && l.seq > through) through = l.seq
       if (l.kind === 'closed') {
         holdId = ''
         return { code: l.why === 'revoked' ? 3 : 0, woke: arm.woke, said: `the stream closed: ${l.why ?? ''}`, refused: arm.refused, session: admitted }

@@ -2145,7 +2145,8 @@ test('a workspace naming an agent is held as polls: the first admits, and a waki
     'X-Steering-Provider-Session': 'ps-1', 'X-Steering-Wake': 'plugin',
     // The configuration the engine moved its home to, and the session's project: where the agent
     // reads its registry of live sessions, and what a hand-over's targeting names.
-    'X-Steering-Config-Dir': encodeURIComponent('/u/owner/.claude'), 'X-Steering-Project': encodeURIComponent(ROOT) })
+    'X-Steering-Config-Dir': encodeURIComponent('/u/owner/.claude'), 'X-Steering-Project': encodeURIComponent(ROOT),
+    'X-Steering-Frames-Delivery': '2', 'X-Steering-Frames-Through': '0', 'X-Steering-Frames-Pending': '[]' })
   const claim = JSON.parse(w.writes.filter(x => x.path === CLAIM_PATH).at(-1)!.text)
   expect(claim.hold.state).toBe('holding')
   expect(claim.hold.hold).toBe('h-1')
@@ -2154,6 +2155,30 @@ test('a workspace naming an agent is held as polls: the first admits, and a waki
   const r = await $.tool.call({ tool: TOOL }) as { result: string }
   expect(r.result).toContain('"id":"f1"')
   expect(w.runs.filter(r => r.includes('--frame-path'))).toEqual([])
+})
+
+test('a polled frame advances the delivery acknowledgement', async ($, on) => {
+  const w = world(on, { agent: true, holdRoute: true, holdPolls: [admitted(), framesOf({ id: 'f1', seq: 1, kind: 'say', wakes: true })] })
+  await begin($)
+  await w.clock.settle()
+  const mine = framesFetches(w)
+  expect(mine.length).toBe(3)
+  expect(mine[0]?.headers['X-Steering-Frames-Delivery']).toBe('2')
+  expect(mine[0]?.headers['X-Steering-Frames-Through']).toBe('0')
+  expect(mine[1]?.headers['X-Steering-Frames-Through']).toBe('0')
+  expect(mine[2]?.headers['X-Steering-Frames-Through']).toBe('1')
+  expect(JSON.parse(mine[2]?.headers['X-Steering-Frames-Pending'] ?? '[]')).toContain('f1')
+})
+
+test('a hold admitted anew starts its delivery acknowledgement over', async ($, on) => {
+  const w = world(on, { agent: true, holdRoute: true, holdPolls: [admitted('h-1'), framesOf({ id: 'f1', seq: 3, kind: 'say', wakes: true }), admitted('h-2'), framesOf({ id: 'f2', seq: 1, kind: 'say', wakes: true })] })
+  await begin($)
+  await w.clock.settle()
+  const mine = framesFetches(w)
+  expect(mine.length).toBe(5)
+  expect(mine[2]?.headers['X-Steering-Frames-Through']).toBe('3')
+  expect(mine[3]?.headers['X-Steering-Frames-Through']).toBe('0')
+  expect(mine[4]?.headers['X-Steering-Frames-Through']).toBe('1')
 })
 
 test('an agent that serves no frames route hands the arm to hold.py, and the next arm probes it again', async ($, on) => {

@@ -338,9 +338,8 @@ def agent_request(anchor: Path, path: str, body: dict | None, timeout: float | N
 
 def launch_process(timeout: float = 5.0) -> dict:
     """What this sandboxed launch's agent placed it as: its `runtime`, the `pid` of the process its
-    start placed where it named one, and once it is enrolled `session` and `psession`. Its cage runs
-    no ps and reads no other process's information, so its session asks rather than walk its
-    ancestry. OSError saying why when the agent will not say."""
+    start placed where it named one, and once it is enrolled `session` and `psession`.
+    OSError saying why when the agent will not say."""
     import json
     import urllib.error
     import urllib.request

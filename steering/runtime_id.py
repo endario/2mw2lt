@@ -473,6 +473,22 @@ def derive(provider: str = "claude", pid: int | None = None, timeout: float = 1.
     return f"{provider}:{node}:{hashlib.sha256(parts.encode()).hexdigest()}"
 
 
+def _descends(pid: int, placed: int | None, hops: int = 32) -> str:
+    """Where `pid` stands against the process the launch's start placed: `under` it, `outside` it,
+    or `unreadable` where a parent link on the way could not be read. The harness may run its
+    session in a child of the placed process, and that child is what exports its own pid; the
+    kernel's parent links, which the child cannot forge (`parent_of`), tie it to the placed one."""
+    for _ in range(hops):
+        pid = parent_of(pid)
+        if pid is None:
+            return "unreadable"
+        if pid == placed:
+            return "under"
+        if pid <= 1:
+            break
+    return "outside"
+
+
 # Why a sandboxed launch's runtime id was not answered, for the refusal that follows (bind).
 unwitnessed = ""
 
@@ -480,7 +496,7 @@ unwitnessed = ""
 def _placed_runtime(provider: str, pid: int | None, timeout: float) -> str | None:
     """A sandboxed launch's runtime id, as its agent witnessed it outside the cage, which lists no
     process and reads none's birth: the process the launch's start placed, or None, saying why in
-    `unwitnessed`. A pid asked for is the placed one only where the agent names it."""
+    `unwitnessed`. A pid asked for is the placed one, or under it, only where the agent names it."""
     global unwitnessed
     unwitnessed = ""
     from local_workspace import launch_process
@@ -492,9 +508,12 @@ def _placed_runtime(provider: str, pid: int | None, timeout: float) -> str | Non
     runtime = placed["runtime"]
     if not runtime.startswith(provider + ":"):
         unwitnessed = f"its agent placed {runtime.split(':', 1)[0]}, not {provider}"
-    elif pid is not None and pid != placed.get("pid"):
-        unwitnessed = (f"its agent placed process {placed['pid']}, not {pid}" if "pid" in placed
-                       else f"its agent names no process its start placed, so it vouches for none, {pid} among them")
+    elif pid is not None and pid != placed.get("pid") and (
+            "pid" not in placed or (where := _descends(pid, placed["pid"])) != "under"):
+        unwitnessed = (f"its agent names no process its start placed, so it vouches for none, {pid} among them"
+                       if "pid" not in placed else
+                       f"its agent placed process {placed['pid']}, not {pid}"
+                       + (", and a parent link of it could not be read" if where == "unreadable" else ""))
     else:
         return runtime
     return None
