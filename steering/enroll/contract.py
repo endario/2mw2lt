@@ -4790,6 +4790,14 @@ FleetProfile = typing.TypedDict("FleetProfile", {
     "profile": "str",
 })
 
+# FleetUnreadableReport is one registration's stored machine report the fleet could not read:
+# the validation reason and its safe field, with none of the report's evidence projected.
+FleetUnreadableReport = typing.TypedDict("FleetUnreadableReport", {
+    "registration": "str",
+    "reason": "str",
+    "field": "str",
+})
+
 FleetCensus = typing.TypedDict("FleetCensus", {
     "v": "int",
     "taken_at": "str",
@@ -4816,6 +4824,7 @@ FleetSource = typing.TypedDict("FleetSource", {
     "inventory": "dict[str, MachineEvidence] | None",
     "readings": "dict[str, MachineEvidence] | None",
     "policy": "MachineEvidence | None",
+    "unreadable_reports": "typing.NotRequired[list[FleetUnreadableReport] | None]",
     "worker_census": "FleetCensus | None",
     "worker_census_alternatives": "typing.NotRequired[list[FleetCensusAlternative] | None]",
     "checkout": "FleetCheckout | None",

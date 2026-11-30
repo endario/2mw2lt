@@ -135,7 +135,7 @@ def platform_url() -> str:
 TRANSIENT = frozenset({502, 503, 504})  # a gateway's answer while what is behind it restarts
 # Coordination's 503s for an outage that passes, unlike its capacity deferral or a missing
 # configuration, which waiting does not mend.
-PASSING = frozenset({"verifier-unavailable", "authority-elapsed", "deadline", "upstream"})
+PASSING = frozenset({"verifier-unavailable", "authority-elapsed", "deadline", "identity-stale", "upstream"})
 
 
 class Unanswered(Exception):
