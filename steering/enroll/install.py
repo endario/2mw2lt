@@ -33,6 +33,9 @@
     install.py delete <team>/<workspace>
                                         have the platform retire the workspace at that address, for
                                         every machine, its state kept (#3742)
+    install.py delete <team>            have the platform retire the whole team, its owner's
+                                        act: every workspace and credential in it ends, its
+                                        history kept (#11091)
 
 The person acts only where a grant is theirs to give: signing in, and giving the App
 the repository. For each it prints the page, opens it, and waits.
@@ -2204,6 +2207,38 @@ def delete_workspace(address: str) -> int:
     return 0
 
 
+def team_slug(value: str) -> bool:
+    """Whether `value` is a team's address, the first segment of its workspaces': never a uuid, which
+    the slug grammar would admit and install prints for a workspace."""
+    if re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", value):
+        return False
+    return re.fullmatch(contract.TEAM_SLUG, value) is not None and value not in contract.RESERVED_TEAM_SLUGS
+
+
+def delete_team(slug: str) -> int:
+    """Retire the team addressed `slug`, its owner's act (#11091): admission ends for every
+    workspace, machine and member in it, and its history stays on the platform."""
+    console = platform_url()
+    token = sign_in(console, f"delete the team {slug}")
+    try:
+        access = go_access(console, token)
+        team = next((t for t in access["teams"] if isinstance(t, dict) and t.get("slug") == slug), None)
+        if team is None:
+            # A retired team lists no more, so a re-run lands here as well as a mistyped address.
+            raise Stop(f"you are in no live team addressed {slug}: it is retired already, or the address is not one of yours")
+        if team.get("owner") is not True:
+            raise Stop(f"only a team's owner retires it; you are a member of {slug}")
+        # One key across the wait's resends: a lost answer's resend is answered as already done.
+        status, got = waited("POST", f"{console}/api/v1/teams/{team['id']}/retirement", time.monotonic() + GRANT,
+                             {}, token, str(uuid.uuid4()))
+        if status != 200:
+            raise Stop(f"coordination would not retire the team {slug} ({status}): {got.get('code') or got}")
+        say("team", f"{slug} retired: every workspace, machine and member in it is ended; its history is kept")
+        return 0
+    finally:
+        end_session(console, token)
+
+
 def create_at(address: str) -> int:
     """Create the workspace `address` names — the repository `<team>/<workspace>` in the team
     slugged `<team>` — on the platform, joining no machine. A plain `install` in its repository
@@ -2319,11 +2354,12 @@ def main(argv: list[str]) -> int:
         return verb_help.error("install", f"{action} does not accept install options")
     if len(paths) > 1:
         return verb_help.error("install", "too many workspace paths")
-    if action in ("create", "delete") and (len(paths) != 1 or not workspace_address(paths[0])):
-        reason = f"{action} takes one explicit `<team>/<workspace>` address"
-        if action == "delete":
-            reason += " — never `.`, a workspace id, or the checkout's binding"
-        return verb_help.error("install", reason)
+    if action == "create" and (len(paths) != 1 or not workspace_address(paths[0])):
+        return verb_help.error("install", "create takes one explicit `<team>/<workspace>` address")
+    if action == "delete" and (len(paths) != 1 or not (workspace_address(paths[0]) or team_slug(paths[0]))):
+        return verb_help.error("install", "delete takes one explicit `<team>/<workspace>` address, or a "
+                                          "`<team>` to retire the whole team — never `.`, a workspace id, "
+                                          "or the checkout's binding")
     if machine_only is not None:
         # Each its own refusal: a served root is made, not a checkout named, and no gh login is read.
         if paths:
@@ -2355,7 +2391,7 @@ def main(argv: list[str]) -> int:
         if action == "create":
             return create_at(paths[0])
         if action == "delete":
-            return delete_workspace(paths[0])
+            return delete_workspace(paths[0]) if workspace_address(paths[0]) else delete_team(paths[0])
         if action == "lanes":
             return adopt_lanes(root, merge, gh_account)
         return uninstall(root, machine) if action == "uninstall" else install(root, codex, team, gh_account, invite,

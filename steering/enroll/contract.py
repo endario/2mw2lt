@@ -5464,6 +5464,12 @@ WorkspaceRetireAnswer = typing.TypedDict("WorkspaceRetireAnswer", {
     "retired": "str",
 })
 
+# TeamRetireAnswer names the team retired, by its id; Already when an earlier request retired it.
+TeamRetireAnswer = typing.TypedDict("TeamRetireAnswer", {
+    "retired": "str",
+    "already": "bool",
+})
+
 # TeamIntentBody is an operator's authorization of a team of one's own for a GitHub identity, which
 # need not have signed up yet: its numeric id, and its login for display.
 TeamIntentBody = typing.TypedDict("TeamIntentBody", {
@@ -8698,6 +8704,7 @@ ROUTES = frozenset({
     "DELETE /api/v1/teams/{team}/members/me",
     "DELETE /api/v1/teams/{team}/members/{subject}",
     "POST /api/v1/teams/{team}/name",
+    "POST /api/v1/teams/{team}/retirement",
     "GET /api/v1/teams/{team}/settings",
     "POST /api/v1/teams/{team}/settings/{key}",
     "POST /api/v1/teams/{team}/slug",

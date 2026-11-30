@@ -240,7 +240,7 @@ TOOLS = {
         {"topic": "lanes", "usage": "lanes [workspace] [--merge] [--gh-account <login>]", "example": "install lanes . --merge"},
         {"topic": "uninstall", "usage": "uninstall [workspace] [--machine]", "example": "install uninstall ."},
         {"topic": "create", "usage": "create <team>/<workspace>", "example": "install create example-org/example-repo"},
-        {"topic": "delete", "usage": "delete <team>/<workspace>", "example": "install delete example-org/example-repo"},
+        {"topic": "delete", "usage": "delete <team>[/<workspace>]", "example": "install delete example-org/example-repo"},
     ]},
     "rest": {"forms": [
         {"topic": None, "usage": _SPEAKER_USAGE + " [--lease] [--post [--json <body>] [--key <key>] | --put --json <body> --key <key> | --delete --key <key>] <api-v1-path> [--all]", "example": "rest /openapi.json"},
