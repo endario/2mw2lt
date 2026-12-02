@@ -16,6 +16,9 @@
       { "matcher": "Bash", "hooks": [
         { "type": "command", "command": "\"${STEERING_PYTHON:-python3}\" ${ZCODE_PLUGIN_ROOT}/steering/enroll/trap_guard.py", "timeout": 5 },
         { "type": "command", "command": "\"${STEERING_PYTHON:-python3}\" ${ZCODE_PLUGIN_ROOT}/steering/enroll/delete_guard.py", "timeout": 5 }
+      ] },
+      { "matcher": "Read|Grep|Glob", "hooks": [
+        { "type": "command", "command": "\"${STEERING_PYTHON:-python3}\" ${ZCODE_PLUGIN_ROOT}/steering/enroll/container_guard.py", "timeout": 5 }
       ] }
     ]
   }

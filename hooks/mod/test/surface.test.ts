@@ -8,8 +8,9 @@ import type { Poll } from './world'
 // The live view's half in the module (#4823): what reaches the machine agent, and when.
 
 const HELD = { lines: [], code: 0 as const, hold: never }
-// What the live view sends: the turn the agent is told (#10725) is no part of it, read apart.
-const posted = (w: ReturnType<typeof world>) => w.fetches.filter(f => f.method === 'POST' && !f.url.endsWith('/steering/surface/turn'))
+// What the live view sends: the turn the agent is told (#10725) and the debug lines the agent's
+// log keeps (#10658) are no part of it, and ride beside them.
+const posted = (w: ReturnType<typeof world>) => w.fetches.filter(f => f.method === 'POST' && !f.url.endsWith('/steering/surface/turn') && !f.url.endsWith('/steering/module/log'))
 const toldTurns = (w: ReturnType<typeof world>) => w.fetches.filter(f => f.method === 'POST' && f.url.endsWith('/steering/surface/turn')).map(f => JSON.parse(f.body!))
 const events = (w: ReturnType<typeof world>) => posted(w).flatMap(f => (JSON.parse(f.body ?? '{}') as { events: any[] }).events ?? [])
 const rowsOf = (w: ReturnType<typeof world>) => events(w).filter(e => e.kind === 'row').map(e => e.row)

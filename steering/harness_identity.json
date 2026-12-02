@@ -18,13 +18,26 @@
         "compact-proof",
         "turn-end-gate",
         "sandboxed",
-        "rehome-by-hand"
+        "rehome-by-hand",
+        "park"
       ],
       "session_env": [
         "CLAUDE_CODE_SESSION_ID"
       ],
       "session_rows": "sessions",
-      "turn_end_gate": true
+      "turn_end_gate": true,
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "controls": [
+        "effort",
+        "model",
+        "compact"
+      ]
     },
     {
       "name": "codex",
@@ -37,6 +50,16 @@
       "session_env": [
         "CODEX_THREAD_ID",
         "CODEX_SESSION_ID"
+      ],
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "controls": [
+        "effort",
+        "compact"
       ]
     },
     {
@@ -57,9 +80,19 @@
         "rehome",
         "self-observed",
         "model-proof",
-        "sandboxed"
+        "sandboxed",
+        "park"
       ],
-      "session_binding": "hook-binding"
+      "session_binding": "hook-binding",
+      "efforts": [
+        "low",
+        "high",
+        "max"
+      ],
+      "controls": [
+        "effort",
+        "compact"
+      ]
     },
     {
       "name": "devin",
@@ -70,7 +103,8 @@
         "prompt-steering",
         "model-proof",
         "turn-end-gate",
-        "history"
+        "sandboxed",
+        "park"
       ],
       "session_binding": "lock-rows",
       "turn_end_gate": true,
@@ -95,6 +129,16 @@
             "max"
           ]
         }
+      ],
+      "efforts": [
+        "medium",
+        "high",
+        "max"
+      ],
+      "controls": [
+        "effort",
+        "model",
+        "compact"
       ]
     },
     {
@@ -105,7 +149,8 @@
         "brain-role",
         "prompt-steering",
         "model-proof",
-        "turn-end-gate"
+        "turn-end-gate",
+        "background-work"
       ],
       "session_env": [
         "ANTIGRAVITY_CONVERSATION_ID"

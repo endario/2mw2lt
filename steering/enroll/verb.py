@@ -140,8 +140,11 @@ def _on_go(ws: Path, verb: str, session: str, text: str, retry_id: str | None) -
             print("malformed announce: [--card <id>] [as <harness>/<account>] [on <branch> [in <owner>/<name>]] [doing <text>]",
                   file=sys.stderr)
             return 1
-        # A branch in another of the team's repositories names it; the checkout's origin otherwise.
-        repo = m["repo"] or (session_routes.card_repo(ws) if m["branch"] else "")
+        # A branch in another of the team's repositories names it; the origin of the checkout this
+        # runs in otherwise, never the served root's (#11130).
+        repo = m["repo"] or (session_routes.card_repo(session_routes.checkout(),
+                                                      f"name its repository: on {m['branch']} in <owner>/<name>")
+                             if m["branch"] else "")
         harness, _, account = (m["agent"] or "").partition("/")
         doing = (m["work"] or "").strip()
         if m["branch"]:
@@ -245,7 +248,8 @@ def _wait_on_go(ws: Path, session: str, token: str, text: str, retry_id: str | N
     if status["kind"] == "at":
         body["at"] = status["on"]
     else:
-        body.update(repo=session_routes.card_repo(ws), pr=int(status["on"]))
+        body.update(repo=session_routes.card_repo(session_routes.checkout(), "run it in the pull request's checkout"),
+                    pr=int(status["on"]))
     if "recheck" in status:
         body["recheck"] = status["recheck"]
     key = retry_id or occurrence()

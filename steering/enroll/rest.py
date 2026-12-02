@@ -33,6 +33,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+sleep = time.sleep
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import connect  # noqa: E402
 import contract  # noqa: E402
@@ -175,7 +177,7 @@ def fetch(url: str, token: str | None, method: str = "GET", body: bytes | None =
             paced = (e.headers.get("Retry-After") or "").strip() if e.headers else ""
             if resendable and e.code in session_routes.GATEWAY_DOWN and not (e.code == 503 and paced) \
                     and (pause := again(f"the gateway answered {e.code}")) is not None:
-                time.sleep(pause)
+                sleep(pause)
                 continue
             try:
                 return e.code, json.loads(e.read() or b"{}")
@@ -183,7 +185,7 @@ def fetch(url: str, token: str | None, method: str = "GET", body: bytes | None =
                 return e.code, {"title": f"the door answered {e.code}"}
         except (urllib.error.URLError, OSError, TimeoutError, http.client.HTTPException, ValueError) as e:
             if resendable and (pause := again(f"no answer ({e})")) is not None:
-                time.sleep(pause)
+                sleep(pause)
                 continue
             raise
 

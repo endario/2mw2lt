@@ -47,8 +47,12 @@ A diff too big to review is split, not escalated. Never name a model for depth: 
 unless they name one. When your change proves smaller or less risky than its triage, say so to the
 brain with the evidence, proposing a lower floor: the seat sets it with `card.py --lease retier`, and
 the rounds already judged keep the floor they ran at. The seat may also set the series' own floor,
-any rung from `uncommon`: then a round you ask below it is refused `floor-below-seat`, a round you
-ask above it stands, and a round you name no floor for runs at it. A floor no judge meets is refused
+any rung from `uncommon`, and a goal's steward may within its ceiling (#9792): then a round you ask
+below it is refused `floor-below-seat`, a round you
+ask above it stands, and a round you name no floor for runs at it. The floor holds at the merge too: a
+pass from a round below the floor now governing its series, by this setting or the card's, admits no
+merge or carry (`pass-below-floor`, naming both) and its `2mw2lt/review` is withdrawn until a round
+at the floor passes or the floor is lowered. A floor no judge meets is refused
 (`floor-unservable`). `--final` declares this
 round the last: it is judged at the floor it asked for, never a rung above it — a higher floor is
 asked for by name — from a

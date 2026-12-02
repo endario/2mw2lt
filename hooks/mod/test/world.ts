@@ -35,6 +35,10 @@ function ranged(text: string, e: { as?: string; offset?: number; length?: number
 export function world(on: On, { version = '2.1.290', rounds = [] as Round[], recording = '', keep = 'Keep verbatim: steering session s1; branch b; checkpoint https://github.com/example-org/example-repo/pull/1.\n',
                          agent = false, polls = [] as (Poll | Promise<Poll>)[], posts = [] as (number | Promise<number>)[], holdPolls = [] as (HoldPoll | Promise<HoldPoll>)[], deleteHangs = false, holdRoute = false, enrolled = true, submitRejects = false, submitDrops = false, storesSubmits = false, ackFails = false, readFails = false, usageFails = false, engineState = false,
                          proofEnv = {} as Record<string, string>, pyX = true,
+                         // What the agent answers each debug line the module keeps in its log (#10658): a status, or `throw`.
+                         moduleLogStatus = 202 as number | 'throw',
+                         // Held before the first debug line is answered: a test lets it go to see the rest wait their turn.
+                         moduleLogGate = undefined as Promise<void> | undefined,
                          // The engine's own answer to `$.session.usage({ breakdown })`: the window it measures
                          // against, the token count it auto-compacts at, and who settled the window.
                          context = { point: 167_000 as number | undefined, raw: 200_000, source: 'auto', model: 'claude-test' } } = {}) {
@@ -133,6 +137,11 @@ export function world(on: On, { version = '2.1.290', rounds = [] as Round[], rec
     agentKey: agent ? AGENT.key : undefined as string | undefined,
     // Every request the module sent the agent, polls and posts alike.
     fetches: [] as { url: string; method: string; headers: Record<string, string>; body?: string }[],
+    // Each debug line the module sent the agent's log (#10658), as it sent it.
+    moduleLog: [] as { session: string; producer: string; line: string }[],
+    moduleLogStatus,
+    moduleLogGate,
+    envReads: 0,
   }
   const versions = new Map<string, number>()
   if (!engineState) on('state.get', async ($, e) => {
@@ -168,6 +177,8 @@ export function world(on: On, { version = '2.1.290', rounds = [] as Round[], rec
     }
     if (e.path === FRAME_PATH) { if (w.readGate) await w.readGate; return { value: ranged(w.recording, e) } }
     if (e.path === CLAIM_PATH.replace(/\.json$/, '.connect') && w.connected) return { value: w.connected }
+    // How many times the workspace's .env was read: each ask for the agent reads it once.
+    if (e.path === '/ws/.env') w.envReads++
     if (agent && e.path === '/ws/.env') return { value: `OTHER=1\nSTEERING_AGENT_PORT=${AGENT.port}\nSTEERING_AGENT_KEY_FILE=${AGENT.keyFile}\n` }
     if (agent && e.path === AGENT.keyFile && w.agentKey) return { value: `${w.agentKey}\n` }
     if (w.files.has(e.path)) return { value: w.files.get(e.path)! }
@@ -180,6 +191,15 @@ export function world(on: On, { version = '2.1.290', rounds = [] as Round[], rec
     // The turn the agent is told (#10725) is answered at once: the statuses a test queues are its
     // live-view batches' and receipts'.
     if (method === 'POST' && e.url.endsWith('/steering/surface/turn')) return { value: { status: 200, ok: true, headers: {}, text: '{}' } }
+    // A debug line the module keeps in the agent's log (#10658) is answered at once too.
+    if (method === 'POST' && e.url.endsWith('/steering/module/log')) {
+      // A line is recorded as the agent keeps it, once it is answered.
+      if (w.moduleLogGate) { const gate = w.moduleLogGate; w.moduleLogGate = undefined; await gate }
+      w.moduleLog.push(JSON.parse(String(e.init?.body)))
+      if (w.moduleLogStatus === 'throw') throw new Error('fetch failed: connection refused')
+      const status = w.moduleLogStatus
+      return { value: { status, ok: status >= 200 && status < 300, headers: {}, text: status < 300 ? '{"ok":true}' : '{"refused":"no"}' } }
+    }
     if (method === 'POST') {
       const status = await (w.posts.shift() ?? 202)
       return { value: { status, ok: status >= 200 && status < 300, headers: {}, text: status < 300 ? '{}' : '{"refused":"no"}' } }

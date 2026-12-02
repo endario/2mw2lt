@@ -15,7 +15,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
 import door  # noqa: E402
-from card_grammar import USAGE_REFUSAL, built, validate  # noqa: E402
+from card_grammar import USAGE_REFUSAL, bare as card_grammar_bare, built, validate  # noqa: E402
 from secret_input import read_secret  # noqa: E402
 from ulids import new_ulid  # noqa: E402
 from verb_help import help_requested, script_help  # noqa: E402
@@ -24,9 +24,9 @@ from verb_help import help_requested, script_help  # noqa: E402
 def main(argv: list[str], local=None, prog: str = "card.py") -> int:
     """`local(token, verb, rest, usage)` is the writer a caller holding the ledger passes, for
     `--token -`; it answers None when the ledger is not this machine's."""
-    usage = ("usage: card.py --lease scope [--card <ulid>] <name> <track> [<verb>:<n>[,<n>] ...] [major]\n"
+    usage = ("usage: card.py --lease scope [--card <ulid>] <name> <track> [<verb>:<n>[,...]|<verb>:<owner>/<name>#<n>[,...] ...] [repo:<owner>/<name>] [major]\n"
              "              [--executor <session>] [--goal <uuid> --goal-why <reason> [--goal-source <source>]]\n"
-             "       card.py --lease rescope <card> <name> <track> [<verb>:<n>[,<n>] ...] [major]\n"
+             "       card.py --lease rescope <card> <name> <track> [<verb>:<n>[,...]|<verb>:<owner>/<name>#<n>[,...] ...] [major]\n"
              "       card.py --lease branch <card> <repo> <branch>\n"
              "       card.py --lease unbranch <card> <repo> <branch> [<why>]  (Go requires the why)\n"
              "       card.py --lease session <card> <session> executor|planned [stage <stage> [<why>]]\n"
@@ -39,7 +39,7 @@ def main(argv: list[str], local=None, prog: str = "card.py") -> int:
              "       card.py --lease reclassify <card> significance|state|priority <value> <why>\n"
              "       card.py --lease reclassify <card> major major|ordinary <why>\n"
              "       card.py --lease reclassify <card> name <new name, one line of at most 80 characters> <why>\n"
-             "       card.py --lease reanchor <card> [<verb>:<n>[,<n>] ...] <why>\n"
+             "       card.py --lease reanchor <card> [<verb>:<n>[,...]|<verb>:<owner>/<name>#<n>[,...] ...] <why>\n"
              "       card.py --lease link <card> requires <card>|requires <owner>/<name>#<n>|part-of <goal> [--source <where>] <why>\n"
              "       card.py --lease unlink <card> requires <card>|requires <owner>/<name>#<n>|part-of <goal> resolved|withdrawn <why>\n"
              "       card.py --lease outcome <card> need <how it is handled now> "
@@ -130,8 +130,9 @@ def _on_go(held: dict, verb: str, rest: list[str], usage: str, retry: str | None
     # Labelled as the command's, so it is never taken for the card's id (2026-10-18).
     print(f"command id {key}", file=sys.stderr)
     try:
-        anchored = fact.get("anchors") or fact["state"] == "card-reanchored" and fact["after"]
-        repo = session_routes.card_repo(held["ws"]) if anchored else ""
+        # A bare number is the issue of the checkout this runs in, never the served root's (#11130).
+        anchored = fact.get("anchors") if fact["state"] != "card-reanchored" else fact["after"]
+        repo = session_routes.card_repo(session_routes.checkout()) if card_grammar_bare(anchored) else ""
         print(session_routes.seat_card(held["session"], held["token"], verb, fact, repo, key))
         return 0
     except session_routes.NotSeated as why:

@@ -1,5 +1,5 @@
 import type { Register, EngineInterface, Timer, HookStream, ProcessSpawnChunk, ProcessSpawnResult } from 'claude-code'
-import { lines, atLeast, pick, invokes, lifecycle, tokensOf, due, owed, pointing, quiet, framesEntry, obsoleteSeatRefusal, nextSeat, asksSeat, seatCall, seatSchema, resendId, entryRefusal, checkpointCall, CHECKPOINT_ENTRY, CHECKPOINT_TOOL, refusalTurn, capBulletin, sectionRevision, READ_KEPT, POINTER, CHECKPOINT, SEAT_SECTION, BULLETIN_SECTION, SEAT_TOOLS, TIMER_TOOLS, timerCall, timerSchema, TIMER_ENTRY } from './frames'
+import { lines, atLeast, pick, invokes, lifecycle, tokensOf, due, owed, pointing, quiet, framesEntry, obsoleteSeatRefusal, nextSeat, asksSeat, seatCall, seatSchema, resendId, entryRefusal, checkpointCall, CHECKPOINT_ENTRY, CHECKPOINT_TOOL, refusalTurn, capBulletin, moduleLine, sectionRevision, READ_KEPT, POINTER, CHECKPOINT, SEAT_SECTION, BULLETIN_SECTION, SEAT_TOOLS, TIMER_TOOLS, timerCall, timerSchema, TIMER_ENTRY } from './frames'
 import type { Line, SeatCall } from './frames'
 import * as surface from './surface'
 import type { CommandReceipt } from './types'
@@ -78,7 +78,7 @@ async function publishModelProof($: EngineInterface): Promise<void> {
   if (!dir) return
   const launch = await $.env.get('STEERING_MODEL_PROOF_LAUNCH')
   if (!launch) {
-    $.ui.log('2mw2lt: model proof compose has no launch identity', { to: 'debug' })
+    debug($, '2mw2lt: model proof compose has no launch identity')
     return
   }
   let model: string | undefined
@@ -86,7 +86,7 @@ async function publishModelProof($: EngineInterface): Promise<void> {
     const { context } = await $.session.usage({ breakdown: 'summary' })
     model = context.breakdown?.model
   } catch (err) {
-    $.ui.log(`2mw2lt: model proof compose could not read the engine's model report: ${String(err)}`, { to: 'debug' })
+    debug($, `2mw2lt: model proof compose could not read the engine's model report: ${String(err)}`)
   }
   modelProofCompose = { dir, launch }
   try {
@@ -94,7 +94,7 @@ async function publishModelProof($: EngineInterface): Promise<void> {
       ? { model, promptModel: model, surfaces: ['terminal'], tools: [], outputStyle: null, traits: [] }
       : {})                                   // an engine that names the model itself composes with it
   } catch (err) {
-    $.ui.log(`2mw2lt: model proof compose failed: ${String(err)}`, { to: 'debug' })
+    debug($, `2mw2lt: model proof compose failed: ${String(err)}`)
   } finally { modelProofCompose = undefined }
 }
 
@@ -111,17 +111,17 @@ const script = ($: EngineInterface, name: string) => `${$.plugin.root}/steering/
 async function append($: EngineInterface, text: string, act?: string): Promise<string | undefined> {
   const refused = await proofRefusal($)
   if (refused) {
-    $.ui.log(`2mw2lt: model proof withheld an append: ${refused}`, { to: 'debug' })
+    debug($, `2mw2lt: model proof withheld an append: ${refused}`)
     return refused
   }
-  $.ui.log(`2mw2lt: appends "${text}"`, { to: 'debug' })
+  debug($, `2mw2lt: appends "${text}"`)
   try {
     const stored = await $.session.append({ message: { type: 'user', content: [{ type: 'text', text }] } })
     const payload = stored.uuid === undefined ? undefined : surface.eventOf(surface.OWN_NOTE, stored, act)
     if (payload) show($, payload)
     return undefined
   } catch (err) {
-    $.ui.log(`2mw2lt: the append was refused: ${String(err)}`, { to: 'debug' })
+    debug($, `2mw2lt: the append was refused: ${String(err)}`)
     return String(err)
   }
 }
@@ -232,7 +232,7 @@ async function point($: EngineInterface) {
   if (pointed) return
   const { value: pending = [] } = await $.state.get(PENDING)
   const { value: inform = [] } = await $.state.get(INFORM)
-  $.ui.log(`2mw2lt: pointer covers ${inform.filter(id => pending.includes(id)).length} inform`, { to: 'debug' })
+  debug($, `2mw2lt: pointer covers ${inform.filter(id => pending.includes(id)).length} inform`)
   await $.state.set(POINTED, true)
   const appended = () => locked($, async () => {
     if ((await $.state.get(POINTED)).value) await $.state.set(APPENDED, true)
@@ -321,7 +321,7 @@ async function tell($: EngineInterface, text: string, appended?: () => Promise<v
 async function submit($: EngineInterface, text: string, act?: string): Promise<surface.Landing> {
   const refused = await proofRefusal($)
   if (refused) {
-    $.ui.log(`2mw2lt: model proof withheld a prompt: ${refused}`, { to: 'debug' })
+    debug($, `2mw2lt: model proof withheld a prompt: ${refused}`)
     return { refused }
   }
   let why: string
@@ -337,7 +337,7 @@ async function submit($: EngineInterface, text: string, act?: string): Promise<s
     // Its row is stored before the submit settles, so words still waiting now were never stored.
     if (waiting && submitted.includes(waiting)) submitted.splice(submitted.indexOf(waiting), 1)
   }
-  $.ui.log(`2mw2lt: the prompt was refused: ${why}`, { to: 'debug' })
+  debug($, `2mw2lt: the prompt was refused: ${why}`)
   const failed = await append($, text, act)
   return failed === undefined ? { landed: 'queued', why } : { refused: `the session took it neither as a prompt (${why}) nor as a row (${failed})` }
 }
@@ -364,7 +364,7 @@ async function land($: EngineInterface, session: string, body: unknown) {
     landing = failed === undefined ? { landed: 'running-turn' } : { refused: `the running turn did not take it as a row (${failed})` }
   } else landing = await submit($, p.text, p.id)
   if (!p.id) {
-    $.ui.log(`2mw2lt: the agent's prompt was not taken, and names no id to say so under: ${'refused' in landing ? landing.refused : ''}`, { to: 'debug' })
+    debug($, `2mw2lt: the agent's prompt was not taken, and names no id to say so under: ${'refused' in landing ? landing.refused : ''}`)
     return
   }
   await report($, 'landed', session, p.id, landing)
@@ -381,7 +381,7 @@ async function report($: EngineInterface, route: string, session: string, id: st
     if (!r.ok) throw new Error(`the agent answered ${r.status}: ${r.text.slice(0, 200)}`)
     return true
   } catch (err) {
-    $.ui.log(`2mw2lt: the desk's act ${id} was not reported ${route}: ${String(err)}`, { to: 'debug' })
+    debug($, `2mw2lt: the desk's act ${id} was not reported ${route}: ${String(err)}`)
     return false
   }
 }
@@ -452,7 +452,7 @@ async function tellTurn($: EngineInterface) {
       { method: 'POST', headers: agentHeaders(at), body: JSON.stringify({ session: watched, producer: await $.session.id(), turn, seq }) })
     if (!r.ok) throw new Error(`the agent answered ${r.status}: ${r.text.slice(0, 200)}`)
   } catch (err) {
-    $.ui.log(`2mw2lt: the agent was not told the turn: ${String(err)}`, { to: 'debug' })
+    debug($, `2mw2lt: the agent was not told the turn: ${String(err)}`)
   }
 }
 
@@ -474,7 +474,7 @@ async function interrupt($: EngineInterface, session: string, body: unknown) {
     : stopping ? { refused: 'another interrupt is stopping the turn' }
     : await stopTurn($, turn, p.from)
   if (!p.id) {
-    $.ui.log(`2mw2lt: the agent's interrupt was not taken, and names no id to say so under: ${'refused' in outcome ? outcome.refused : ''}`, { to: 'debug' })
+    debug($, `2mw2lt: the agent's interrupt was not taken, and names no id to say so under: ${'refused' in outcome ? outcome.refused : ''}`)
     return
   }
   await report($, 'stopped', session, p.id, outcome)
@@ -531,7 +531,7 @@ async function runCommand($: EngineInterface, session: string, body: unknown) {
   const r = surface.running(body)
   if ('refused' in r) {
     if (r.id) await reportCommand($, session, r.id, { refused: r.refused })
-    else $.ui.log(`2mw2lt: the agent's command was not taken, and names no id to say so under: ${r.refused}`, { to: 'debug' })
+    else debug($, `2mw2lt: the agent's command was not taken, and names no id to say so under: ${r.refused}`)
     return
   }
   const refused = await proofRefusal($)
@@ -596,7 +596,7 @@ let listSaid = ''
 function surfaceRefused($: EngineInterface, why: string) {
   if (why === surfaceSaid) return
   surfaceSaid = why
-  $.ui.log(`2mw2lt: ${why}`, { to: 'debug' })
+  debug($, `2mw2lt: ${why}`)
 }
 
 async function agentOf($: EngineInterface, workspace: string) {
@@ -629,6 +629,46 @@ const agentHeaders = (a: { key: string; bearer?: string; workspace: string }) =>
   ({ 'content-type': 'application/json',
     ...(a.bearer ? { Authorization: `Bearer ${a.bearer}` } : { 'X-Steering-Agent-Key': a.key }),
     'X-Steering-Workspace': surface.workspaceHeader(a.workspace) })
+
+// The module's debug lines go to the harness's debug log as they always did, and to the agent's own
+// log too, keyed by session (#10658): a launched session runs with debug logging off, so they went
+// nowhere, and a sandbox's config dir, holding any debug log, goes with its image when the session
+// is retired. The agent's is the copy that outlives the session.
+function debug($: EngineInterface, text: string) {
+  $.ui.log(text, { to: 'debug' })
+  forwarding = forwarding.then(() => forward($, text))
+}
+
+// One line at a time, in the order the module wrote them: each is its own request, and two sent
+// together can be kept the other way about. The chain rests on forward never rejecting: a line the
+// agent did not take is dropped inside it, so the next is still sent.
+let forwarding: Promise<void> = Promise.resolve()
+
+// Whether a debug line asked for the agent and found none: it asks once a module life, for each
+// ask pays the kit a round trip a line, and an agent that starts later is found by the hold and
+// the live view, which install it here as they do.
+let agentAbsent = false
+
+// forward sends one debug line to the agent's log. It is debug: a line the agent did not take is
+// dropped, and the session's work never waits on it. A refused credential is read again on the
+// next line, as a restarted agent may hold a new key.
+async function forward($: EngineInterface, text: string) {
+  try {
+    if (!agent) {
+      const workspace = workspaceOf()
+      if (agentAbsent || !workspace) return
+      agent ??= await agentOf($, workspace)
+      if (!agent) {
+        agentAbsent = true
+        return
+      }
+    }
+    const { value: session = '' } = await $.state.get(SESSION)
+    const r = await $.http.fetch(`${agent.base}/steering/module/log`, { method: 'POST', headers: agentHeaders(agent),
+      body: JSON.stringify({ session, producer: await $.session.id(), line: moduleLine(text) }) })
+    if (r.status === 401) agent = undefined
+  } catch { /* dropped: it is debug */ }
+}
 
 function show($: EngineInterface, payload: surface.Payload) {
   if (!watching || !outbox.add(watched, payload)) return
@@ -750,7 +790,7 @@ async function tellCommands($: EngineInterface, session: string) {
   } catch (err) {
     listSent = ''
     const why = `the session's commands were not told the agent: ${String(err)}`
-    if (why !== listSaid) $.ui.log(`2mw2lt: ${why}`, { to: 'debug' })
+    if (why !== listSaid) debug($, `2mw2lt: ${why}`)
     listSaid = why
   } finally {
     listing = false
@@ -762,22 +802,22 @@ async function tellCommands($: EngineInterface, session: string) {
 function command($: EngineInterface, session: string, c: surface.Command) {
   switch (c?.kind) {
     case 'prompt':
-      void land($, session, c.body).catch(err => $.ui.log(`2mw2lt: the desk's prompt broke: ${String(err)}`, { to: 'debug' }))
+      void land($, session, c.body).catch(err => debug($, `2mw2lt: the desk's prompt broke: ${String(err)}`))
       return
     case 'interrupt':
-      void interrupt($, session, c.body).catch(err => $.ui.log(`2mw2lt: the desk's interrupt broke: ${String(err)}`, { to: 'debug' }))
+      void interrupt($, session, c.body).catch(err => debug($, `2mw2lt: the desk's interrupt broke: ${String(err)}`))
       return
     case 'command':
-      void runCommand($, session, c.body).catch(err => $.ui.log(`2mw2lt: the desk's command broke: ${String(err)}`, { to: 'debug' }))
+      void runCommand($, session, c.body).catch(err => debug($, `2mw2lt: the desk's command broke: ${String(err)}`))
       return
     case 'emit': {
       const payload = surface.emitted(c.body)
-      if (typeof payload === 'string') $.ui.log(`2mw2lt: the agent's emit was not taken: ${payload}`, { to: 'debug' })
+      if (typeof payload === 'string') debug($, `2mw2lt: the agent's emit was not taken: ${payload}`)
       else show($, payload)
       return
     }
     default:
-      $.ui.log(`2mw2lt: ignored the agent's command of kind ${String(JSON.stringify(c?.kind ?? null)).slice(0, 40)}, which this module does not know`, { to: 'debug' })
+      debug($, `2mw2lt: ignored the agent's command of kind ${String(JSON.stringify(c?.kind ?? null)).slice(0, 40)}, which this module does not know`)
   }
 }
 
@@ -790,7 +830,7 @@ function follow($: EngineInterface, workspace: string, session: string) {
   watched = session
   listSent = ''
   listOwed = true
-  void pollSurface($, workspace, session, gen).catch(err => $.ui.log(`2mw2lt: the live view's poll ended: ${String(err)}`, { to: 'debug' }))
+  void pollSurface($, workspace, session, gen).catch(err => debug($, `2mw2lt: the live view's poll ended: ${String(err)}`))
 }
 
 function unfollow() {
@@ -826,7 +866,7 @@ async function compactionPoint($: EngineInterface): Promise<number | undefined> 
   if (!b) return undefined
   if (b.autocompactSource === 'unknown-model' && named !== b.model) {
     named = b.model
-    $.ui.log(`2mw2lt: the engine does not know the context window of ${b.model}; the checkpoint prompt follows its assumed auto-compact point of ${b.autoCompactThreshold ?? b.rawMaxTokens} tokens. Set CLAUDE_CODE_AUTO_COMPACT_WINDOW to the model's real window.`, { to: 'debug' })
+    debug($, `2mw2lt: the engine does not know the context window of ${b.model}; the checkpoint prompt follows its assumed auto-compact point of ${b.autoCompactThreshold ?? b.rawMaxTokens} tokens. Set CLAUDE_CODE_AUTO_COMPACT_WINDOW to the model's real window.`)
   }
   const point = b.autoCompactThreshold ?? b.rawMaxTokens
   await $.state.set(POINT, point)
@@ -863,7 +903,7 @@ function refreshSeat($: EngineInterface, refresh: boolean): Promise<void> {
     const beside = refresh ? refreshBulletin($) : undefined
     const r = await runOwn($,
       [await py($), script($, 'seat_section.py'), '--provider', 'claude', '--provider-session', await $.session.id()])
-    if (r.exitCode !== 0 && r.exitCode !== 1) $.ui.log(`2mw2lt: seat_section.py exited ${r.exitCode}: ${r.stderr.trim()}`, { to: 'debug' })
+    if (r.exitCode !== 0 && r.exitCode !== 1) debug($, `2mw2lt: seat_section.py exited ${r.exitCode}: ${r.stderr.trim()}`)
     if (!(await $.state.get(SESSION)).value) return
     const { value: was = '' } = await $.state.get(SEAT)
     const next = nextSeat(was, r.exitCode, r.stdout, refresh)
@@ -880,7 +920,7 @@ async function refreshBulletin($: EngineInterface): Promise<void> {
   if (teammate) return
   const r = await runOwn($,
     [await py($), script($, 'bulletin.py'), '--provider', 'claude', '--provider-session', await $.session.id(), 'section'])
-  if (r.exitCode !== 0 && r.exitCode !== 1) $.ui.log(`2mw2lt: bulletin.py section exited ${r.exitCode}: ${r.stderr.trim()}`, { to: 'debug' })
+  if (r.exitCode !== 0 && r.exitCode !== 1) debug($, `2mw2lt: bulletin.py section exited ${r.exitCode}: ${r.stderr.trim()}`)
   // An answer that arrives after the session disconnected is dropped, as the seat's is; and any
   // exit but 0 and 1 keeps the bytes it had — a door that cannot tell, or a child that broke, is
   // never a reason to drop the lines.
@@ -918,7 +958,7 @@ async function readRecording($: EngineInterface, at: string): Promise<string> {
       parts.reduce((offset, part) => { bytes.set(part, offset); return offset + part.length }, 0)
       return new TextDecoder().decode(bytes)
     } catch (ranged) {
-      $.ui.log(`2mw2lt: the frame recording at ${at} was not read: ${String(whole)}; by ranges: ${String(ranged)}`, { to: 'debug' })
+      debug($, `2mw2lt: the frame recording at ${at} was not read: ${String(whole)}; by ranges: ${String(ranged)}`)
       return ''
     }
   }
@@ -956,7 +996,7 @@ async function dropHeldBulletins($: EngineInterface, rendered: number) {
 }
 
 const askSeat = ($: EngineInterface, refresh: boolean) =>
-  void refreshSeat($, refresh).catch(err => $.ui.log(`2mw2lt: the seat check broke: ${String(err)}`, { to: 'debug' }))
+  void refreshSeat($, refresh).catch(err => debug($, `2mw2lt: the seat check broke: ${String(err)}`))
 
 // The bulletin's changes reach the model as one message appended into the turn that just started
 // (plan unit 7b): an idle session is spent nothing, and a working one reads them at its next
@@ -1030,7 +1070,7 @@ async function runCheckpoint($: EngineInterface, args: Record<string, unknown>):
     if (learned) {
       const why = await $.fs.write(learned, call.learned!).then(() => null, (err: unknown) => String(err))
       if (why !== null) {
-        $.ui.log(`2mw2lt: the checkpoint's lessons file could not be written: ${why}`, { to: 'debug' })
+        debug($, `2mw2lt: the checkpoint's lessons file could not be written: ${why}`)
         return { deny: 'refused: the lessons could not be written to a file for checkpoint.py; nothing was sent.' }
       }
     }
@@ -1045,7 +1085,7 @@ async function runCheckpoint($: EngineInterface, args: Record<string, unknown>):
 async function sessionOf($: EngineInterface, session?: string): Promise<string | null> {
   const r = await runOwn($, [await py($), script($, 'hold.py'), '--session-of', await $.session.id(), ...(session ? [session] : [])])
   if (r.exitCode !== 0) {
-    $.ui.log(`2mw2lt: the enrolment lookup exited ${r.exitCode}: ${r.stderr.trim()}`, { to: 'debug' })
+    debug($, `2mw2lt: the enrolment lookup exited ${r.exitCode}: ${r.stderr.trim()}`)
     return null
   }
   return r.stdout.trim()
@@ -1129,9 +1169,9 @@ async function letGo($: EngineInterface, session: string, held: string) {
 async function releaseHold($: EngineInterface, a: NonNullable<typeof agent>, session: string, held: string) {
   try {
     const r = await $.http.fetch(framesRoute(a, session, held), { method: 'DELETE', headers: holdHeaders(a, await $.session.id()) })
-    if (r.status !== 204) $.ui.log(`2mw2lt: letting go of hold ${held} was answered ${r.status}`, { to: 'debug' })
+    if (r.status !== 204) debug($, `2mw2lt: letting go of hold ${held} was answered ${r.status}`)
   } catch (err) {
-    $.ui.log(`2mw2lt: the hold ${held} was not let go: ${String(err)}`, { to: 'debug' })
+    debug($, `2mw2lt: the hold ${held} was not let go: ${String(err)}`)
   }
 }
 
@@ -1168,7 +1208,7 @@ async function onLine($: EngineInterface, l: Line, ps: string, session: string, 
     const { value: pending = [] } = await $.state.get(PENDING)
     const { value: read = [] } = await $.state.get(READ)
     if (!owed(l.id, pending, read)) {
-      $.ui.log(`2mw2lt: a ${l.kind} frame ${l.id ? `${l.id} is already pending or read` : 'carries no id'}; no pointer`, { to: 'debug' })
+      debug($, `2mw2lt: a ${l.kind} frame ${l.id ? `${l.id} is already pending or read` : 'carries no id'}; no pointer`)
       return
     }
     await $.state.set(PENDING, [...pending, l.id])
@@ -1197,7 +1237,7 @@ async function holdOnce($: EngineInterface, ps: string, session: string, gen: nu
     if (agent) {
       const polled = await holdPolled($, ps, session, gen)
       if (polled) return polled
-      $.ui.log('2mw2lt: the agent serves no frames route; hold.py holds this arm', { to: 'debug' })
+      debug($, '2mw2lt: the agent serves no frames route; hold.py holds this arm')
     }
   }
   return holdChild($, ps, session, gen)
@@ -1319,9 +1359,9 @@ async function holdLoop($: EngineInterface, session: string, gen: number) {
       refused = ended.refused
       admitted = ended.session
       if (ended.woke) wait = 1000
-      if (code !== 0) $.ui.log(`2mw2lt: the hold exited ${code}: ${ended.said.trim()}`, { to: 'debug' })
+      if (code !== 0) debug($, `2mw2lt: the hold exited ${code}: ${ended.said.trim()}`)
     } catch (err) {                            // a child that broke is held again, as one that exited
-      $.ui.log(`2mw2lt: the hold broke: ${String(err)}`, { to: 'debug' })
+      debug($, `2mw2lt: the hold broke: ${String(err)}`)
       // A poll the agent did not answer: the agent may have moved, so it is asked of again. Only
       // the arm's own loop clears what it owns, never a superseded one's.
       if (gen === generation) {
@@ -1368,7 +1408,7 @@ async function start($: EngineInterface, session: string) {
   framesPath = ''
   await setSession($, session)
   askSeat($, true)
-  void holdLoop($, session, gen).catch(err => $.ui.log(`2mw2lt: the hold loop ended: ${String(err)}`, { to: 'debug' }))
+  void holdLoop($, session, gen).catch(err => debug($, `2mw2lt: the hold loop ended: ${String(err)}`))
   const workspace = workspaceOf()
   if (workspace) follow($, workspace, session)
 }
@@ -1511,7 +1551,7 @@ export const register: Register = on => {
       if (run.exitCode === 0) continue
       const what = r.ulid !== undefined ? `ack.py ${r.ulid}` : `hold.py --read-say ${r.say}`
       ackFailures.push(`${what} exited ${run.exitCode}${run.stderr.trim() ? `: ${run.stderr.trim()}` : ''}`)
-      $.ui.log(`2mw2lt: ${what} exited ${run.exitCode}: ${run.stderr.trim()}`, { to: 'debug' })
+      debug($, `2mw2lt: ${what} exited ${run.exitCode}: ${run.stderr.trim()}`)
       if (r.tries + 1 < RECEIPT_TRIES) unsettled.push({ ...r, tries: r.tries + 1 })
     }
     if (owing.length || unsettled.length) await $.state.set(UNSETTLED, unsettled)
@@ -1594,7 +1634,7 @@ export const register: Register = on => {
       await $.state.set(TURN, e.turnId)
       void tellTurn($)
     }
-    if (e.agentId === undefined) await tellBulletins($).catch(err => $.ui.log(`2mw2lt: the bulletin turn broke: ${String(err)}`, { to: 'debug' }))
+    if (e.agentId === undefined) await tellBulletins($).catch(err => debug($, `2mw2lt: the bulletin turn broke: ${String(err)}`))
     return next(e)
   })
 
@@ -1631,7 +1671,7 @@ export const register: Register = on => {
 
   on('session.measure', async ($, e, next) => {
     const out = await next(e)
-    await checkpointIfDue($, e.context.tokens, true).catch(err => $.ui.log(`2mw2lt: the checkpoint check broke: ${String(err)}`, { to: 'debug' }))
+    await checkpointIfDue($, e.context.tokens, true).catch(err => debug($, `2mw2lt: the checkpoint check broke: ${String(err)}`))
     return out
   })
 
@@ -1648,14 +1688,14 @@ export const register: Register = on => {
       timer = undefined
       if (e.agentId !== undefined || !watching) return
       try { for (const p of streaming.send(stopped)) show($, p) }
-      catch (err) { $.ui.log(`2mw2lt: the live view's stream broke: ${String(err)}`, { to: 'debug' }) }
+      catch (err) { debug($, `2mw2lt: the live view's stream broke: ${String(err)}`) }
     }
     const stream = next(e)
     try {
       for await (const c of stream) {
         if (e.agentId === undefined && (c.kind === 'text' || c.kind === 'thinking')) {
           try { if (streaming.take(c, watching) && !timer) timer = $.clock.after(STREAM_MS, send) }
-          catch (err) { $.ui.log(`2mw2lt: the live view's stream broke: ${String(err)}`, { to: 'debug' }) }
+          catch (err) { debug($, `2mw2lt: the live view's stream broke: ${String(err)}`) }
         }
         yield c
       }
@@ -1665,7 +1705,7 @@ export const register: Register = on => {
     }
     const r = await stream.result
     if (e.agentId === undefined && r.usage) {
-      await checkpointIfDue($, tokensOf(r.usage), false).catch(err => $.ui.log(`2mw2lt: the checkpoint check broke: ${String(err)}`, { to: 'debug' }))
+      await checkpointIfDue($, tokensOf(r.usage), false).catch(err => debug($, `2mw2lt: the checkpoint check broke: ${String(err)}`))
     }
     return r
   })
@@ -1676,7 +1716,7 @@ export const register: Register = on => {
     await locked($, () => $.state.set(WARNED, false))   // ordered with a check still in flight
     if (!session) return next(e)
     // The conversation's cache is spent here anyway: the new text is in place before the next request.
-    await refreshSeat($, true).catch(err => $.ui.log(`2mw2lt: the seat check broke: ${String(err)}`, { to: 'debug' }))
+    await refreshSeat($, true).catch(err => debug($, `2mw2lt: the seat check broke: ${String(err)}`))
     const keep = await keepLine($, session)
     const compacted = await next({ ...e, instructions: [e.instructions, keep].filter(Boolean).join('\n') })
     return compacted
@@ -1749,7 +1789,7 @@ export const register: Register = on => {
       const { dir, launch } = modelProofCompose
       if (typeof e.model === 'string' && e.model) {
         await writeProofAtomic($, `${dir}/prompt-compose.json`, JSON.stringify({ launch, session: await $.session.id(), model: e.model }))
-      } else $.ui.log('2mw2lt: model proof compose supplied no effective model', { to: 'debug' })
+      } else debug($, '2mw2lt: model proof compose supplied no effective model')
     }
     teammate = e.traits.includes('teammate')
     if (teammate) return composed

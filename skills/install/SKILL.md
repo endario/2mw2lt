@@ -7,7 +7,9 @@ Supplied arguments: `$ARGUMENTS`.
 
 The workspace is the supplied repository path, or `.` when none was supplied. Add `--codex`
 when the workspace's sessions are Codex's (no hooks are written). In Codex, use the plugin
-root shown for this loaded skill wherever commands name `${CLAUDE_PLUGIN_ROOT}`.
+root shown for this loaded skill wherever commands name `${CLAUDE_PLUGIN_ROOT}`. In ZCode,
+use the loaded skill’s “Base directory”: its parent’s parent is the plugin root. Replace
+`${CLAUDE_PLUGIN_ROOT}` in each command with that absolute path; ZCode does not set it in the shell.
 
 ## 1. Run the engine
 
@@ -46,7 +48,7 @@ It needs Python 3.11 or later. An older `python3` stops at once with a line sayi
 installs a newer one (`brew install python` on macOS), then run it again.
 
 Its pauses outlast a foreground command: it waits up to 30 minutes for the sign-in and 15 for the
-grant. In Claude Code, run it with Bash `run_in_background: true` and
+grant. In Claude Code and ZCode, run it with Bash `run_in_background: true` and
 read its output as it goes; you are told when it exits. In Codex, give the command a timeout of
 at least 60 minutes, or poll its running session for output until it exits. The person acts only
 where it pauses:

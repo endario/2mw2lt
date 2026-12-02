@@ -21,9 +21,12 @@ import urllib.request
 import uuid
 from pathlib import Path
 
+sleep = time.sleep
+
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
+import card_grammar  # noqa: E402
 import door  # noqa: E402
 import refusal  # noqa: E402
 import requestlog  # noqa: E402
@@ -192,7 +195,7 @@ def post(path: str, body: dict, key: str, carrier: str, token: str, timeout: flo
             if pause is None:
                 if e.code in GATEWAY_DOWN and not (e.code == 503 and paced) \
                         and (wait := again(f"the gateway answered {e.code}")) is not None:
-                    time.sleep(wait)
+                    sleep(wait)
                     continue
             else:
                 # A wait Go named is waited out under the attempts this call owns: the pacing and
@@ -200,12 +203,12 @@ def post(path: str, body: dict, key: str, carrier: str, token: str, timeout: flo
                 # none of the pacing's attempts.
                 attempts += 1
                 if attempts < RETRY_ATTEMPTS and time.monotonic() - started + pause <= RETRY_LIMIT:
-                    time.sleep(pause)
+                    sleep(pause)
                     continue
             raise _refused(e, problem) from None
         except (urllib.error.URLError, OSError, TimeoutError, http.client.HTTPException, ValueError) as e:
             if (wait := again(f"no answer ({e})")) is not None:
-                time.sleep(wait)
+                sleep(wait)
                 continue
             raise Unsent(f"{_base()}{path}: no answer ({e})") from None
 
@@ -295,12 +298,18 @@ def _pending_path(ws: Path, session: str) -> Path:
 
 def enrol(ws: Path, session: str, provider: str, psession: str, runtime: str) -> dict:
     """Enrol `session` and store its credential. The request is written before it is sent, and an
-    unsettled one is sent again as written, whatever process asks: Go answers a key it has seen
+    unsettled one is sent again as written, whatever process of that conversation asks: Go answers a key it has seen
     with the credential it issued, and refuses the key with any other body."""
     pending = _pending_path(ws, session)
     try:
         request = json.loads(pending.read_text())
-    except (OSError, ValueError):
+        # A request minted for another conversation under this name is not this one's to send: a
+        # rehome's target writes one, and the source, resumed after the move was abandoned, would
+        # otherwise enrol as the target. A conversation is its harness and its provider session.
+        asked = request.get("body") or {}
+        if asked.get("provider_session") != psession or (asked.get("harness") or asked.get("provider")) != provider:
+            raise ValueError("another conversation's request")
+    except (OSError, ValueError, AttributeError):
         request = {"key": uuid.uuid4().hex,
                    "body": {"name": session, **_incarnation(provider, psession, runtime)}}
         pending.parent.mkdir(parents=True, exist_ok=True)
@@ -660,29 +669,37 @@ def claim_name(token: str, key: str) -> dict:
     return write("/names", {"key": key}, _own_key("name.claim", key), SESSION_CARRIER, token)
 
 
-def card_repo(ws: Path | None = None) -> str:
-    """`owner/name` of the workspace checkout's origin. Go's wire names the repository an anchor
-    is in, which the incumbent's door filled in from the workspace's one repository; the client
-    names it from the checkout itself, where the branch and the issue numbers come from too."""
-    from local_workspace import checkout_slug
-    repo = None
-    try:
-        repo = checkout_slug(ws if ws is not None else Path.cwd(), timeout=5)
-    except (OSError, subprocess.SubprocessError):
-        pass
-    if not repo or not re.fullmatch(r"[^/:\s]+/[^/:\s]+", repo):
-        # The origin may embed a credential; its shape is said, never its value.
-        raise SystemExit("declare needs the checkout's origin as owner/name to name an anchor's "
-                         "repository; this checkout's origin is not in that form")
-    return repo
+def checkout() -> Path:
+    """The checkout a client runs in, the one its branch is read from: its origin, not the served
+    root's, names a bare issue number or branch (#11130)."""
+    return Path.cwd()
 
+
+# What a client says when the checkout cannot name a bare number's or branch's repository: the form
+# that names it instead.
+NAME_THE_ISSUE = "name the issue as <verb>:<owner>/<name>#<n>, or run this in a checkout of that repository"
+
+
+def card_repo(ws: Path | None = None, remedy: str = NAME_THE_ISSUE) -> str:
+    """`owner/name` of the checkout's origin, the repository a bare issue number or branch is in. Go's
+    wire names the repository an anchor is in; the client names it from the checkout the command runs
+    in, where the branch and the issue numbers come from too, never from the served root (#11130)."""
+    from local_workspace import CheckoutUnnamed, checkout_repository
+    anchor = ws if ws is not None else Path.cwd()
+    try:
+        return checkout_repository(anchor, timeout=5)
+    except CheckoutUnnamed as e:
+        why = str(e)
+    print(f"the checkout at {anchor} cannot name its repository: {why}", file=sys.stderr)
+    raise SystemExit(f"this checkout cannot name its repository ({why}): {remedy}")
 
 def declare_card(card: str, name: str, anchors: dict, token: str, repo: str = "", triage: dict | None = None,
-                 goal: dict | None = None, session: str = "") -> str:
+                 goal: dict | None = None, session: str = "", place: str = "") -> str:
     """The session declares its own card (`POST /cards`), which engages it as executor; Go answers
     a minted id whose declaration is the same one with that card. The key is the declaration's own,
-    so a retry after a lost answer never mints a second card. `repo` names the anchors'
-    repository, as `card_repo` reads it; `goal`, a birth's `{id, why, source?}`, contributes the
+    so a retry after a lost answer never mints a second card. `repo` names the repository of an
+    anchor given by number alone, as `card_repo` reads it; one given as `owner/name#n` names its own
+    (#11130). `place` is the repository a `repo:` word named for the card to launch in; `goal`, a birth's `{id, why, source?}`, contributes the
     card to its goal in the same command (#7005). A card `session` already executes is joined
     instead of declared beside — the one the declaration names (`--card`), the one carrying every
     named anchor or resolving an issue the declaration resolves, or, when none are named, the one live card it executes (#7634, #9509, #9568: an
@@ -694,14 +711,16 @@ def declare_card(card: str, name: str, anchors: dict, token: str, repo: str = ""
     if session:
         named = next((c for c in executing_cards(session, token) if c["id"] == card), None) if card else None
         if named is not None and not goal:
-            return _anchor_own_card(named, session, anchors, repo, token, triage)
-        joined = _join_own_card(session, card, anchors, repo, token, triage, goal)
+            return _anchor_own_card(named, session, anchors, repo, token, triage, place)
+        joined = _join_own_card(session, card, anchors, repo, token, triage, goal, place)
         if joined:
             return joined
     body: dict = {"id": card, "name": name}
     if anchors:
-        body["anchors"] = [{"verb": verb, "repo": repo, "n": n}
-                           for verb, ns in sorted(anchors.items()) for n in ns]
+        body["anchors"] = [{"verb": verb, "repo": in_repo, "n": n}
+                           for verb, in_repo, n in card_grammar.anchor_triples(anchors, repo)]
+    if place:
+        body["repo"] = place
     if triage:
         body["triage"] = triage
     if goal:
@@ -714,8 +733,20 @@ def declare_card(card: str, name: str, anchors: dict, token: str, repo: str = ""
     return line
 
 
+def _placed(card: dict, place: str, session: str) -> str:
+    """The refusal of a `repo:` naming another repository than the one the card it joins works in, or
+    "": for a join that adds nothing, so the card's placement is the one read. One that adds sends its
+    `repo:` with the anchors, and Go holds it against the placement they leave."""
+    held = str(card.get("repo") or "").lower()
+    if not place or not held or held == place.lower():
+        return ""
+    return refusal.refuse(f"not declared: card {card['id']} works in {held}, not {place}",
+                          hand_to=("the brain", f"say: {session} token <t> my work is in {place}, and my card "
+                                                f"{card['id']} works in {held}"))
+
+
 def _join_own_card(session: str, minted: str, anchors: dict, repo: str, token: str,
-                   triage: dict | None, goal: dict | None) -> str:
+                   triage: dict | None, goal: dict | None, place: str = "") -> str:
     """The line for a declaration that joined the live card `session` already executes — the one
     carrying every anchor it names, or one resolving an issue the declaration resolves, or, when
     it names none, the only one — or "" when there is none to join. A card resolving the same issue
@@ -723,11 +754,11 @@ def _join_own_card(session: str, minted: str, anchors: dict, repo: str, token: s
     it (#10896: a take's card resolving the issue, then a declaration resolving it and advancing
     another). The card a retry of this very declaration minted is no card to join: it falls
     through to the post, which Go answers replayed."""
-    wanted = {(verb, n) for verb, ns in anchors.items() for n in ns}
+    wanted = set(card_grammar.anchor_triples(anchors, repo))
     held = [c for c in executing_cards(session, token) if c["id"] != minted]
     if wanted:
         resolved = {k for k in wanted if k[0] == "resolves"}
-        held = [c for c in held if wanted <= (have := _standing_anchors(c, repo)) or resolved & have]
+        held = [c for c in held if wanted <= (have := _standing_anchors(c)) or resolved & have]
     if not held:
         return ""
     ids = ", ".join(c["id"] for c in held)
@@ -744,8 +775,10 @@ def _join_own_card(session: str, minted: str, anchors: dict, repo: str, token: s
         return refusal.refuse(f"not declared: {session} already executes {joined}, which {'is its card for these anchors' if wanted else 'is the only live card it executes'}; "
                               f"a goal joins a card by an edge: edge.py {session} link {joined} part-of {goal['id']} <why>",
                               send="/2mw2lt:connect")
-    if not wanted <= _standing_anchors(held[0], repo):
-        return _anchor_own_card(held[0], session, anchors, repo, token, triage)
+    if not wanted <= _standing_anchors(held[0]):
+        return _anchor_own_card(held[0], session, anchors, repo, token, triage, place)
+    if placed := _placed(held[0], place, session):
+        return placed
     if triage:
         write(f"/cards/{joined}/triage",
               {**triage, "why": f"declared by {session} on the card it already executes"},
@@ -754,39 +787,41 @@ def _join_own_card(session: str, minted: str, anchors: dict, repo: str, token: s
         f"bound: {joined}, the only live card {session} executes"
 
 
-def _standing_anchors(card: dict, repo: str) -> set:
-    """The card's standing anchors in `repo`, each as (verb, n)."""
-    return {(a.get("verb"), a.get("n")) for a in card.get("anchors") or []
-            if not a.get("ended") and str(a.get("repo")).lower() == repo.lower()}
+def _standing_anchors(card: dict) -> set:
+    """The card's standing anchors, each as (verb, repository, n), the repository lower-cased."""
+    return {(a.get("verb"), str(a.get("repo")).lower(), a.get("n")) for a in card.get("anchors") or []
+            if not a.get("ended")}
 
 
 def _anchor_own_card(card: dict, session: str, anchors: dict, repo: str, token: str,
-                     triage: dict | None) -> str:
+                     triage: dict | None, place: str = "") -> str:
     """The line for a declaration naming the live card `session` executes: the card keeps its name
     and the declaration's anchors it lacks are added to it, its triage set — the executor's way to
     give a live card an issue after the fact (#9568: the scoped card the worker executes gains the
     issue filed for it, where the same declaration was refused `card-exists` and a take minted a
     twin beside it). A resend of the declaration that minted the card lands here too, its anchors
     already carried; one carrying a goal never does — it falls to the post, which answers a resend
-    of the goal's birth replayed. Each anchor's send is its own request, not keyed from its body:
-    an anchor the seat ended and a later declaration restores must add again, not answer the first
-    send from the record."""
+    of the goal's birth replayed. The anchors it adds go as one command (#11130), with the
+    `repo:` the declaration named, which Go holds against where the card works once they are added,
+    so a refusal of any of them adds none. Each send is its own request, not keyed from its body: an
+    anchor the seat ended and a later declaration restores must add again, not answer the first send
+    from the record. A declaration adding nothing is held to its `repo:` here, against where the card
+    works now."""
     joined = card["id"]
-    wanted = {(verb, n) for verb, ns in anchors.items() for n in ns}
-    have = _standing_anchors(card, repo)
-    added = sorted(wanted - have)
-    for verb, n in added:
-        write(f"/cards/{joined}/associations", {"anchor": {"verb": verb, "repo": repo, "n": n}},
-              uuid.uuid4().hex, SESSION_CARRIER, token)
+    wanted = set(card_grammar.anchor_triples(anchors, repo))
+    added = sorted(wanted - _standing_anchors(card))
+    if added:
+        write(f"/cards/{joined}/anchors", _anchor_set(added, [], place=place), uuid.uuid4().hex, SESSION_CARRIER, token)
+    elif placed := _placed(card, place, session):
+        return placed
     if triage:
         write(f"/cards/{joined}/triage",
               {**triage, "why": f"declared by {session} on the card it already executes"},
               _own_key("declare.triage", joined, triage["criticality"], triage["size"]), SESSION_CARRIER, token)
     if added:
         return f"bound: {joined}, the card {session} executes, which now carries " + \
-            ", ".join(f"{verb} {repo}#{n}" for verb, n in added)
+            ", ".join(f"{verb} {in_repo}#{n}" for verb, in_repo, n in added)
     return f"bound: {joined}, the card {session} already executes"
-
 
 def edge_card(card: str, unlink: bool, kind: str, to: dict, why: str, token: str,
               how: str = "", source: str = "") -> str:
@@ -829,17 +864,17 @@ def get(path: str, token: str, timeout: float = 10.0) -> dict:
             if pause is None:
                 if e.code in GATEWAY_DOWN and not (e.code == 503 and paced) \
                         and (wait := again(f"the gateway answered {e.code}")) is not None:
-                    time.sleep(wait)
+                    sleep(wait)
                     continue
             else:
                 attempts += 1
                 if attempts < RETRY_ATTEMPTS and time.monotonic() - started + pause <= RETRY_LIMIT:
-                    time.sleep(pause)
+                    sleep(pause)
                     continue
             raise _refused(e, problem) from None
         except (urllib.error.URLError, OSError, TimeoutError, http.client.HTTPException, ValueError) as e:
             if (wait := again(f"no answer ({e})")) is not None:
-                time.sleep(wait)
+                sleep(wait)
                 continue
             raise Unsent(f"{_base()}{path}: no answer ({e})") from None
 
@@ -949,7 +984,7 @@ def announce_branch(session: str, token: str, branch: str, ws: Path, key: str,
     named = card is not None
     card = card or resolved or executing_card(session, token)
     if card is None and doing:
-        repo = repo or card_repo(ws)
+        repo = repo or card_repo(checkout())
         wire = _own_key("announce.card", _base(), session, repo, branch)[:24]
         # A card's name is one line of at most 80 characters, as Go holds it; the doing stays whole.
         name = " ".join(doing.split())
@@ -963,7 +998,7 @@ def announce_branch(session: str, token: str, branch: str, ws: Path, key: str,
                 f"{c.get('id')} ({c.get('name')}) is concluded, so a branch cannot be claimed on it" for c in concluded)
                 + ": the seat can unconclude it, or declare a new card")
         raise ValueError(f"no live card of {session}'s names doing to announce")
-    body: dict = {"state": "announce", "doing": doing or card["name"], "branch": branch, "repo": repo or card_repo(ws)}
+    body: dict = {"state": "announce", "doing": doing or card["name"], "branch": branch, "repo": repo or card_repo(checkout())}
     if named:
         body["card"] = card["id"]
     if harness:
@@ -1331,13 +1366,14 @@ def lift(session: str, token: str, kind: str, repo: str, at: int | str, reason: 
 
 
 def series_floor(session: str, token: str, kind: str, repo: str, at: int | str, floor: str, reason: str, key: str) -> str:
-    """The holder sets the rung a gate series' rounds are held to (`POST /gates/floors`, #9789): a
-    review's by its pull request, a critique's by its branch. Go runs it as the seat while this
-    session holds it. `key` is the line's occurrence id, so a resend after a lost answer is answered
-    from the first. Answers what the floor reached. Raises `NotSeated`, `Refused` or `Unsent`."""
-    seat_generation(session, token)
+    """The rung a gate series' rounds are held to (`POST /gates/floors`, #9789): a review's by its
+    pull request, a critique's by its branch. Go runs it as the seat while this session holds it, and
+    as a goal's steward on the card holding the series' branch now, at generation 0, within the
+    stewardship's ceiling (#9792). `key` is the line's occurrence id, so a resend after a lost answer
+    is answered from the first. Answers what the floor reached. Raises `NotSeated`, `Refused` or
+    `Unsent`."""
     body = {"kind": kind, "repo": repo, "floor": floor, "why": reason, **({"pr": at} if kind == "review" else {"branch": at})}
-    answer = write("/gates/floors", body, _own_key("gate.floor", session, key), SESSION_CARRIER, token)
+    answer = lent(session, token, lambda _: write("/gates/floors", body, _own_key("gate.floor", session, key), SESSION_CARRIER, token))
     series = f"review {repo}#{at}" if kind == "review" else f"critic {repo} {at}"
     return f"floored: {series} at {floor}; {answer.get('reach', '')}".rstrip("; ")
 
@@ -1394,7 +1430,10 @@ def _card_write(fact: dict, repo: str) -> tuple[str, dict] | None:
         body: dict = {"id": card, "name": fact["name"], "track": fact["track"]}
         anchors = fact.get("anchors") or {}
         if anchors:
-            body["anchors"] = [{"verb": v, "repo": repo, "n": n} for v, ns in sorted(anchors.items()) for n in ns]
+            body["anchors"] = [{"verb": v, "repo": in_repo, "n": n}
+                               for v, in_repo, n in card_grammar.anchor_triples(anchors, repo)]
+        if fact.get("repo"):
+            body["repo"] = fact["repo"]
         if fact.get("major"):
             body["major"] = True
         if fact.get("triage"):
@@ -1509,24 +1548,37 @@ def over_branches(token: str, card: str, rest: list[str]) -> str:
 
 
 def seat_reanchor(session: str, token: str, fact: dict, repo: str) -> str:
-    """The seat's reanchor on Go, which has no replacement of a card's anchors: each live anchor the
-    fact does not name is ended with its why, and each it names that the card lacks is added. A
-    rerun reads the card again and sends only what is still missing, so each send is its own
-    request: a key from the body alone would answer a later reanchor that restores an anchor from
-    the record of the first, leaving it ended. Raises `NotSeated`, `Refused` or `Unsent`."""
+    """The seat's reanchor: the card's live anchors become the fact's, sent whole as the set the seat
+    wants, which Go reads against the card's live anchors under its lock and applies in one
+    transaction (#11130). Ending what the set does not name goes before adding what the card lacks,
+    so a resolving anchor is replaced by one in another repository, a refusal of any part leaves
+    every anchor as it was, and an anchor a worker added after the seat last read the card is
+    replaced too, never kept beside the set. Each send is its own request, not keyed from its body: a
+    later reanchor restoring an anchor must move it again, not answer from the first's record.
+    Raises `NotSeated`, `Refused` or `Unsent`."""
     seat_generation(session, token)
     card = fact["card"]
-    anchors = get(f"/cards/{card}", token).get("card", {}).get("anchors") or []
-    live = {(a["verb"], a["repo"], int(a["n"])) for a in anchors if not a.get("ended")}
-    wanted = {(verb, repo, int(n)) for verb, ns in (fact.get("after") or {}).items() for n in ns}
-    for verb, in_repo, n in sorted(live - wanted):
-        post(f"/cards/{card}/dissociations", {"anchor": {"verb": verb, "repo": in_repo, "n": n}, "why": fact["why"]},
-             uuid.uuid4().hex, SESSION_CARRIER, token)
-    for verb, in_repo, n in sorted(wanted - live):
-        post(f"/cards/{card}/associations", {"anchor": {"verb": verb, "repo": in_repo, "n": n}},
-             uuid.uuid4().hex, SESSION_CARRIER, token)
+    wanted = sorted(set(card_grammar.anchor_triples(fact.get("after"), repo)))
+    post(f"/cards/{card}/anchors", {"set": [{"verb": verb, "repo": in_repo, "n": n} for verb, in_repo, n in wanted],
+                                    "why": fact["why"]}, uuid.uuid4().hex, SESSION_CARRIER, token)
     return f"carded: card {card}"
 
+
+def _anchor_set(add, end, why: str = "", place: str = "") -> dict:
+    """The body of one `POST /cards/{card}/anchors`, or {} when there is nothing to move: the anchors
+    to add and to end, each (verb, repository, n), the endings' why, and the repository a `repo:`
+    word named, which Go holds against where the card works once the set has moved."""
+    if not add and not end:
+        return {}
+    body: dict = {}
+    if add:
+        body["add"] = [{"verb": verb, "repo": in_repo, "n": n} for verb, in_repo, n in add]
+    if end:
+        body["end"] = [{"verb": verb, "repo": in_repo, "n": n} for verb, in_repo, n in end]
+        body["why"] = why
+    if place:
+        body["repo"] = place
+    return body
 
 def _need_line(audience: str, need: dict) -> str:
     what = " ".join(f"{need.get('session') or ''} {need.get('kind')}: {need.get('question') or ''}".split())

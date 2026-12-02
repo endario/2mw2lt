@@ -95,7 +95,9 @@ _ACTION = {
                          r"\s+because\s+(?P<reason>\S.*?)\s*$", re.S),
     "rehome": re.compile(r"^rehome:\s*token\s+@lease\s+(?P<to>\S+)\s+to(?:\s+vendor\s+(?P<vendor>\S+))?\s+(?P<account>\S+)"
                          r"(?:\s+machine\s+(?P<machine>\"[^\"\n]{1,64}\"|'[^'\n]{1,64}'|[^\s\"']{1,64}))?"
+                         r"(?:\s+harness\s+(?P<harness>[a-z][a-z0-9-]{0,31}))?"
                          r"(?:\s+model\s+(?P<model>\S{1,128}))?(?:\s+effort\s+(?P<effort>low|medium|high|xhigh|max))?"
+                         r"(?:\s+carry\s+(?P<carry>transcript|checkpoint))?"
                          r"(?P<compact>\s+compact(?:\s+without\s+checkpoint)?)?"
                          r"(?:\s+(?P<working>working))?"
                          r"\s+because\s+(?P<reason>\S.*?)\s*$", re.S),
@@ -112,7 +114,7 @@ _ACTION_USAGE = {
     "wake": "wake: token @lease <session> because <reason>",
     "control": "control: token @lease <session> effort <level> | model <model> | compact [without checkpoint] because <reason>",
     "retire": "retire: token @lease <session> [to <successor>] because <reason>",
-    "rehome": "rehome: token @lease <session> to [vendor <vendor>] <account> [machine <name>] [model <model>] [effort <level>] [compact [without checkpoint]] [working] because <reason>",
+    "rehome": "rehome: token @lease <session> to [vendor <vendor>] <account> [machine <name>] [harness <harness>] [model <model>] [effort <level>] [carry transcript|checkpoint] [compact [without checkpoint]] [working] because <reason>",
     "park": "park: token @lease <session> [until <time or duration>] because <reason>",
 }
 # The seat's keep of a session it leaves idle on purpose, with its plan, and the keep's clearing
@@ -157,7 +159,7 @@ _BENCH = re.compile(r"^lift:\s*token\s+@lease\s+bench\s+(?P<first>\S+)\s+(?P<sec
 _ABANDON = re.compile(r"^authorship:\s*token\s+@lease\s+abandon\s+(?P<session>\S+)\s+epoch\s+(?P<epoch>[0-9]{1,9})"
                       r"\s+because\s+(?P<reason>\S.*?)\s*$", re.S)
 # `floor:` of a review series by its pull request or a critic series by its branch: the rung its
-# rounds are held to, the seat's (#9789).
+# rounds are held to, the seat's or a goal's steward's (#9789, #9792).
 _FLOOR = re.compile(r"^floor:\s*token\s+@lease\s+(?P<kind>review|critic)\b(?P<rest>.*)$", re.S)
 _FLOOR_AT = {"review": re.compile(r"\s+(?P<repo>\S+)\s+pr\s+(?P<at>[0-9]{1,9})\s+(?P<floor>uncommon|rare|epic|legendary)\s+(?P<reason>\S.*)$", re.S),
              "critic": re.compile(r"\s+(?P<repo>\S+)\s+branch\s+(?P<at>\S+)\s+(?P<floor>uncommon|rare|epic|legendary)\s+(?P<reason>\S.*)$", re.S)}
@@ -441,8 +443,10 @@ def _go_action(rec: dict, verb: str, line: str, key: str) -> tuple[int, str, boo
             return 2, refusal.use(verb, "phase 0 names a machine, not auto"), False
         body["value"] = " ".join([*(["vendor", m["vendor"]] if m["vendor"] else []), m["account"],
                                   *(["machine", m["machine"]] if m["machine"] else []),
+                                  *(["harness", m["harness"]] if m["harness"] else []),
                                   *(["model", m["model"]] if m["model"] else []),
-                                  *(["effort", m["effort"]] if m["effort"] else []), *(m["compact"] or "").split()])
+                                  *(["effort", m["effort"]] if m["effort"] else []),
+                                  *(["carry", m["carry"]] if m["carry"] else []), *(m["compact"] or "").split()])
     if verb == "park" and m["until"]:
         body["value"] = m["until"]
     if verb == "retire" and m["successor"]:
@@ -636,7 +640,8 @@ def _go_lift(rec: dict, lift: re.Match, key: str) -> tuple[int, str, bool]:
 
 
 def _go_floor(rec: dict, floor: re.Match, key: str) -> tuple[int, str, bool]:
-    """`floor:` on Go: the rung a review or critic series' rounds are held to, as the seat (#9789).
+    """`floor:` on Go: the rung a review or critic series' rounds are held to, as the seat, or as a
+    goal's steward within its ceiling (#9789, #9792).
     `key` is the line's occurrence, so a resend under `--retry` is answered from the first."""
     import refusal
     import session_routes

@@ -61,9 +61,11 @@ def main(argv: list[str]) -> int:
     import session_routes
     relayed = None
     try:
+        # A bare number is the issue of the checkout this runs in, never the served root's (#11130).
         reply = session_routes.declare_card(card, fact["name"], fact.get("anchors") or {}, token,
-                                            repo=session_routes.card_repo(ws) if fact.get("anchors") else "",
-                                            triage=fact.get("triage"), goal=fact.get("goal"), session=session)
+                                            repo=session_routes.card_repo(session_routes.checkout()) if card_grammar.bare(fact.get("anchors")) else "",
+                                            triage=fact.get("triage"), goal=fact.get("goal"), session=session,
+                                            place=fact.get("repo") or "")
     except session_routes.Refused as e:
         relayed = session_routes.unrepairable(e, session)
         reply = relayed or refusal.use("declare", f"{card}: {e}")

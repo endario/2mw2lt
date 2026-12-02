@@ -380,9 +380,42 @@ def connect_incarnation(ws: Path, psession: str | None, pid: int | None,
         raise
 
 
+def turn_held(ws: Path) -> tuple[str, str, str, str]:
+    """Connect's answer inside a managed Codex worker's turn (#10265): its agent enrolled the worker,
+    and holds the turn's bearer to that session, its thread and the runtime of the child it started.
+    The cage holds no machine credential to witness or bind with, and a Linux cage's pids are not the
+    agent's, so nothing is derived or sent here: the agent says what it holds."""
+    import door  # noqa: E402
+    import local_workspace  # noqa: E402
+    try:
+        held = local_workspace.launch_process()
+    except OSError as why:
+        door.record("connect-turn-unheld", str(why), ws)
+        raise Refused(f"this Codex turn's agent does not hold it: {why}") from None
+    session, psession = held.get("session"), held.get("psession")
+    if not isinstance(session, str) or not session or not isinstance(psession, str) or not psession:
+        why = "this Codex turn's agent holds no enrolment for it: its worker is relaunched, not reconnected"
+        door.record("connect-turn-unenrolled", why, ws)
+        raise Refused(why)
+    return session, f"bound: {session}, held by its agent for this turn", held["runtime"], psession
+
+
+def rehome_env(environ=os.environ) -> tuple[str, str] | None:
+    """(name, provider session) a rehome's target is started with: the name the session being moved
+    keeps, and the provider session it ran as. Neither set is no rehome; one alone is refused."""
+    name, source = environ.get("STEERING_REHOME_AS", "").strip(), environ.get("STEERING_REHOME_FROM", "").strip()
+    if name and source:
+        return name, source
+    if name or source:
+        raise Refused("a rehome names the session it keeps (STEERING_REHOME_AS) and the provider session it "
+                      "ran as (STEERING_REHOME_FROM), and only one of them is set")
+    return None
+
+
 def connect(ws: Path, session: str | None, account: str, doing: str,
             h: harness_mod.Harness, psession: str | None = None,
-            pid: int | None = None, project: Path | None = None) -> tuple[str, str, str, str]:
+            pid: int | None = None, project: Path | None = None,
+            rehome: tuple[str, str] | None = None) -> tuple[str, str, str, str]:
     """(session, Go's answer to the bind, the runtime id it named, the provider session).
 
     `project` is the directory the session is working in — the base its name is derived from. It is
@@ -390,6 +423,8 @@ def connect(ws: Path, session: str | None, account: str, doing: str,
     holds its workspace explicitly and must not rest on where launchd started it.
     """
     import door  # noqa: E402
+    if h.provider == "codex" and door.launch_bearer():
+        return turn_held(ws)
     project = project or project_dir()
     known = records(ws)
     if not h.hooks:
@@ -420,6 +455,19 @@ def connect(ws: Path, session: str | None, account: str, doing: str,
             door.record("connect-observation-io", str(why), ws)
             raise Refused(f"the observation for {psession} could not be sent: {why}")
     import session_routes  # noqa: E402
+    if rehome:
+        # A rehome's target connects under the name of the session it moves (#10867). That name's record
+        # is still the source's, and its standing token binds the incarnation of the harness the session
+        # left, so the target enrols instead.
+        session, source = rehome
+        held = (known.get(session) or {}).get("provider_session")
+        if held == source and held != psession:
+            token = enrol(ws, session, account, doing, psession, h, project, rid)
+            return session, *bind(session, token, psession, pid, h.provider), psession
+        if held != psession:
+            why = f"{session} is not the session {source} ran as ({held or 'no enrolment'}): a rehome connects under the name it moves"
+            door.record("connect-rehome-unknown", why, ws)
+            raise Refused(why)
     if session is None and sum(1 for rec in known.values() if rec.get("provider_session") == psession) > 1:
         # Two records minted for this session — a detached name's can outlive it beside the one
         # its next connect wrote — and which is current is the enrolment's own to say, not the
@@ -920,9 +968,12 @@ def main(argv: list[str]) -> int:
             return 1
     global AGENT_PORT
     AGENT_PORT = agent_port(ws)
+    import door  # noqa: E402
+    held_turn = h.provider == "codex" and bool(door.launch_bearer())
     try:
-        if not h.holds:
-            # A new incarnation's bind revokes the old reach. Check its replacement path first,
+        if not h.holds and not held_turn:
+            # A new incarnation's bind revokes the old reach. A Codex turn's agent holds its
+            # enrolment and binds nothing anew (turn_held), so it has no reach to lose here. Check its replacement path first,
             # but a first enrolment has no reach to lose.
             port, agent_why = agent_says(AGENT_PORT, ws, session or "this session")
             if not port and minted_name(records(ws), o.psession or h.whoami()[0]):
@@ -930,7 +981,8 @@ def main(argv: list[str]) -> int:
                 door.record("connect-agent-preflight-refused", agent_why, ws)
                 print("connect stopped before binding", file=sys.stderr)
                 return 1
-        session, answer, rid, psession = connect(ws, session, acct, o.doing, h, o.psession, o.pid)
+        session, answer, rid, psession = connect(ws, session, acct, o.doing, h, o.psession, o.pid,
+                                                 rehome=rehome_env())
     except (Refused, Undetermined) as why:
         print(str(why), file=sys.stderr); return 1
     print(f"{session}: {answer}")
@@ -981,14 +1033,15 @@ def main(argv: list[str]) -> int:
     # is the only place the recipe derives it.
     print(f"STEERING_RUNTIME_ID={rid}")
     try:
-        _, now_rid, pid = incarnation_of(psession, o.pid, h.provider)
+        # A Codex turn's agent placed it and hands its pane over itself: nothing is derived here.
+        _, now_rid, pid = (None, None, None) if held_turn else incarnation_of(psession, o.pid, h.provider)
     except (Refused, Undetermined):
         now_rid = pid = None
     if now_rid == rid:
         why = hand_over_pane(ws, h.provider, psession, rid, pid, project_dir())
         if why:
             print(why, file=sys.stderr)
-    if h.holds:
+    if h.holds or held_turn:
         port, agent_why = agent_says(AGENT_PORT, ws, session)
     if port:
         print(f"STEERING_AGENT_PORT={port}")

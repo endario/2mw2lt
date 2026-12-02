@@ -41,7 +41,7 @@ _RAW_FORMS = {
     "effort": ["effort: token <lease token> <item> <level>"],
     "wake": ["wake: token <lease token> <session> because <reason>"],
     "control": ["control: token <lease token> <session> effort <level> because <reason>", "control: token <lease token> <session> model <model> because <reason>", "control: token <lease token> <session> compact [without checkpoint] because <reason>"],
-    "rehome": ["rehome: token <lease token> <session> to [vendor <vendor>] <account> [machine <name>] [model <model>] [effort <level>] [compact [without checkpoint]] [working] because <reason>"],
+    "rehome": ["rehome: token <lease token> <session> to [vendor <vendor>] <account> [machine <name>] [harness <harness>] [model <model>] [effort <level>] [carry transcript|checkpoint] [compact [without checkpoint]] [working] because <reason>"],
     "interrupt": ["interrupt: token <lease token> <session> [working] because <reason>"],
     "respond": ["respond: token <lease token> <session> <need> deny because <reason>", "respond: token <lease token> <session> <need> esc because <reason>", "respond: token <lease token> <session> <need> answer <option label>[; <option label>...] because <reason>"],
     "park": ["park: token <lease token> <session> [until <time or duration>] because <reason>"],
@@ -180,7 +180,7 @@ TOOLS = {
         {"topic": None, "usage": "[--as <harness/account>] [--doing <text>] [--provider <provider>] [--provider-session <id>] [--pid <pid>] [session]", "example": "connect --current"},
     ]},
     "declare": {"verb": "declare", "forms": [
-        {"topic": None, "usage": "<session> [--card <ulid>] <name> [resolves:<n> advances:<n> ...] [triage:<criticality>,<size>] [--goal <uuid> --goal-why <reason> [--goal-source <source>]]", "example": "declare violet verb-help triage:minor,S"},
+        {"topic": None, "usage": "<session> [--card <ulid>] <name> [resolves:<n> advances:<owner>/<name>#<n> ...] [repo:<owner>/<name>] [triage:<criticality>,<size>] [--goal <uuid> --goal-why <reason> [--goal-source <source>]]", "example": "declare violet verb-help triage:minor,S"},
     ]},
     "edge": {"verb": "declare", "forms": [
         {"topic": "link", "usage": "<session> link <card> requires <card>|requires <owner>/<name>#<n>|part-of <goal> [--source <where>] <why>",
@@ -287,6 +287,7 @@ TOOLS = {
     ]},
     "armed": {"bare": False, "forms": [{"topic": None, "usage": "[--help]", "example": "armed --help"}]},
     "codex_observe": {"bare": False, "forms": [{"topic": None, "usage": "[--help]", "example": "codex_observe --help"}]},
+    "container_guard": {"bare": False, "forms": [{"topic": None, "usage": "[--help]", "example": "container_guard --help"}]},
     "decide": {"bare": False, "forms": [{"topic": None, "usage": "[--help]", "example": "decide --help"}]},
     "delete_guard": {"bare": False, "forms": [{"topic": None, "usage": "[--help]", "example": "delete_guard --help"}]},
     "trap_guard": {"bare": False, "forms": [

@@ -1,12 +1,13 @@
 ---
 name: steward
-description: Run a goal the seat or the owner appointed you to steward — mint its unit cards, revise its plan, launch its workers by floor, retier, rescue and direct them, within the bounds you were given, and hand the goal back when it is done.
+description: Run a goal the seat or the owner appointed you to steward — mint its unit cards, revise its plan, launch its workers by floor, retier them, set their gate series' floor, rescue and direct them, within the bounds you were given, and hand the goal back when it is done.
 ---
 
 You were appointed this goal's steward.
 You run its cards so the seat no longer relays each call: you mint a card for each unit, revise
-the goal's plan, launch the units' workers, retier them, rescue the sessions your launches started,
-and direct any session at work on the goal's cards. Everything else stays the seat's: bringing an
+the goal's plan, launch the units' workers, retier them, set their gate series' floor, rescue the
+sessions your launches started, and direct any session at work on the goal's cards. Everything else
+stays the seat's: bringing an
 existing card into the goal, retiring or concluding one, engaging a session you did not launch,
 judging the goal's criteria, and anything outside the goal. Ask the brain for those with `say.py`.
 
@@ -106,7 +107,11 @@ Refusals name the bound you met:
 | `stewardship-ceiling` | the floor is above your ceiling; ask the brain to raise it, or ask lower |
 | `stewardship-vendor` | the vendor has no account in your bounds; name one that has, or ask the brain to widen the accounts |
 | `stewardship-concurrency-full` | your concurrency is taken, by sessions running or launches still waiting; wait for one to end, withdraw a launch still waiting, or retire a session your launches started |
-| `stewardship-not-covering` | the card, session, goal or launch is not this goal's |
+| `stewardship-not-covering` | the card, session, goal, launch or gate series is not this goal's |
+| `series-unobserved`, `series-head-unobserved` | the pull request, or its head, is not observed yet; wait for the repository's next read and send the line again |
+| `series-unheld` | no live card holds the series' branch, so it is no steward's to floor; ask the brain to set it |
+| `holding-moved` | the branch moved between cards as you sent the line; send it again |
+| `steward-floor-lowered` | the seat or the owner set the series higher; ask that floor or above, or ask the brain to set it lower |
 | `launch-card-executed` | the card is executed by a session still at work on it; your own covered card excepted, where the launch hands it over |
 | `stewardship-ended`, `stewardship-epoch-stale` | your stewardship no longer stands; stop and tell the brain |
 
@@ -119,6 +124,27 @@ When a card proves harder or easier than its floor:
 ```
 
 The new floor is at or below your ceiling.
+
+## Set a series' floor
+
+A card's retier never takes a review below `rare`. When a series of the goal's work should run at
+another rung — a docs-only pull request on a free `uncommon` judge — set the series' own floor
+(#9792):
+
+```bash
+say "floor: token @lease review <owner/repo> pr <n> <uncommon|rare|epic|legendary> <why>"
+say "floor: token @lease critic <owner/repo> branch <branch> <uncommon|rare|epic|legendary> <why>"
+```
+
+The floor is at or below your ceiling, and never below one the seat or the owner set on the series
+(`steward-floor-lowered`). The series is yours only while a card of the goal holds its
+branch now — a review's through its pull request's head branch — wherever its rounds were
+commissioned: branches move between cards, and the card a round named is not what counts. A series
+whose branch no live card holds is the brain's to floor (`series-unheld`), and so is one whose pull
+request is not observed yet (`series-unobserved`): wait for the repository's next read and send the
+line again. A branch that moved between cards as you sent the line is refused `holding-moved`: send
+it again. The answer says what the floor reached; a round already offered or running keeps the
+floor it has.
 
 ## Rescue the sessions you launched
 

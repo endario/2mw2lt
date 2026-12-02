@@ -43,6 +43,8 @@ import urllib.error
 from datetime import datetime, timezone
 from typing import Callable
 
+sleep = time.sleep
+
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
@@ -680,7 +682,7 @@ def hold(port: str, session: str, token: str, rid: str, frames: Path, until: boo
                     print(f"the stream at 127.0.0.1:{port} answered {type(e).__name__}: {e}; "
                           f"reopening", file=sys.stderr)
                     quiet = True
-            time.sleep(wait)
+            sleep(wait)
             wait = min(wait * 2, 60.0)
     finally:
         if recorded:

@@ -333,6 +333,7 @@ ListedAccountUsage = typing.TypedDict("ListedAccountUsage", {
     "serves_for": "list[str] | None",
     "serves_models": "list[str] | None",
     "provider_models": "list[str] | None",
+    "fresh_models": "typing.NotRequired[list[str] | None]",
     "routes": "list[str] | None",
     "costs": "dict[str, ModelCostRead] | None",
     "peak_windows": "typing.NotRequired[list[PeakWindowRead] | None]",
@@ -804,6 +805,19 @@ ActionAnswer = typing.TypedDict("ActionAnswer", {
     "replayed": "bool",
 })
 
+# ActionRead is one action as whoever posted it, or the seat, reads it (`GET …/actions/{action}`):
+# how far it has gone, how it settled, and the machine's reason where it did not do what was asked.
+# Outcome is empty until it settles.
+ActionRead = typing.TypedDict("ActionRead", {
+    "id": "str",
+    "kind": "str",
+    "session": "str",
+    "state": "str",
+    "outcome": "typing.NotRequired[str]",
+    "reason": "typing.NotRequired[str]",
+    "deadline": "str",
+})
+
 # ActionCancel withdraws an action still only offered; the route's path names it.
 ActionCancel = typing.TypedDict("ActionCancel", {})
 
@@ -1040,7 +1054,7 @@ PendingActions = typing.TypedDict("PendingActions", {
 })
 
 # PendingAction is one offered action's name on the list: what was asked, of which session, and
-# until when. The machine's body and its outcome's reason are the offer's, not the seat's read.
+# until when.
 PendingAction = typing.TypedDict("PendingAction", {
     "id": "str",
     "kind": "str",
@@ -1394,12 +1408,32 @@ StreamUplink = typing.TypedDict("StreamUplink", {
 # Host is the host's own part (7637-settings design, decision 7): its pushed values, the same on
 # every team's stream to the host, with a version of its own. Until every agent reads it, the
 # team's part carries the host's pushed keys as well.
+#
+# Prices is the platform's model prices (#10507), the cards whose four rates are set (#10508), the
+# same on every stream owed a policy. The agent answers no receipt for it.
 StreamPolicy = typing.TypedDict("StreamPolicy", {
     "kind": "str",
     "team": "str",
     "version": "str",
     "values": "dict[str, typing.Any] | None",
     "host": "typing.NotRequired[PolicyPart | None]",
+    "prices": "typing.NotRequired[PricesPart | None]",
+})
+
+# PricesPart is the platform's model prices by canonical model id (CanonicalModel), and the version
+# that names them: the hex sha256 of the rows in model order, so it moves only when a price does, never
+# for a card's other fields.
+PricesPart = typing.TypedDict("PricesPart", {
+    "version": "str",
+    "values": "dict[str, ModelPrice] | None",
+})
+
+# ModelPrice is one model's rates, in USD per million tokens.
+ModelPrice = typing.TypedDict("ModelPrice", {
+    "input": "float",
+    "output": "float",
+    "cache_read": "float",
+    "cache_write": "float",
 })
 
 # PolicyPart is one part of a policy frame: its values and the version that names them.
@@ -1580,6 +1614,10 @@ StreamLaunch = typing.TypedDict("StreamLaunch", {
     "prove_model": "typing.NotRequired[list[str] | None]",
     "forge": "typing.NotRequired[str]",
     "deadline_at": "typing.NotRequired[str]",
+    "repo": "typing.NotRequired[str]",
+    "repo_id": "typing.NotRequired[int]",
+    "default_branch": "typing.NotRequired[str]",
+    "served": "typing.NotRequired[bool]",
 })
 
 # StreamGateRun is a gate run offered to this machine, to be judged by Judge. DeadlineAt is when
@@ -1646,6 +1684,9 @@ MachineAction = typing.TypedDict("MachineAction", {
     "compact_prove_model": "typing.NotRequired[list[str] | None]",
     "by_hand": "typing.NotRequired[bool]",
     "interrupt_working": "typing.NotRequired[bool]",
+    "target_harness": "typing.NotRequired[str]",
+    "carry": "typing.NotRequired[str]",
+    "context": "typing.NotRequired[str]",
     "until": "typing.NotRequired[str]",
     "text": "typing.NotRequired[str]",
     "mode": "typing.NotRequired[str]",
@@ -1714,6 +1755,9 @@ StreamWake = typing.TypedDict("StreamWake", {
     "compact_prove_model": "typing.NotRequired[list[str] | None]",
     "by_hand": "typing.NotRequired[bool]",
     "interrupt_working": "typing.NotRequired[bool]",
+    "target_harness": "typing.NotRequired[str]",
+    "carry": "typing.NotRequired[str]",
+    "context": "typing.NotRequired[str]",
     "until": "typing.NotRequired[str]",
     "text": "typing.NotRequired[str]",
     "mode": "typing.NotRequired[str]",
@@ -1791,6 +1835,9 @@ StreamControl = typing.TypedDict("StreamControl", {
     "compact_prove_model": "typing.NotRequired[list[str] | None]",
     "by_hand": "typing.NotRequired[bool]",
     "interrupt_working": "typing.NotRequired[bool]",
+    "target_harness": "typing.NotRequired[str]",
+    "carry": "typing.NotRequired[str]",
+    "context": "typing.NotRequired[str]",
     "until": "typing.NotRequired[str]",
     "text": "typing.NotRequired[str]",
     "mode": "typing.NotRequired[str]",
@@ -1843,6 +1890,9 @@ StreamRehome = typing.TypedDict("StreamRehome", {
     "compact_prove_model": "typing.NotRequired[list[str] | None]",
     "by_hand": "typing.NotRequired[bool]",
     "interrupt_working": "typing.NotRequired[bool]",
+    "target_harness": "typing.NotRequired[str]",
+    "carry": "typing.NotRequired[str]",
+    "context": "typing.NotRequired[str]",
     "until": "typing.NotRequired[str]",
     "text": "typing.NotRequired[str]",
     "mode": "typing.NotRequired[str]",
@@ -1895,6 +1945,9 @@ StreamPark = typing.TypedDict("StreamPark", {
     "compact_prove_model": "typing.NotRequired[list[str] | None]",
     "by_hand": "typing.NotRequired[bool]",
     "interrupt_working": "typing.NotRequired[bool]",
+    "target_harness": "typing.NotRequired[str]",
+    "carry": "typing.NotRequired[str]",
+    "context": "typing.NotRequired[str]",
     "until": "typing.NotRequired[str]",
     "text": "typing.NotRequired[str]",
     "mode": "typing.NotRequired[str]",
@@ -1947,6 +2000,9 @@ StreamPrompt = typing.TypedDict("StreamPrompt", {
     "compact_prove_model": "typing.NotRequired[list[str] | None]",
     "by_hand": "typing.NotRequired[bool]",
     "interrupt_working": "typing.NotRequired[bool]",
+    "target_harness": "typing.NotRequired[str]",
+    "carry": "typing.NotRequired[str]",
+    "context": "typing.NotRequired[str]",
     "until": "typing.NotRequired[str]",
     "text": "typing.NotRequired[str]",
     "mode": "typing.NotRequired[str]",
@@ -1999,6 +2055,9 @@ StreamAnswer = typing.TypedDict("StreamAnswer", {
     "compact_prove_model": "typing.NotRequired[list[str] | None]",
     "by_hand": "typing.NotRequired[bool]",
     "interrupt_working": "typing.NotRequired[bool]",
+    "target_harness": "typing.NotRequired[str]",
+    "carry": "typing.NotRequired[str]",
+    "context": "typing.NotRequired[str]",
     "until": "typing.NotRequired[str]",
     "text": "typing.NotRequired[str]",
     "mode": "typing.NotRequired[str]",
@@ -2051,6 +2110,9 @@ StreamInterrupt = typing.TypedDict("StreamInterrupt", {
     "compact_prove_model": "typing.NotRequired[list[str] | None]",
     "by_hand": "typing.NotRequired[bool]",
     "interrupt_working": "typing.NotRequired[bool]",
+    "target_harness": "typing.NotRequired[str]",
+    "carry": "typing.NotRequired[str]",
+    "context": "typing.NotRequired[str]",
     "until": "typing.NotRequired[str]",
     "text": "typing.NotRequired[str]",
     "mode": "typing.NotRequired[str]",
@@ -2255,6 +2317,20 @@ Attachment = typing.TypedDict("Attachment", {
     "expires_at": "str",
 })
 
+# AgentPromptSettlementBody identifies a prompt's attachment record on the current uplink.
+AgentPromptSettlementBody = typing.TypedDict("AgentPromptSettlementBody", {
+    "uplink": "str",
+    "session": "str",
+    "runtime": "str",
+    "act": "str",
+})
+
+# AgentPromptSettlement is the authoritative settlement and the server clock used to age it.
+AgentPromptSettlement = typing.TypedDict("AgentPromptSettlement", {
+    "settled_at": "str | None",
+    "now": "str",
+})
+
 # NeedRaiseBody is a session's need to the owner (EL4 decision 7): an ask, offering options when
 # it has choices, or a recommendation, whose question is its proposal and which offers none.
 NeedRaiseBody = typing.TypedDict("NeedRaiseBody", {
@@ -2285,9 +2361,23 @@ RulingBody = typing.TypedDict("RulingBody", {
     "card": "typing.NotRequired[str]",
     "text": "str",
     "reason": "typing.NotRequired[str]",
+    "standing": "typing.NotRequired[StandingBody | None]",
 })
 
-# RulingTransitionBody acknowledges a ruling the seat made on the owner's behalf, or corrects it.
+# StandingBody is a standing grant's terms, fixed when it is recorded. GivenOn is the calendar date
+# (YYYY-MM-DD) the owner gave it; Condition its scope, prerequisites and any sunset in words, saying so
+# where it has none; ExpiresAt the exact instant it ends (RFC 3339), where the owner named one; SourceRef where it
+# was given, evidence to inspect and never proof of who gave it.
+StandingBody = typing.TypedDict("StandingBody", {
+    "given_on": "str",
+    "condition": "str",
+    "expires_at": "typing.NotRequired[str]",
+    "source_ref": "typing.NotRequired[str]",
+})
+
+# RulingTransitionBody acknowledges a ruling the seat made on the owner's behalf, or corrects it. On a
+# standing grant it confirms what the seat reported, or withdraws the grant with the reason in Text;
+# acknowledging or correcting one is refused.
 RulingTransitionBody = typing.TypedDict("RulingTransitionBody", {
     "kind": "str",
     "text": "typing.NotRequired[str]",
@@ -2355,11 +2445,27 @@ RulingDTO = typing.TypedDict("RulingDTO", {
     "acknowledged": "bool",
     "asked": "typing.NotRequired[RulingAsked | None]",
     "since": "typing.NotRequired[list[RulingMove] | None]",
+    "standing": "typing.NotRequired[StandingDTO | None]",
+})
+
+# StandingDTO is a standing grant as the wire answers it. State is pending (the seat reported it and
+# the owner has not confirmed), effective, expired or withdrawn, as the database reads it at the moment of the answer. Vouched is
+# provenance: it stays true of a grant that has since expired or been withdrawn, and says who vouched it
+# and when. The recorder is By, which stays the seat when the owner confirms a seat's report.
+StandingDTO = typing.TypedDict("StandingDTO", {
+    "given_on": "str",
+    "condition": "str",
+    "expires_at": "typing.NotRequired[str | None]",
+    "source_ref": "typing.NotRequired[str]",
+    "state": "str",
+    "vouched": "bool",
+    "vouched_by": "typing.NotRequired[WorkActor | None]",
+    "vouched_at": "typing.NotRequired[str | None]",
 })
 
 # RulingMove is what a member did with a ruling after it was made, oldest first: `acknowledge`,
-# or `correct` with the words they corrected it with. Only a member makes either, named by their
-# GitHub login, null until Go holds one.
+# `correct` with the words they corrected it with, or, of a standing grant, `confirm` or `withdraw`
+# with their reason. Only a member makes any, named by their GitHub login, null until Go holds one.
 RulingMove = typing.TypedDict("RulingMove", {
     "kind": "str",
     "login": "str | None",
@@ -2710,10 +2816,12 @@ BrainTimeline = typing.TypedDict("BrainTimeline", {
 })
 
 # BootstrapView is the vacant seat's bootstrap as a waiting request's member reads it (§2.3): waiting
-# for a resource, with EL2's reason, or launching.
+# for a resource, with EL2's reason and why the machines that could take it cannot start its harness
+# where their censuses say, or launching.
 BootstrapView = typing.TypedDict("BootstrapView", {
     "state": "str",
     "reason": "typing.NotRequired[str]",
+    "cause": "typing.NotRequired[str]",
 })
 
 # BulletinPostBody is a line's text, audience and until. Audience "all" when absent; until absent
@@ -2843,6 +2951,7 @@ CardBriefCardDTO = typing.TypedDict("CardBriefCardDTO", {
     "name": "str",
     "state": "str",
     "major": "bool",
+    "repo": "str",
     "lane": "str",
     "ending": "typing.NotRequired[str]",
     "concluded": "bool",
@@ -2987,11 +3096,16 @@ CheckoutCensus = typing.TypedDict("CheckoutCensus", {
 
 # CheckoutWorktree is one worktree. Dirty and OnOrigin are each null when their own probe failed,
 # which is unknown, not clean.
+#
+# Repo is the worktree's own repository when it is not the checkout's: a clone the machine cut for a
+# launch placed in another of the workspace's sources (#11130). Its branches are that repository's,
+# and are joined to cards on it, never on the checkout's.
 CheckoutWorktree = typing.TypedDict("CheckoutWorktree", {
     "branch": "str",
     "head": "str",
     "dirty": "bool | None",
     "on_origin": "bool | None",
+    "repo": "typing.NotRequired[str]",
 })
 
 # CheckpointBody is a session's checkpoint at a boundary of its work (doc 154 §5): its client's
@@ -3485,8 +3599,9 @@ GateLiftBody = typing.TypedDict("GateLiftBody", {
     "reason": "str",
 })
 
-# GateFloorBody sets the floor a gate series' rounds are held to, the seat's or the owner's, saying
-# why (#9789): a review series by its pull request, a critique series by its branch.
+# GateFloorBody sets the floor a gate series' rounds are held to, the seat's, the owner's or a goal's
+# steward's within its ceiling, saying why (#9789, #9792): a review series by its pull request, a
+# critique series by its branch.
 GateFloorBody = typing.TypedDict("GateFloorBody", {
     "kind": "str",
     "repo": "str",
@@ -3907,8 +4022,8 @@ GateRow = typing.TypedDict("GateRow", {
 
 # GateFloor is where a round's floor came from: its author's ask ("requested"), a tier it named
 # ("legacy"), the rung its series kept ("series"), its card's triage or retier ("triage",
-# "retier"), or the floor the seat or the owner set on its series ("seat", #9789). Reason is the
-# ask's or the setting's; By says whether the seat or the owner set a series' floor.
+# "retier"), or the floor the seat, the owner or a goal's steward set on its series ("seat", #9789,
+# #9792). Reason is the ask's or the setting's; By says who set a series' floor.
 GateFloor = typing.TypedDict("GateFloor", {
     "source": "str",
     "reason": "typing.NotRequired[str | None]",
@@ -4564,6 +4679,10 @@ LaunchOffer = typing.TypedDict("LaunchOffer", {
     "window": "typing.NotRequired[bool]",
     "prove_model": "typing.NotRequired[list[str] | None]",
     "forge": "typing.NotRequired[str]",
+    "repo": "typing.NotRequired[str]",
+    "repo_id": "typing.NotRequired[int]",
+    "default_branch": "typing.NotRequired[str]",
+    "served": "typing.NotRequired[bool]",
 })
 
 # WaitingLaunches answers the waiting launches a reader may see, in the order the recheck takes
@@ -4809,6 +4928,8 @@ FleetCensus = typing.TypedDict("FleetCensus", {
     "draining": "typing.NotRequired[bool]",
     "runtimes": "typing.NotRequired[list[CensusRuntime] | None]",
     "unaccounted": "typing.NotRequired[list[str] | None]",
+    "rehomes": "typing.NotRequired[list[str] | None]",
+    "places_by_repository": "typing.NotRequired[bool]",
     "expires_at": "str",
     "historical": "bool",
 })
@@ -4890,6 +5011,7 @@ FleetMachine = typing.TypedDict("FleetMachine", {
     "name": "str | None",
     "reported_name": "typing.NotRequired[str | None]",
     "state": "MachineState",
+    "registration_states": "typing.NotRequired[dict[str, MachineState]]",
     "mine": "bool",
     "linked_at": "str | None",
     "sandbox": "typing.NotRequired[MachineSandbox | None]",
@@ -5015,7 +5137,7 @@ MachineRehomeStatus = typing.TypedDict("MachineRehomeStatus", {
     "bound": "bool",
 })
 
-# MachineRemovalBody is the seat removing a dead machine's registrations from the fleet, with the
+# MachineRemovalBody is the seat or team owner removing a dead machine's registrations from the fleet, with the
 # reason it gives.
 MachineRemovalBody = typing.TypedDict("MachineRemovalBody", {
     "reason": "str",
@@ -5071,11 +5193,12 @@ SandboxHeld = typing.TypedDict("SandboxHeld", {
     "why": "str",
 })
 
-# SandboxTokenRequest asks for an App token reading the workspace's one repository on the
-# machine's own credential (doc 209 §4.6), for the clone a sandboxed launch starts from (Scope is
-# clone, and Launch names the launch the machine holds open) or, once a session has ended, for the
+# SandboxTokenRequest asks for an App token reading a launch's repository on the machine's own
+# credential (doc 209 §4.6): the one the launch recorded by GitHub's id, or the workspace's own for a
+# launch that recorded none (#11130). It is asked for the clone a launch starts from (Scope is clone,
+# and Launch names the launch the machine holds open) or, once a sandboxed session has ended, for the
 # proof that its kept image holds nothing unpublished (§4.11: Scope is verify, and Session names the
-# session, whose enrolment must have ended).
+# session, whose enrolment must have ended, and whose launch's repository is read).
 SandboxTokenRequest = typing.TypedDict("SandboxTokenRequest", {
     "uplink": "str",
     "scope": "str",
@@ -7145,8 +7268,9 @@ SeatTimerAnswer = typing.TypedDict("SeatTimerAnswer", {
 })
 
 # UnderstudyCastBody is the seat's cast of a model for a rung (4754-night-shift design §2): how
-# many rounds it contends for, and the basis the seat computed for why the model qualifies. Go
-# checks the basis's shape, never its figures, which it does not hold.
+# many rounds it contends for, and the reason the model qualifies. A cost or free basis may be sent
+# empty: Go computes its rung and figures from the platform's model cards (#10508), and a cost basis's
+# figures as sent are ignored.
 UnderstudyCastBody = typing.TypedDict("UnderstudyCastBody", {
     "model": "str",
     "tier": "str",
@@ -7166,14 +7290,18 @@ UnderstudyMate = typing.TypedDict("UnderstudyMate", {
     "index": "float",
     "price": "float",
     "source": "str",
+    "as_of": "str",
 })
 
 # UnderstudyCostBasis is the candidate's published index and blended price beside the rung's rated
-# models', each figure with the card it was read from.
+# models', each figure with the card it was read from and that card's date. The mates run from the
+# highest index per blended dollar down, the first the one the rung was reached against; a stored basis
+# keeps as many as its bound holds.
 UnderstudyCostBasis = typing.TypedDict("UnderstudyCostBasis", {
     "index": "float",
     "price": "float",
     "source": "str",
+    "as_of": "str",
     "mates": "list[UnderstudyMate] | None",
 })
 
@@ -7428,6 +7556,7 @@ CardCreateBody = typing.TypedDict("CardCreateBody", {
     "triage": "typing.NotRequired[TriageBody | None]",
     "goal": "typing.NotRequired[GoalContributionBody | None]",
     "executor": "typing.NotRequired[str]",
+    "repo": "typing.NotRequired[str]",
 })
 
 # GoalContributionBody names the goal a card is born contributing to: its UUID, the caller's
@@ -7466,6 +7595,17 @@ AssociationBody = typing.TypedDict("AssociationBody", {
     "anchor": "typing.NotRequired[AnchorBody | None]",
     "branch": "typing.NotRequired[BranchBody | None]",
     "why": "typing.NotRequired[str]",
+})
+
+# ReanchorBody moves a card to the anchor set its sender wants, in one command (#11130): the live
+# anchors it ends, saying why, and those it adds. Repo names the repository the card must work in once
+# they have, when the sender's declaration names one.
+ReanchorBody = typing.TypedDict("ReanchorBody", {
+    "add": "typing.NotRequired[list[AnchorBody] | None]",
+    "end": "typing.NotRequired[list[AnchorBody] | None]",
+    "set": "typing.NotRequired[list[AnchorBody] | None]",
+    "why": "typing.NotRequired[str]",
+    "repo": "typing.NotRequired[str]",
 })
 
 # EngagementBody names a session of the workspace. A disengagement says why; an executor
@@ -7654,6 +7794,7 @@ CardDTO = typing.TypedDict("CardDTO", {
     "id": "str",
     "name": "str",
     "major": "bool",
+    "repo": "str",
     "priority": "str",
     "state": "str",
     "sign": "typing.NotRequired[str]",
@@ -8496,6 +8637,45 @@ PlatformLadderAnswer = typing.TypedDict("PlatformLadderAnswer", {
     "ladder": "PlatformLadderRead",
 })
 
+# ModelsBody sets and deletes the platform's model cards (#10508), by canonical model id, and says
+# why. A card it sets replaces the whole card.
+ModelsBody = typing.TypedDict("ModelsBody", {
+    "why": "str",
+    "set": "typing.NotRequired[dict[str, ModelCard]]",
+    "deleted": "typing.NotRequired[list[str] | None]",
+})
+
+# ModelCard is one model's card: its intelligence index, its rates in USD per million tokens, and the
+# source and date (YYYY-MM-DD) they were read from. Each is absent when unknown; input and output are
+# given together, and a card with an index or a rate names its source and date.
+ModelCard = typing.TypedDict("ModelCard", {
+    "intelligence": "typing.NotRequired[float | None]",
+    "source": "typing.NotRequired[str | None]",
+    "as_of": "typing.NotRequired[str | None]",
+    "input": "typing.NotRequired[float | None]",
+    "output": "typing.NotRequired[float | None]",
+    "cache_read": "typing.NotRequired[float | None]",
+    "cache_write": "typing.NotRequired[float | None]",
+})
+
+# PlatformModelsRead is the platform's model cards as they stand, with the version of the prices the
+# agents are pushed, and who last changed them and why. Cards a migration wrote name neither, and so
+# does a team's read, which the revisions are hidden from.
+PlatformModelsRead = typing.TypedDict("PlatformModelsRead", {
+    "version": "str",
+    "values": "dict[str, ModelCard] | None",
+    "by": "PlatformLadderBy | None",
+    "why": "str | None",
+    "at": "str | None",
+})
+
+# PlatformModelsAnswer answers the operator's write of the cards, with the cards read back.
+PlatformModelsAnswer = typing.TypedDict("PlatformModelsAnswer", {
+    "status": "str",
+    "replayed": "bool",
+    "models": "PlatformModelsRead",
+})
+
 # PlatformTeamBody names the tenant that is the platform's team, or ends the platform's team with End,
 # and says why (#10142). The platform's team is the one whose seat may write the platform's ladder.
 PlatformTeamBody = typing.TypedDict("PlatformTeamBody", {
@@ -8576,6 +8756,8 @@ WorkerCensus = typing.TypedDict("WorkerCensus", {
     "draining": "typing.NotRequired[bool]",
     "runtimes": "typing.NotRequired[list[CensusRuntime] | None]",
     "unaccounted": "typing.NotRequired[list[str] | None]",
+    "rehomes": "typing.NotRequired[list[str] | None]",
+    "places_by_repository": "typing.NotRequired[bool]",
 })
 
 # CensusRuntime is one process a version-2 census names.
@@ -8614,6 +8796,7 @@ WorkerCensusBody = typing.TypedDict("WorkerCensusBody", {
     "sandbox": "typing.NotRequired[MachineSandbox]",
     "rehome_protocol": "typing.NotRequired[int]",
     "rehome_imports": "typing.NotRequired[list[str] | None]",
+    "rehome_harness": "typing.NotRequired[int]",
 })
 
 # HarnessSpend is the account an account-free launch of one harness would spend on this machine
@@ -8676,6 +8859,8 @@ ROUTES = frozenset({
     "POST /api/v1/installations/{installation}/release",
     "GET /api/v1/platform/ladder",
     "POST /api/v1/platform/ladder",
+    "GET /api/v1/platform/models",
+    "POST /api/v1/platform/models",
     "GET /api/v1/platform/team",
     "POST /api/v1/platform/team",
     "POST /api/v1/team-authorizations",
@@ -8734,6 +8919,7 @@ ROUTES = frozenset({
     "POST /w/{workspace}/api/v1/accounts/transfer",
     "GET /w/{workspace}/api/v1/actions",
     "POST /w/{workspace}/api/v1/actions",
+    "GET /w/{workspace}/api/v1/actions/{action}",
     "POST /w/{workspace}/api/v1/actions/{action}/cancel",
     "GET /w/{workspace}/api/v1/board",
     "GET /w/{workspace}/api/v1/bodies",
@@ -8755,6 +8941,7 @@ ROUTES = frozenset({
     "GET /w/{workspace}/api/v1/cards",
     "POST /w/{workspace}/api/v1/cards",
     "GET /w/{workspace}/api/v1/cards/{card}",
+    "POST /w/{workspace}/api/v1/cards/{card}/anchors",
     "POST /w/{workspace}/api/v1/cards/{card}/associations",
     "GET /w/{workspace}/api/v1/cards/{card}/brief",
     "GET /w/{workspace}/api/v1/cards/{card}/checkpoints",
@@ -8865,6 +9052,8 @@ ROUTES = frozenset({
     "GET /w/{workspace}/api/v1/placement",
     "GET /w/{workspace}/api/v1/placements",
     "POST /w/{workspace}/api/v1/platform/ladder",
+    "GET /w/{workspace}/api/v1/platform/models",
+    "POST /w/{workspace}/api/v1/platform/models",
     "POST /w/{workspace}/api/v1/providers/models",
     "GET /w/{workspace}/api/v1/push/key",
     "POST /w/{workspace}/api/v1/push/key",
@@ -8884,6 +9073,7 @@ ROUTES = frozenset({
     "GET /w/{workspace}/api/v1/rooms/{room}/requests",
     "GET /w/{workspace}/api/v1/rulings",
     "POST /w/{workspace}/api/v1/rulings",
+    "GET /w/{workspace}/api/v1/rulings/{ruling}",
     "POST /w/{workspace}/api/v1/rulings/{ruling}/transitions",
     "GET /w/{workspace}/api/v1/seat",
     "POST /w/{workspace}/api/v1/seat/appointment",
@@ -8984,6 +9174,7 @@ ROUTES = frozenset({
     "POST /w/{workspace}/steering/agent/park",
     "POST /w/{workspace}/steering/agent/policy",
     "POST /w/{workspace}/steering/agent/prompt",
+    "POST /w/{workspace}/steering/agent/prompt-settlement",
     "POST /w/{workspace}/steering/agent/reach",
     "POST /w/{workspace}/steering/agent/reading",
     "POST /w/{workspace}/steering/agent/received",
@@ -9056,7 +9247,7 @@ QUERY = {
     "GET /w/{workspace}/api/v1/releases": {"limit": None, "next": None},
     "GET /w/{workspace}/api/v1/retires": {"since": None, "until": None},
     "GET /w/{workspace}/api/v1/rooms/{room}/messages": {"limit": None, "cursor": None, "before": None, "wait": None},
-    "GET /w/{workspace}/api/v1/rulings": {"state": frozenset({"unacknowledged"}), "limit": None, "next": None},
+    "GET /w/{workspace}/api/v1/rulings": {"state": frozenset({"unacknowledged", "effective"}), "kind": frozenset({"standing"}), "limit": None, "next": None},
     "GET /w/{workspace}/api/v1/sessions": {"gone": frozenset({"1"})},
     "GET /w/{workspace}/api/v1/sessions/{session}/checkpoints": {"epoch": frozenset({"current"}), "limit": None},
     "GET /w/{workspace}/api/v1/sessions/{session}/history": {"before": None, "limit": None},

@@ -19,13 +19,19 @@ _PLUGIN = "2mw2lt@2mw2lt"
 _REQUIRED = ("steering/enroll/observe.py", "steering/enroll/readout.py")
 
 # How each harness refreshes this plugin from its marketplace (#1795): the action a session is
-# told when the release outruns the pack it runs. The action is each harness's own syntax; the
-# registry bounds which harnesses one may name.
+# told when the release outruns the pack it runs, None where no command of its does. The action is
+# each harness's own syntax. The table names every harness the registry holds, as HARNESSES is held
+# to it, so one registered without a row here is refused rather than told nothing (#10062); UPDATE
+# takes its harnesses from the registry.
 _REGISTRY = json.loads(
     (Path(__file__).resolve().parents[1] / "harness_identity.json").read_text())["harnesses"]
 _ACTIONS = {"claude": "claude plugin update 2mw2lt@2mw2lt", "codex": "codex plugin add 2mw2lt@2mw2lt",
-            "zcode": "zcode plugins marketplace update 2mw2lt && zcode plugins update 2mw2lt@2mw2lt"}
-UPDATE = {e["name"]: _ACTIONS[e["name"]] for e in _REGISTRY if e["name"] in _ACTIONS}
+            "zcode": "zcode plugins marketplace update 2mw2lt && zcode plugins update 2mw2lt@2mw2lt",
+            "opencode": None, "devin": None, "antigravity": None}
+_UNNAMED = sorted(e["name"] for e in _REGISTRY if e["name"] not in _ACTIONS)
+if _UNNAMED:
+    raise ImportError(f"the plugin refresh names no row for {_UNNAMED}: give each a command, or None")
+UPDATE = {e["name"]: _ACTIONS[e["name"]] for e in _REGISTRY if _ACTIONS[e["name"]]}
 
 
 def _key(name: str) -> tuple:

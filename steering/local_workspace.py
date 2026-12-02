@@ -8,6 +8,9 @@ from urllib.parse import urlsplit
 
 import spool
 
+# A repository as a clone records it in `steering.repository`: owner/name (#11130).
+_OWNER_NAME = __import__("re").compile(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}")
+
 
 def workspace_root(anchor: Path | None = None, timeout: float | None = None) -> Path:
     """The parent of the Git common directory reached from `anchor` (default: this file's
@@ -158,17 +161,157 @@ def origin_slug(anchor: Path, timeout: float | None = None) -> str | None:
 
 
 def checkout_slug(anchor: Path, timeout: float | None = None) -> str | None:
-    """The checkout's forge repository, or its bound workspace's for a local worker mirror.
+    """The checkout's forge repository, or its bound workspace's for a local worker mirror, or None
+    when it names none: `checkout_repository` without the why.
 
     Keep named installation targets on `origin_slug`: a worker's workspace binding must not
     relabel a local repository an operator is installing separately.
     """
-    remote = origin_url(anchor, timeout)
-    if remote and _local_remote(remote):
-        bound = os.environ.get("STEERING_WORKSPACE")
-        return origin_slug(Path(bound), timeout) if bound else None
-    return _origin_slug(remote)
+    try:
+        return checkout_repository(anchor, timeout)
+    except CheckoutUnnamed:
+        return None
 
+
+class CheckoutUnnamed(Exception):
+    """A checkout that cannot name its forge repository, or its branch, and why: a cause git's own
+    answer gives, never the origin's value, which may embed a credential."""
+
+
+class NotACheckout(CheckoutUnnamed):
+    """A directory that is no git checkout at all: the one cause a caller may answer with its
+    workspace's repository instead, since nothing here names one of its own. Git that cannot answer,
+    an origin it cannot read and the rest keep their own cause."""
+
+
+class CheckoutMarkerInvalid(CheckoutUnnamed):
+    """A clone whose recorded `steering.repository` names no repository: a caller never passes it
+    over for another checkout's, which would read the hub's for a clone of another repository."""
+
+
+def _git(anchor: Path, args: list[str], timeout: float | None) -> subprocess.CompletedProcess:
+    """One git read in the checkout, its failure to answer or to start raised as `CheckoutUnnamed`,
+    and an answer that is not UTF-8 too, said without the bytes, which may be an origin's credential."""
+    try:
+        return subprocess.run(["git", "-C", str(anchor), *args], capture_output=True, text=True, encoding="utf-8",
+                              errors="strict", timeout=timeout)
+    except UnicodeDecodeError:
+        raise CheckoutUnnamed(f"git answered {args[0]} in bytes that are not UTF-8") from None
+    except subprocess.TimeoutExpired:
+        raise CheckoutUnnamed(f"git did not answer within {timeout:g} s" if timeout else "git did not answer") from None
+    except OSError as e:
+        raise CheckoutUnnamed(f"git could not start ({type(e).__name__})") from None
+
+
+def _git_refused(out: subprocess.CompletedProcess, what: str) -> CheckoutUnnamed:
+    """Why git refused a read it was asked: the checkout is none, or git failed reading `what`."""
+    if "not a git repository" in out.stderr or "inside a git repository" in out.stderr:
+        return NotACheckout("it is not a git checkout")
+    return CheckoutUnnamed(f"git failed reading {what} (exit {out.returncode})")
+
+
+def valid_repository(name: str) -> bool:
+    """`owner/name` as coordination admits one: neither part `.` or `..`."""
+    return bool(_OWNER_NAME.fullmatch(name)) and not {".", ".."} & set(name.split("/"))
+
+
+def placed_checkout(anchor: Path, timeout: float | None = None) -> bool:
+    """Whether the checkout records the repository it was placed in (`steering.repository`): a clone
+    cut for one of the workspace's sources, never a checkout a person made."""
+    return _git(anchor, ["config", "--local", "--get", "steering.repository"], timeout).returncode == 0
+
+
+def checkout_repository(anchor: Path, timeout: float | None = None) -> str:
+    """The checkout's forge repository, or its bound workspace's for a local worker mirror, raising
+    `CheckoutUnnamed` with the cause when it names none.
+
+    A clone cut for one of the workspace's sources records its repository
+    (`git config steering.repository`), read first: its origin is a local mirror named by the served
+    root's repository, which would make every such clone the hub's (#11130). A marker that names no
+    repository is refused, never passed over for the origin's.
+    """
+    marker = _git(anchor, ["config", "--local", "--get", "steering.repository"], timeout)
+    if marker.returncode == 0:
+        # The value as recorded, git's own line end aside: a padded one is refused, never trimmed.
+        recorded = marker.stdout.removesuffix("\n")
+        if not valid_repository(recorded):
+            raise CheckoutMarkerInvalid("its clone's steering.repository names no owner/name repository")
+        return recorded
+    if marker.returncode != 1:
+        # 1 is git's word for a key that is not set; anything else is the checkout or its config.
+        raise _git_refused(marker, "its configuration")
+    remote = _origin_of(anchor, timeout)
+    if not _is_local(remote):
+        return _forge_slug(remote)
+    # A worker's clone of a local mirror names its bound workspace's repository: read as checked as
+    # its own, each cause said as itself.
+    bound = os.environ.get("STEERING_WORKSPACE")
+    if not bound:
+        raise CheckoutUnnamed("its origin is a local mirror, and no workspace it is bound to names a repository")
+    try:
+        hub = _origin_of(Path(bound), timeout)
+        if _is_local(hub):
+            raise CheckoutUnnamed("its origin is a local mirror too")
+        return _forge_slug(hub)
+    except CheckoutUnnamed as e:
+        raise CheckoutUnnamed(f"its origin is a local mirror, and its bound workspace cannot name one: {e}") from None
+
+
+def _origin_of(anchor: Path, timeout: float | None) -> str:
+    """The checkout's origin URL, read checked: no origin, no checkout and git's own failure each
+    raised as itself."""
+    got = _git(anchor, ["remote", "get-url", "origin"], timeout)
+    if got.returncode == 2:
+        raise CheckoutUnnamed("it names no origin")
+    if got.returncode != 0:
+        raise _git_refused(got, "its origin")
+    remote = got.stdout.strip()
+    if not remote:
+        raise CheckoutUnnamed("it names no origin")
+    return remote
+
+
+def _is_local(remote: str) -> bool:
+    """`_local_remote`, a URL it cannot parse refused as one."""
+    try:
+        return _local_remote(remote)
+    except ValueError:
+        raise CheckoutUnnamed("its origin is not a URL git can read") from None
+
+
+def _forge_slug(remote: str) -> str:
+    """The forge repository a hosted origin names, held to coordination's rule: its path alone, read
+    apart from its host, so a host is never taken for an owner."""
+    try:
+        slug = _hosted_path(remote)
+    except ValueError:
+        raise CheckoutUnnamed("its origin is not a URL git can read") from None
+    if not slug or not valid_repository(slug):
+        raise CheckoutUnnamed("its origin names no owner/name repository")
+    return slug
+
+
+def _hosted_path(remote: str) -> str | None:
+    """A hosted origin's path as owner/name, its `.git` aside, or None when it holds other than two
+    segments: a URL's path after its host, or a scp-like origin's after its colon, so a path of one
+    segment names none, however its host would read as an owner."""
+    if "://" in remote:
+        path = urlsplit(remote).path
+    else:
+        _, colon, path = remote.partition(":")
+        if not colon:
+            return None
+    parts = path.strip("/").removesuffix(".git").split("/")
+    return "/".join(parts) if len(parts) == 2 and all(parts) else None
+
+
+def checkout_branch(anchor: Path, timeout: float | None = None) -> str:
+    """The branch the checkout is on, "" when it is on none (a detached head), raising
+    `CheckoutUnnamed` when git cannot say."""
+    out = _git(anchor, ["branch", "--show-current"], timeout)
+    if out.returncode != 0:
+        raise _git_refused(out, "its branch")
+    return out.stdout.strip()
 
 def _origin_slug(remote: str | None) -> str | None:
     if not remote or _local_remote(remote):

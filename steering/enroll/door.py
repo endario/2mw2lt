@@ -21,6 +21,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+sleep = time.sleep
+
 # A script a session runs from a stale plugin-cache path hands its turn to the current install
 # before any of its own work (#7185); the launcher already resolves current for the hooks.
 sys.path.append(str(Path(__file__).resolve().parent))
@@ -661,7 +663,7 @@ def outcome(line: str, timeout: float = SEND_TIMEOUT,
                     return UNSENT, retry(f"the team's silo did not answer behind the door ({detail})")
                 print(f"door: the team's silo did not answer behind the door ({detail}); retrying",
                       file=sys.stderr, flush=True)
-                time.sleep(wait)
+                sleep(wait)
                 continue
             return _refused(e.code), retry(f"the door answered {detail} with no reply")
         except ValueError as e:
@@ -678,7 +680,7 @@ def outcome(line: str, timeout: float = SEND_TIMEOUT,
                 return UNSENT, retry(f"the door at {base} did not answer: {e}")
             print(f"door: the door at {base} did not answer ({e}); resending under the same id",
                   file=sys.stderr, flush=True)
-            time.sleep(wait)
+            sleep(wait)
 
 
 def post(target: str, body: bytes, timeout: float = SEND_TIMEOUT) -> tuple[int, str]:

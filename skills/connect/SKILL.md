@@ -5,6 +5,10 @@ description: Connect at session start or restart, and hold the stream where requ
 
 ## Connect
 
+In ZCode, the loaded skill’s “Base directory” names this skill directory; its parent’s parent is
+the plugin root. Replace `${CLAUDE_PLUGIN_ROOT}` in each command with that absolute path: ZCode
+does not set it in the shell.
+
 Run this now, before anything else, from the wired repository or its worktree; nothing is
 connected until it has run:
 
@@ -70,9 +74,10 @@ ended is woken by the platform, whose wake turn says `Call mcp__plugin_2mw2lt_fr
 That tool returns each frame with its `from:` line and acknowledges what it returned. A wake
 typed into a pane whose turn is still working is a same-turn steer, queued for the model's next
 step: a turn inside one long tool call never drains it, since no boundary comes until
-the call returns. What ends such a call is the desk's stop, the Esc the agent types into the
-pane, which cancels the turn and kills its tool; a steer or a frame cannot. If the `plugin:`
-line says the frames server holds no stream yet, restart the session so the plugin loads.
+the call returns. What ends such a call is the desk's stop, the key the agent types into the
+pane — Esc, or Ctrl+C where a wake is still queued — which cancels the turn and kills its tool;
+a steer or a frame cannot. If the `plugin:` line says the frames server holds no stream yet,
+restart the session so the plugin loads.
 
 **Claude Code with the plugin's module:** when connect's `plugin:` line ends
 `the plugin holds this session's stream, so arm no hold`, arm nothing. A waking frame starts a

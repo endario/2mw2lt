@@ -21,6 +21,8 @@ import tomllib
 from pathlib import Path
 from typing import Callable
 
+sleep = time.sleep
+
 import launcher
 import spool
 import envfile
@@ -381,7 +383,7 @@ def wait_unloaded(domain: str, label: str, run: Run = command) -> None:
     for _ in range(2 * (STOP_SECONDS + 10)):
         if not loaded(domain, label, run):
             return
-        time.sleep(.5)
+        sleep(.5)
     raise RuntimeError(f"{label} is still loaded {STOP_SECONDS + 10}s after bootout")
 
 

@@ -37,7 +37,7 @@ import requestlog  # noqa: E402
 from bind import Refused  # noqa: E402
 from connect import branch, head, speaker_flags, speaking_as  # noqa: E402
 from door import display_reply, occurrence, record, retry_args  # noqa: E402
-from local_workspace import checkout_slug, required_workspace_root  # noqa: E402
+from local_workspace import CheckoutUnnamed, checkout_repository, required_workspace_root  # noqa: E402
 from verb_help import error, help_requested, script_help  # noqa: E402
 
 WORKFLOW = "steering.yml"
@@ -237,9 +237,10 @@ def main(argv: list[str]) -> int:
     if retry_id is not None and kind != "run":
         return error("ci", f"ci {kind} does not take --retry=<id>")
     here = Path.cwd()
-    repo = checkout_slug(here, timeout=5)
-    if not repo:
-        print("this checkout names no origin to run on", file=sys.stderr)
+    try:
+        repo = checkout_repository(here, timeout=5)
+    except CheckoutUnnamed as why:
+        print(f"this checkout names no repository to run on: {why}", file=sys.stderr)
         return 1
     if kind == "run":
         picked = parse_run(rest)

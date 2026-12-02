@@ -17,13 +17,16 @@ import subprocess
 import time
 from urllib.parse import quote, unquote
 
+sleep = time.sleep
+
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
 from bind import Refused  # noqa: E402
 from connect import branch, head, speaker_flags, speaking_as  # noqa: E402
 from door import display_reply, occurrence, retry_args  # noqa: E402
-from local_workspace import checkout_slug, required_workspace_root  # noqa: E402
+from local_workspace import (CheckoutUnnamed, NotACheckout, checkout_repository, checkout_slug,  # noqa: E402
+                             placed_checkout, required_workspace_root)
 
 # A reflog subject that records a commit this checkout made, rather than one it was handed by a
 # fetch, a fast-forward or a reset. `HEAD`'s reflog holds each rebase step; a branch's, only the tip.
@@ -238,11 +241,16 @@ def go_gate(ws: Path, session: str, flags, kind: str, what: str, extra: str, ret
     if (resolution or recorded) and kind != "review":
         print(f"{'--resolution' if resolution else '--without-recorded'} is a review's: a critique reads its whole design", file=sys.stderr)
         return 1
+    # The repository is the checkout's this runs in: coordination refuses one its workspace does not
+    # read (gate-source-absent), so a source's clone gates its own repository (#11130).
     here = Path.cwd()
-    repo = checkout_slug(here, timeout=5)
-    own = checkout_slug(ws, timeout=5)
-    if not repo or own and own != repo:
-        print(f"this workspace gates {own}, not {repo}" if repo else "this checkout names no origin to gate", file=sys.stderr)
+    try:
+        repo = checkout_repository(here, timeout=5)
+    except CheckoutUnnamed as why:
+        print(f"this checkout cannot name the repository to gate: {why}", file=sys.stderr)
+        return 1
+    if foreign := foreign_checkout(here, ws, repo):
+        print(foreign, file=sys.stderr)
         return 1
     try:
         session, token = speaking_as(ws, session, flags)
@@ -334,6 +342,22 @@ CARRY_FOREIGN_MAX = 256
 CARRY_DECISION_WAIT, CARRY_DECISION_POLL = 60.0, 3.0
 
 
+def foreign_checkout(here: Path, ws: Path, repo: str) -> str | None:
+    """Why a checkout of another repository than the workspace's is refused before a verb is sent
+    (#2750), or None. A clone the machine placed in one of the workspace's sources records it and gates
+    it, coordination refusing a repository its workspace does not read (#11130); any other checkout
+    gates the workspace's own repository."""
+    try:
+        if placed_checkout(here, timeout=5):  # bound: one local git config read, as checkout_repository's beside it
+            return None
+    except CheckoutUnnamed as why:
+        return f"this checkout's placement cannot be read: {why}"
+    own = checkout_slug(ws, timeout=5)  # bound: one local git read of the workspace's origin, as gate's others
+    if own and own.lower() != repo.lower():
+        return f"this workspace gates {own}, not {repo}"
+    return None
+
+
 def go_read(ws: Path, session: str, flags, kind: str, what: str) -> int:
     """`status` reads one commission, `pr` every commission of a pull request here, from Go's gate
     reads on the session's carrier."""
@@ -347,9 +371,15 @@ def go_read(ws: Path, session: str, flags, kind: str, what: str) -> int:
         except ValueError:
             return error("gate", "gate status requires a commission id")
     else:
-        repo = checkout_slug(Path.cwd(), timeout=5) or checkout_slug(ws, timeout=5)
-        if not repo:
-            print("this checkout names no origin to read gates for", file=sys.stderr)
+        # The workspace's repository stands in only for a directory that is no checkout at all: a checkout
+        # that cannot name its own, for whatever cause, is refused with it, never read as the hub's.
+        try:
+            try:
+                repo = checkout_repository(Path.cwd(), timeout=5)
+            except NotACheckout:
+                repo = checkout_repository(ws, timeout=5)
+        except CheckoutUnnamed as why:
+            print(f"this checkout names no repository to read gates for: {why}", file=sys.stderr)
             return 1
         path = "/gates?" + urllib.parse.urlencode({"repo": repo, "pr": what.lstrip("#")})
     try:
@@ -443,9 +473,10 @@ def merge(session: str, argv: list[str], flags, extra: str, retry_id: str | None
         return error("gate", "gate merge requires a pull request number and at most --head <sha>")
     if not re.fullmatch(r"#?[1-9][0-9]*", argv[0]):
         return error("gate", "gate merge requires a pull request number")
-    repo = checkout_slug(Path.cwd(), timeout=5)
-    if not repo:
-        print("this checkout's origin names no GitHub repository to merge in", file=sys.stderr)
+    try:
+        repo = checkout_repository(Path.cwd(), timeout=5)
+    except CheckoutUnnamed as why:
+        print(f"this checkout names no GitHub repository to merge in: {why}", file=sys.stderr)
         return 1
     n = int(argv[0].lstrip("#"))
     this = retry_id or occurrence()
@@ -502,13 +533,17 @@ def go_carry(ws: Path, session: str, flags, pr: int, retry_id: str | None) -> in
     import refusal
     import session_routes
     here = Path.cwd()
-    at = head(here)
-    repo, own = checkout_slug(here, timeout=5), checkout_slug(ws, timeout=5)
-    if not at or not repo:
-        print("this checkout names no commit or no origin to carry", file=sys.stderr)
+    try:
+        repo = checkout_repository(here, timeout=5)
+    except CheckoutUnnamed as why:
+        print(f"this checkout cannot name the repository to carry in: {why}", file=sys.stderr)
         return 1
-    if own and own != repo:
-        print(f"this workspace gates {own}, not {repo} — carry it from the workspace that owns {repo}", file=sys.stderr)
+    if foreign := foreign_checkout(here, ws, repo):
+        print(f"{foreign} — carry it from the workspace that owns {repo}", file=sys.stderr)
+        return 1
+    at = head(here)
+    if not at:
+        print("this checkout names no commit to carry", file=sys.stderr)
         return 1
     try:
         session, token = speaking_as(ws, session, flags)
@@ -536,7 +571,7 @@ def go_carry(ws: Path, session: str, flags, pr: int, retry_id: str | None) -> in
                 print(f"waiting for GitHub to deliver {at[:12]} to the gate"
                       + (f", which observes the pull request at {drift[:12]}" if drift and drift != at else ""),
                       file=sys.stderr)
-                time.sleep(CARRY_UNOBSERVED_POLL)
+                sleep(CARRY_UNOBSERVED_POLL)
                 this = occurrence()
                 continue
             uncertain = not session_routes.settled(e)
@@ -597,7 +632,7 @@ def carry_decided(pr: int, at: str, answer: dict, token: str) -> str:
             return refusal.refuse(f"review status not posted on {at[:12]}: {read.get('check')}", send="/2mw2lt:gate")
         if time.monotonic() >= until:
             return f"carried: {said}; its status awaits its decision ({state}): {told}"
-        time.sleep(CARRY_DECISION_POLL)
+        sleep(CARRY_DECISION_POLL)
 
 
 def replayed(here: Path, at: str) -> dict:

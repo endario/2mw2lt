@@ -65,10 +65,71 @@ def _text(v: object, limit: int = NAME_MAX) -> bool:
     return bounded_text(v, limit)
 
 
+# A repository as an anchor or `repo:` names it (#11130): owner/name, lower-cased on the wire, held to
+# Go's rule (admission.ValidRepository) whole, so nothing Go would refuse is sent.
+_REPO = r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}"
+_REPO_ISSUE = __import__("re").compile(rf"({_REPO})#([0-9]+)")
+
+# The largest issue number Go admits, an int32's: zero padding is read through, as Go's parse does.
+ISSUE_MAX = 2**31 - 1
+
+
+def issue_number(digits: str) -> int | None:
+    """An issue number written in ASCII digits, zero-padded or not, or None when it is none Go admits."""
+    if not (digits.isascii() and digits.isdigit()) or len(digits.lstrip("0")) > len(str(ISSUE_MAX)):
+        return None
+    n = int(digits)
+    return n if 0 < n <= ISSUE_MAX else None
+
+
+def valid_repository(name: object) -> bool:
+    """`owner/name` as Go admits one: the whole string, and neither part `.` or `..`."""
+    if not isinstance(name, str) or not __import__("re").fullmatch(_REPO, name):
+        return False
+    return not {"..", "."} & set(name.split("/"))
+
+
+def repo_issue(word: object):
+    """`owner/name#n` as (repository, n), or None when it is not one Go admits."""
+    m = _REPO_ISSUE.fullmatch(word) if isinstance(word, str) else None
+    if not m or not valid_repository(m.group(1)) or (n := issue_number(m.group(2))) is None:
+        return None
+    return m.group(1), n
+
+
+def _valid_item(n: object) -> bool:
+    """An anchor's issue: a positive number in the checkout's repository, or `owner/name#n`."""
+    if isinstance(n, str):
+        return repo_issue(n) is not None
+    return isinstance(n, int) and not isinstance(n, bool) and 0 < n <= ISSUE_MAX
+
+
 def _valid_anchors(anch: object) -> bool:
     return isinstance(anch, dict) and not set(anch) - set(VERBS) and all(
-        isinstance(v, list) and all(isinstance(n, int) and not isinstance(n, bool) and n > 0 for n in v)
+        isinstance(v, list) and all(_valid_item(n) for n in v)
         for v in anch.values())
+
+
+def bare(anchors: dict | None) -> bool:
+    """Whether an anchor names its issue by number alone, so the checkout's repository places it."""
+    return any(isinstance(n, int) for ns in (anchors or {}).values() for n in ns)
+
+
+def anchor_triples(anchors: dict | None, default: str = "") -> list[tuple[str, str, int]]:
+    """Each anchor as (verb, repository, number), the repository lower-cased: a bare number is in
+    `default`, the checkout's repository, and is refused when there is none, naming both forms."""
+    out = []
+    for verb, ns in sorted((anchors or {}).items()):
+        for n in ns:
+            if isinstance(n, str):
+                in_repo, number = repo_issue(n)
+                out.append((verb, in_repo.lower(), number))
+            elif default:
+                out.append((verb, default.lower(), int(n)))
+            else:
+                raise ValueError(f"{verb}:{n} names an issue in this checkout's repository, and it names none: "
+                                 f"name it as {verb}:<owner>/<name>#{n}, or run this in a checkout of that repository")
+    return out
 
 
 def validate(fact: dict) -> str | None:
@@ -104,7 +165,9 @@ def validate(fact: dict) -> str | None:
             if not isinstance(anch, dict) or set(anch) - set(VERBS):
                 return f"anchors must be keyed by {'|'.join(VERBS)}"
             if not _valid_anchors(anch):
-                return "an anchor is a positive issue number"
+                return "an anchor is a positive issue number, or <owner>/<name>#<n>"
+        if fact.get("repo") is not None and not valid_repository(fact["repo"]):
+            return "repo must name a repository as <owner>/<name>"
         if "major" in fact and not isinstance(fact["major"], bool):
             return "major is true or false"
         tri = fact.get("triage")
@@ -167,7 +230,7 @@ def validate(fact: dict) -> str | None:
             if (wrong := correction_value_refusal(fact["field"], fact.get("after"))):
                 return wrong
         elif not _valid_anchors(fact.get("after")):
-            return f"anchors must be keyed by {'|'.join(VERBS)}, each a positive issue number"
+            return f"anchors must be keyed by {'|'.join(VERBS)}, each a positive issue number or <owner>/<name>#<n>"
     elif state == "card-observed":
         if fact.get("sign") not in SIGNS:
             return f"sign must be one of {SIGNS}"
@@ -274,7 +337,8 @@ def _edge_refusal(fact: dict) -> str | None:
 
 def scoped(name: str, track: str | None, units: list | None = None, card: str | None = None,
            anchors: dict | None = None, by: str | None = None, major: bool = False,
-           triage: dict | None = None, goal: dict | None = None, executor: str | None = None) -> dict:
+           triage: dict | None = None, goal: dict | None = None, executor: str | None = None,
+           repo: str | None = None) -> dict:
     """A card, minted. `card` is the client's id for a new one, or an existing one's to re-scope.
 
     `units` is omitted rather than written empty: a card that has not said what its blocks are
@@ -283,7 +347,8 @@ def scoped(name: str, track: str | None, units: list | None = None, card: str | 
     so it is written only when true: a session's `declare:` never passes it, and absence reads
     as ordinary. `goal` is the goal the card is born contributing to (#7005), written only when
     one is named, as the link's `part-of` would carry it. `executor` names the session that runs
-    it where that is not the caller (#10516).
+    it where that is not the caller (#10516). `repo` is the repository a `repo:` word named for the
+    card to launch in (#11130), written only when named.
     """
     fact = {"state": "card-scoped", "card": card or new_ulid(), "name": name}
     if executor is not None:
@@ -302,20 +367,47 @@ def scoped(name: str, track: str | None, units: list | None = None, card: str | 
         fact["triage"] = triage
     if goal is not None:
         fact["goal"] = goal
+    if repo is not None:
+        fact["repo"] = repo
     return {**fact, "ts": now()}
 
 
 def _anchors(args: list[str]) -> dict | None:
-    """`resolves:398 ref:12,13` as the card's anchors, or None when the caller named none."""
+    """`resolves:398 ref:12,example-org/api#13` as the card's anchors, or None when the caller named
+    none. A bare number is the checkout's repository's issue, kept as a number; one naming its
+    repository is kept as `owner/name#n`, lower-cased, so the same number in two repositories stays
+    two anchors (#11130)."""
     if not args:
         return None
-    out: dict[str, list[int]] = {}
+    out: dict[str, list[int | str]] = {}
     for a in args:
         verb, _, ns = a.partition(":")
         if verb not in VERBS or not ns:
-            raise ValueError(f"anchor must be <verb>:<n>[,<n>], not {a!r}")
-        out.setdefault(verb, []).extend(int(n) for n in ns.split(","))
+            raise ValueError(f"anchor must be <verb>:<n>[,<n>] or <verb>:<owner>/<name>#<n>, not {a!r}")
+        for n in ns.split(","):
+            if (number := issue_number(n)) is not None:
+                out.setdefault(verb, []).append(number)
+            elif (issue := repo_issue(n)):
+                out.setdefault(verb, []).append(f"{issue[0].lower()}#{issue[1]}")
+            else:
+                raise ValueError(f"anchor must be <verb>:<n>[,<n>] or <verb>:<owner>/<name>#<n>, each a positive "
+                                 f"issue number, not {a!r}")
     return out
+
+
+def _repo(args: list[str]) -> tuple[str | None, list[str], str | None]:
+    """The arguments with a `repo:<owner>/<name>` word pulled out of them, the repository it names,
+    lower-cased, and the refusal one earned: the repository the card launches in (#11130)."""
+    said = [a for a in args if a.strip().startswith("repo:")]
+    if not said:
+        return None, args, None
+    if len(said) > 1:
+        return None, [], "repo: names one repository; a card launches in one"
+    # Recognised through any padding, validated as written: a padded one is refused, not trimmed.
+    named = said[0][len("repo:"):] if said[0].startswith("repo:") else said[0]
+    if not valid_repository(named):
+        return None, [], f"repo: names a repository as <owner>/<name>, not {named!r}"
+    return named.lower(), [a for a in args if a not in said], None
 
 
 def _fact(state: str, card: str, **kw) -> dict:
@@ -331,11 +423,19 @@ def declaration(session: str, card: str, words: list[str]) -> tuple[dict | None,
         return None, wrong
     tri, words = _triage(words)
     tail = len(words)
-    while tail and _ANCHOR_ARG.match(words[tail - 1]):
+    while tail and directive_word(words[tail - 1]):
         tail -= 1
+    # An anchor or a repo: is a whole word after the name, never inside it: one placed among the
+    # name's words, or followed by a word that is neither, is refused rather than kept as the name.
+    if misplaced := next((w for w in words[:tail] if directive_word(w)), None):
+        return None, (f"{misplaced!r} is an anchor or repo: word, and those follow the card's name, each one whole "
+                      f"word such as resolves:<owner>/<name>#<n>")
+    repo, named, wrong = _repo(words[tail:])
+    if wrong:
+        return None, wrong
     try:
         first = scoped(" ".join(words[:tail]), None, card=card,
-                       anchors=_anchors(words[tail:]), by=f"session {session}", triage=tri, goal=goal)
+                       anchors=_anchors(named), by=f"session {session}", triage=tri, goal=goal, repo=repo)
     except ValueError as e:
         return None, str(e)
     refusal = validate(first)
@@ -447,8 +547,11 @@ def built(verb: str, rest: list[str]) -> tuple[list[dict], str | None]:
                 return [], wrong
             weight, tail = _weight(tail)
             tri, tail = _triage(tail)
+            repo, tail, wrong = _repo(tail)
+            if wrong:
+                return [], wrong
             made = scoped(rest[2], rest[3], card=rest[1], anchors=_anchors(tail), major=weight,
-                          triage=tri, goal=goal, executor=executor)
+                          triage=tri, goal=goal, executor=executor, repo=repo)
             refusal = validate(made)
             return ([], refusal) if refusal else ([made], None)
         if verb == "rescope" and len(rest) >= 3:
@@ -506,8 +609,13 @@ def built(verb: str, rest: list[str]) -> tuple[list[dict], str | None]:
         if verb == "outcome" and rest:
             return [_outcome(rest)], None
         if verb == "reanchor" and len(rest) >= 2:
-            named = [a for a in rest[1:] if _ANCHOR_ARG.match(a)]
-            why = " ".join(a for a in rest[1:] if not _ANCHOR_ARG.match(a))
+            # A reanchor replaces the card's whole anchor set, so a word meant as a directive and read
+            # as the reason would end every anchor: each candidate, padded or not, is one, and a repo:
+            # is refused outright, since a reanchor moves anchors and never where the card works.
+            if said := next((a for a in rest[1:] if a.strip().startswith("repo:")), None):
+                return [], f"reanchor takes no repo: word ({said.strip()!r}); a card's repository is its resolving anchor's"
+            named = [a for a in rest[1:] if directive_word(a)]
+            why = " ".join(a for a in rest[1:] if not directive_word(a))
             if why:
                 return [_fact("card-reanchored", rest[0], after=_anchors(named) or {}, why=why)], None
     except (IndexError, ValueError) as e:
@@ -602,7 +710,18 @@ def _to(word: str) -> dict:
 
 
 # Only the anchor verbs, so a reason's own `pr:123` stays in the reason.
-_ANCHOR_ARG = __import__("re").compile(rf"^(?:{'|'.join(VERBS)}):\d[\d,]*$")
+# A word that begins with an anchor's verb and its colon is an anchor, whatever follows, whitespace
+# included, recognised apart from being valid, so a malformed one is refused by `_anchors` before
+# anything is written rather than kept in a name or a reason (#11130): a reanchor whose anchor was
+# read as its reason ended every anchor the card had.
+_ANCHOR_ARG = __import__("re").compile(rf"(?:{'|'.join(VERBS)}):", __import__("re").DOTALL)
+
+
+def directive_word(word: str) -> bool:
+    """Whether a word is an anchor or a `repo:`, recognised through the whitespace a quote can carry
+    around it, so a padded one is a directive, validated as written and refused, never prose."""
+    stripped = word.strip()
+    return bool(_ANCHOR_ARG.match(stripped)) or stripped.startswith("repo:")
 
 
 # Triage's answers (#6499), as a card's declaration and the brain's scope name them:

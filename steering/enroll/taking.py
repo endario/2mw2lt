@@ -23,9 +23,9 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
 from bind import Refused  # noqa: E402
-from connect import branch as branch_of, speaker_flags, speaking_as  # noqa: E402
+from connect import speaker_flags, speaking_as  # noqa: E402
 from door import display_reply, occurrence  # noqa: E402
-from local_workspace import required_workspace_root  # noqa: E402
+from local_workspace import CheckoutUnnamed, checkout_branch, required_workspace_root  # noqa: E402
 
 
 from verb_help import error, help_requested, script_help  # noqa: E402
@@ -58,7 +58,12 @@ def main(argv: list[str]) -> int:
         if len(args) == 3 and (not args[2] or args[2].startswith("-") or
                               any(c.isspace() for c in args[2]) or len(args[2]) > 200):
             return error("taking", "taking requires an issue number or branch")
-        name = args[2] if len(args) == 3 else branch_of(Path.cwd())
+        try:
+            # bound: one local git read of the checkout's branch; a stall past it is said as git not answering
+            name = args[2] if len(args) == 3 else checkout_branch(Path.cwd(), timeout=5)
+        except CheckoutUnnamed as why:
+            print(f"this checkout's branch cannot be read: {why}", file=sys.stderr)
+            return 1
         if not name:
             print("this checkout is on no branch to claim", file=sys.stderr)
             return 1
@@ -119,9 +124,14 @@ def main(argv: list[str]) -> int:
                 return 1
             reply = session_routes.announce_branch(session, token, what.removeprefix("branch ").strip(),
                                                    ws, occurrence(), card=named,
-                                                   resolved=candidates[0] if candidates else None, repo=repo)
+                                                   resolved=candidates[0] if candidates else None,
+                                                   repo=repo or session_routes.card_repo(
+                                                       session_routes.checkout(),
+                                                       f"name its repository: taking branch {what.removeprefix('branch ').strip()} in <owner>/<name>"))
         else:
-            reply = session_routes.claim_issue(session, token, repo or session_routes.card_repo(ws),
+            # A bare number and a branch are the checkout's this runs in, never the served root's (#11130).
+            reply = session_routes.claim_issue(session, token, repo or session_routes.card_repo(
+                session_routes.checkout(), f"name it with its repository: taking <owner>/<name>#{what}"),
                                                int(what), occurrence())
     except ValueError as e:
         print(e if isinstance(e, session_routes.ConcludedClaim) else f"{e}: declare the work first, or give doing", file=sys.stderr)

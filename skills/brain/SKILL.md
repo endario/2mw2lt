@@ -1170,6 +1170,8 @@ notices that standing raised and the cards it still executed, for audit:
 
 The actions still only offered — never delivered to a machine, so safe to withdraw — are listed
 with `rest.py --lease /actions`, and one is cancelled with `say "cancel: token @lease <action id>"`.
+How one ended is `rest.py --lease /actions/<action id>`. A state short of `settled` means it has
+not ended; its `outcome` alone says whether it did what was asked, and `reason` why not.
 An ask that came back `action-open` refused was NOT queued: do not resubmit it blindly — read
 `/actions` first, since what still stands is what your retry would supersede. A machine can
 refuse an admitted retire outright; the platform's own repeated asks back off (a minute, then
@@ -1271,7 +1273,7 @@ A Claude Code session that stopped on its limit, or is about to, can continue on
 on the same machine, or an explicitly named machine, with its conversation, name and card:
 
 ```bash
-say "rehome: token @lease <session> to [vendor <vendor>] <account> [machine <name>] [model <model>] [effort <level>] [compact [without checkpoint]] [working] because <why>"
+say "rehome: token @lease <session> to [vendor <vendor>] <account> [machine <name>] [harness <harness>] [model <model>] [effort <level>] [carry transcript|checkpoint] [compact [without checkpoint]] [working] because <why>"
 ```
 
 For `rehome:`, name the account by its stable team number under its vendor, or by the team owner's
@@ -1280,6 +1282,15 @@ resolved within the team, refused when it names none or more than one account. A
 vendor's home (`vendor zai`, or a proxied launcher's) is named as one, and names the model it
 resumes on in that vendor's own ids (`glm-5.3`, `glm-5.3-flash`); without `model` and `effort` it
 resumes on the launcher's defaults.
+
+`harness <harness>` (after `machine`) moves a Claude Code session onto another harness in its own
+worktree on its own machine: ZCode today, with `model` and `effort` named, no `compact`. Its conversation
+travels as the target's first turn: the rendered transcript by default, or the session's current
+checkpoint with `carry checkpoint` (after `effort`). A transcript over 24 KiB, a source with no reader and
+a target the machine cannot start are each refused with their own reason, before the source stops. A target that
+passes that check and then fails to come up leaves the source stopped and resumable on Claude Code. This move
+settles `rehomed` on the target's enrolment as the session's next epoch (linked to the move), not on a bind
+to the same epoch.
 
 `machine <name>` goes after the account; quote a name with spaces. Before asking, read both
 machines' census capabilities (`rehome_protocol: 1`) and the target's `rehome_imports` and launcher
@@ -1291,7 +1302,7 @@ Bring the rescued work back onto the card's branch to continue an existing pull 
 An offline source requires a fresh launch from a checkpoint.
 After export, the source transcript stays in manual quarantine, outside automatic same-machine
 recovery. A failed move restores the coordinator's assignment, not the source transcript;
-recovering that copy is manual. `rehomed` requires the resumed session's own bind, not just a
+recovering that copy is manual. `rehomed` requires the resumed session's own bind (for a harness change, its enrolment as the next epoch), not just a
 successful start; `refused` names the check, and `unbound` means no qualifying bind. Deployment and
 the real throwaway-session proof are the seat's decision. Follow the
 rehome runbook for the
@@ -1763,8 +1774,7 @@ It is refused, each under its own check and with the count that held it, while t
 (`machine-removal-online`) or a session epoch, an execution offer on its way (a launch, a gate run), an engaged card or an unsettled
 action of yours is bound to a login of it (`machine-removal-epoch-bound`, `-offer-bound`,
 `-card-bound`, `-action-bound`): retire or hand those on first. It is also refused unless the
-team's owner registered every login of the host (`machine-removal-host-not-owned`). Only the seat
-holder asks it.
+team's owner registered every login of the host (`machine-removal-host-not-owned`).
 
 ## Read the settings
 
@@ -1939,8 +1949,11 @@ say "floor: token @lease critic <owner/repo> branch <branch> <uncommon|rare|epic
 The answer says what it reached: a queued or awaiting round takes it at its next offer, without
 commissioning again; a round already offered or running keeps its floor; later rounds take it. It
 stands over the card's floor and over every ask made before it, up or down; an author may ask a
-later round above it, never below (`floor-below-seat`). A card retier made after it governs again,
+later round above it, never below (`floor-below-seat`), and a pass below it admits no merge or carry
+(`pass-below-floor`) and loses its status. A card retier made after it governs again,
 which is how you hand the series back to its card. The typed tool `series_floor` sends the same.
+A goal's steward sets the floor of a series whose branch a card of its goal holds, within its
+ceiling (#9792): leave those to it.
 
 ## Cast an understudy
 
@@ -1950,14 +1963,12 @@ so the owner can see how it judges beside the rated judge that ran the round
 reaches a pull request. Cast nothing until #6499's legacy floor mapping is on `main`: before it, a
 legacy-tier round can still place an unrated model.
 
-**Find the pool.** What each account serves and what it costs are the accounts'; the cards are
-still unlimited's catalog, until its 0.2.0 drops it
-(the boundary §9.7); the ratings
-are the ladder's:
+**Find the pool.** What each account serves and what it costs are the accounts'; the model cards
+are the platform's; the ratings are the ladder's:
 
 ```bash
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/rest.py" --lease /accounts   # each account's routes, and their costs: class free, offer (with until) or metered
-unlimited models --catalog   # cards only (intelligence, price, source)
+"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/rest.py" --lease /platform/models   # each canonical model id's card: intelligence, input/output/cache rates, source, as_of
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/rest.py" --lease /ladder   # a row's selector rates the models it matches at its rarity
 ```
 
@@ -1967,17 +1978,21 @@ ruling, 2026-10-14), each for one rung:
 
 - **Free**: a route whose cost is `free`, or `offer` (its `until` is the promotion's end), or an id
   ending `-free` or `:free`. `costs` is keyed by the route's id lowercased, with everything up to its
-  last `/` and any `[…]` window suffix dropped. Its rung is the highest whose every rated model's `intelligence` it reaches;
-  uncommon when its card publishes none.
-- **Cost-effective**: a priced model with a published `intelligence`, at the highest rung where its
-  intelligence per blended dollar is at or above that of every rated model of the rung with an index
-  and a price above zero. Blended price is `(3 × input + output) / 4` per million.
+  last `/` and any `[…]` window suffix dropped. Go places it: the highest rung that has at least one rated
+  model with an `intelligence`, and whose every such model's it reaches; uncommon when its card publishes
+  none or no rung qualifies.
+- **Cost-effective**: a model whose card has an `intelligence` and a blended price above zero. Go places
+  it at the highest rung that has at least one rated model with an index and a price above zero, and
+  whose every such model's intelligence per blended dollar is at or below its own; no such rung, no cost
+  case. Blended price is `(3 × input + output) / 4` per million.
 - **Named by the owner**: a model in the workspace's `understudy.allow` setting. Only the owner
   writes it, from the desk; a model with no index that is not free waits for them to name it.
 - **Calibration**: a rated model, cast for its own rung. Cast one beside each candidate, at the
   candidate's rung, so the read has the rung's own figures to set the candidate's against.
 
-**Cast it** under a fresh key, the basis naming the rung and exactly one reason:
+**Cast it** under a fresh key, the basis naming the rung and exactly one reason. Send a cost or free
+basis empty: Go computes the rung from the cards and the ladder, refuses a cast for any other, and
+stores the figures it judged a cost case on; read them back from `rest.py --lease /understudies`.
 
 ```bash
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/rest.py" --lease --post /understudies/casts --key <uuid> \
@@ -1985,15 +2000,17 @@ ruling, 2026-10-14), each for one rung:
 ```
 
 ```jsonc
-{"tier": "uncommon", "free": {"until": "2026-11-30T23:59:59.999Z"}}   // "until": null for an id ending -free
-{"tier": "rare", "cost": {"index": 41.2, "price": 0.21, "source": "<card source>",
-  "mates": [{"model": "<rated model>", "index": 44.0, "price": 1.2, "source": "<its card source>"}]}}
+{"tier": "uncommon", "free": {}}   // until is the routes' word; where no route has one, send the promotion's end as "until"
+{"tier": "rare", "cost": {}}        // Go stores {index, price, source, as_of, mates} from the cards
 {"tier": "rare", "allowed": true}
 {"tier": "rare", "calibration": true}
 ```
 
 Go refuses a model no account serves (`model-not-served`), a rated model cast off its rung
-(`rated-model-other-rung`), `allowed` for a model the owner has not named (`model-not-allowed`),
+(`rated-model-other-rung`), a cost or free cast for a rung other than the one its card reaches
+(`understudy-basis-other-rung`), a cost cast whose card lacks an index or input and output rates
+(`understudy-card-missing`) or that reaches no rung or is priced at nothing
+(`understudy-basis-not-cost-effective`), `allowed` for a model the owner has not named (`model-not-allowed`),
 `calibration` for an unrated model, a basis whose tier is not the cast's, a second open cast of one
 model (`cast-already-open`), and `free` for a model every route that has a word on its cost meters
 (`understudy-basis-not-free`). Where routes do have a word, a free cast's `until` is theirs, not

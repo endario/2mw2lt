@@ -75,6 +75,8 @@ import urllib.request
 import uuid
 import webbrowser
 
+sleep = time.sleep
+
 HERE = Path(__file__).resolve().parent
 STEERING = HERE.parent
 sys.path.insert(0, str(STEERING))
@@ -246,7 +248,7 @@ def waited(method: str, url: str, deadline: float, body: dict | None = None,
                 raise Stop(f"{_who(url)} at {_origin(url)} did not answer ({e}); "
                            "check the network, then run install again") from None
             say("", f"{_who(url)} {'asked for a pause' if e.limited else 'did not answer'} ({e}); retrying")
-            time.sleep(pause)
+            sleep(pause)
             delay = min(delay * 2, 60.0)
 
 
@@ -362,7 +364,7 @@ def sign_in(console: str, scope: str, invite: str | None = None, login: str | No
     open_page(f"{page}#refusal={refusal_proof(got['device_code'])}{carried}")
     start = told = time.monotonic()
     while time.monotonic() < deadline:
-        time.sleep(interval)
+        sleep(interval)
         if time.monotonic() >= deadline:
             break
         if time.monotonic() - told >= PROGRESS:
@@ -568,7 +570,7 @@ def go_created(console: str, path: str, body: dict, token: str, what: str) -> di
         code = got.get("code") or got.get("error") or status
         if status == 503 and str(code).endswith("-cap-reached") and time.monotonic() < deadline:
             say("", f"the platform is at its {code.removesuffix('-reached')}; waiting to {what} ({elapsed(time.monotonic() - start)})")
-            time.sleep(POLL * 6)
+            sleep(POLL * 6)
             continue
         raise Stop(f"coordination would not {what} ({status}): {code}")
 
@@ -727,7 +729,7 @@ def wait_for_installation(read, console: str, repo: str, owner: bool | None) -> 
                 raise Stop(f"the App does not reach {repo} yet. {claim_refused(last[0], repo, console)}; then run this again")
             raise Stop(f"the App does not reach {repo} yet: the team's owner, signed in with GitHub, chooses "
                        f"Connect GitHub on {console}/; then run this again")
-        time.sleep(POLL)
+        sleep(POLL)
     say("", f"{repo} is readable after ({elapsed(time.monotonic() - start)})")
 
 
@@ -1073,7 +1075,7 @@ def ensure_agent(root: Path, authority: str, door: str) -> int:
             why = e
         if time.monotonic() > end:
             raise why or Stop(f"the agent did not answer on 127.0.0.1:{port}; its log is under {log_directory()}")
-        time.sleep(1)
+        sleep(1)
 
 
 def log_directory() -> Path:
@@ -1715,7 +1717,7 @@ def merge_lanes(repo: str, plan: dict, token: str) -> dict:
         state = gh_state(["pr", "view", n, "-R", repo, "--json", "state,mergeCommit"], token)
         if state:
             break
-        time.sleep(POLL)
+        sleep(POLL)
     if not state:
         say("lanes", f"#{n} was sent to merge, and GitHub did not say whether it landed")
         return {"merged": False, "reason": "GitHub did not say whether it merged", "queued": True}
@@ -1766,7 +1768,7 @@ def wait_for_lanes(door: str, before, commit: str | None, deadline: float) -> di
         if time.monotonic() + POLL > deadline:
             say("lanes", "the lanes are merged; the board shows them once the platform syncs the repository")
             return {"synced": False}
-        time.sleep(POLL)
+        sleep(POLL)
 
 
 def adopt_lanes(root: Path, merge: bool, gh_account: str | None = None) -> int:
@@ -1931,7 +1933,7 @@ def _terminate(pids: list[int]) -> int:
     signalled = [pid for pid in pids if _signal(pid, signal.SIGTERM)]
     end = time.monotonic() + 10
     while time.monotonic() < end and any(_alive(pid) for pid in signalled):
-        time.sleep(0.2)
+        sleep(0.2)
     for pid in signalled:
         if _alive(pid):
             _signal(pid, signal.SIGKILL)

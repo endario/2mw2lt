@@ -109,6 +109,15 @@ export function capBulletin(texts: readonly string[], max = BULLETIN_TURN_MAX): 
   return ''
 }
 
+// A module line is sent to the agent's log in at most this many characters: the agent redacts what
+// it is sent whole, and its scanner is paid by the byte (#10658).
+export const MODULE_LINE_MAX = 8192
+// moduleLine is a debug line as it is sent to the agent's log: whole where it is short, and its
+// first MODULE_LINE_MAX characters and an ellipsis where it is not.
+export function moduleLine(text: string): string {
+  return text.length > MODULE_LINE_MAX ? `${text.slice(0, MODULE_LINE_MAX)}…` : text
+}
+
 // The section's first line names the head it was rendered at ("Bulletin r42: …"): the revision a
 // fresh section holds every older change frame against.
 export function sectionRevision(section: string): number | undefined {

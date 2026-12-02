@@ -36,13 +36,13 @@ def _on_go(ws: Path, token: str, asked: str) -> int:
     card routes with the session's own token: a card's executors are who is on its work."""
     import urllib.parse
     import session_routes
-    repo = session_routes.card_repo(ws)
+    repo = session_routes.card_repo(session_routes.checkout(), "run it in a checkout of the repository").lower()
     who: list[str] = []
     try:
         if asked.startswith("issue "):
             n = int(asked.split()[1])
             for card in session_routes.live_cards(token):
-                if any(a.get("verb") == "resolves" and a.get("repo") == repo and a.get("n") == n and not a.get("ended")
+                if any(a.get("verb") == "resolves" and str(a.get("repo")).lower() == repo and a.get("n") == n and not a.get("ended")
                        for a in card.get("anchors") or []):
                     who += _executors(card)
             print(f"issue {n} is claimed by {', '.join(who)}" if who else f"issue {n} is claimed by nobody")
@@ -50,7 +50,7 @@ def _on_go(ws: Path, token: str, asked: str) -> int:
         try:
             card = session_routes.get("/cards?branch=" + urllib.parse.quote(f"{repo}:{asked}", safe=""), token)["card"]
             # The alias outlives the binding: only a live card still bound to the branch holds it.
-            if card.get("state") == "live" and any(b.get("repo") == repo and b.get("branch") == asked and not b.get("ended")
+            if card.get("state") == "live" and any(str(b.get("repo")).lower() == repo and b.get("branch") == asked and not b.get("ended")
                                                    for b in card.get("branches") or []):
                 who = _executors(card)
         except session_routes.Refused as e:

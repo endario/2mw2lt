@@ -15,6 +15,8 @@ import sys
 import time
 from pathlib import Path
 
+sleep = time.sleep
+
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
@@ -86,7 +88,7 @@ def ancestry(limit: int = 8) -> list[str]:
                     break
                 why = f"exit {r.returncode}: {(r.stderr or r.stdout).strip()[:120]}"
             if attempt + 1 < PS_ATTEMPTS:
-                time.sleep(PS_PAUSE)
+                sleep(PS_PAUSE)
         out.append(f"    {pid} {entry}" if entry else f"    {pid} not listed: {why}")
         if ppid is None or ppid <= 1:
             break
