@@ -540,8 +540,8 @@ OCCURRENCE = re.compile(r"[A-Za-z0-9-]{16,64}")
 
 def occurrence() -> str:
     """A name for one write, minted per event. Every automated caller gets a fresh one, which is
-    what keeps two identical lines two writes: `ocwatch` emits the same `done:` text for two
-    different turns ending, so the *text* must never be the name."""
+    what keeps two identical lines two writes: `ocwatch` emits the same `unblocked:` text for two
+    different recoveries, so the *text* must never be the name."""
     return uuid.uuid4().hex
 
 

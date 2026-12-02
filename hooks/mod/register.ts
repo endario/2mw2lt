@@ -895,6 +895,35 @@ async function refreshBulletin($: EngineInterface): Promise<void> {
   if (rendered !== undefined) await dropHeldBulletins($, rendered)
 }
 
+// A read over 4 MiB rejects, and the agent keeps every unread frame through the recording's trims,
+// so a recording too large for one read is read by ranges (#11061). One that cannot be read is
+// empty, which leaves its frames pending.
+// The range leaves room under the cap for its base64, and the count ends the loop whatever the
+// engine answers.
+const RANGE = 2 * 1024 * 1024
+const RANGES = 64
+async function readRecording($: EngineInterface, at: string): Promise<string> {
+  try { return String(await $.fs.read(at)) } catch (whole) {
+    try {
+      const parts: Uint8Array[] = []
+      let size = 0
+      while (true) {
+        if (parts.length === RANGES) throw new Error(`over ${RANGES} ranges`)
+        const part = Uint8Array.fromBase64((await $.fs.read(at, { as: 'bytes', offset: size, length: RANGE })).base64)
+        parts.push(part)
+        size += part.length
+        if (part.length < RANGE) break
+      }
+      const bytes = new Uint8Array(size)
+      parts.reduce((offset, part) => { bytes.set(part, offset); return offset + part.length }, 0)
+      return new TextDecoder().decode(bytes)
+    } catch (ranged) {
+      $.ui.log(`2mw2lt: the frame recording at ${at} was not read: ${String(whole)}; by ranges: ${String(ranged)}`, { to: 'debug' })
+      return ''
+    }
+  }
+}
+
 // The revision each pending bulletin frame was rendered at, read from the recording the frames
 // tool reads. A frame the recording no longer holds answers nothing, so its caller keeps it.
 async function bulletinRevisions($: EngineInterface): Promise<Map<string, number>> {
@@ -903,7 +932,7 @@ async function bulletinRevisions($: EngineInterface): Promise<Map<string, number
   if (!root || !session) return out
   const at = await framePath($, session)
   if (!at) return out
-  const recording = String(await $.fs.read(at).catch(() => ''))
+  const recording = await readRecording($, at)
   for (const raw of recording.split('\n')) {
     if (!raw.startsWith('data: ')) continue
     let f: { kind?: unknown; id?: unknown; revision?: unknown }
@@ -941,7 +970,7 @@ async function tellBulletins($: EngineInterface) {
   let recording = ''
   if (session) {
     const at = await framePath($, session)
-    if (at) recording = String(await $.fs.read(at).catch(() => ''))
+    if (at) recording = await readRecording($, at)
   }
   const { bulletins, found } = pick(recording, ids)
   if (bulletins.length) await append($, capBulletin(bulletins))
@@ -1451,7 +1480,7 @@ export const register: Register = on => {
     let recording = ''
     if (session && pending.length) {
       const at = await framePath($, session)
-      if (at) recording = String(await $.fs.read(at).catch(() => ''))
+      if (at) recording = await readRecording($, at)
     }
     const { text, envelopes, says, found, read } = pick(recording, pending)
     if (read.directives.length || read.seatGeneration !== undefined) {

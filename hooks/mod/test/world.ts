@@ -24,6 +24,14 @@ export type Poll = { watch: boolean; cursor?: string; commands?: unknown[] } | {
 // held. What a DELETE is answered with needs no scripting: 204, or a hang while deleteHangs.
 export type HoldPoll = { status: number; text: string; hold?: Promise<void> } | 'throw'
 
+// A file as the engine reads it: an answer over 4 MiB is refused, and a range answers bytes.
+function ranged(text: string, e: { as?: string; offset?: number; length?: number }) {
+  const bytes = new TextEncoder().encode(text)
+  const part = bytes.subarray(e.offset ?? 0, e.length === undefined ? undefined : (e.offset ?? 0) + e.length)
+  if (part.length > 4 * 1024 * 1024) throw new Error('the answer would be over 4 MiB')
+  return e.as === 'bytes' ? { base64: part.toBase64() } : text
+}
+
 export function world(on: On, { version = '2.1.290', rounds = [] as Round[], recording = '', keep = 'Keep verbatim: steering session s1; branch b; checkpoint https://github.com/example-org/example-repo/pull/1.\n',
                          agent = false, polls = [] as (Poll | Promise<Poll>)[], posts = [] as (number | Promise<number>)[], holdPolls = [] as (HoldPoll | Promise<HoldPoll>)[], deleteHangs = false, holdRoute = false, enrolled = true, submitRejects = false, submitDrops = false, storesSubmits = false, ackFails = false, readFails = false, usageFails = false, engineState = false,
                          proofEnv = {} as Record<string, string>, pyX = true,
@@ -158,7 +166,7 @@ export function world(on: On, { version = '2.1.290', rounds = [] as Round[], rec
       w.root = e.path.slice(0, -'/.claude-plugin/plugin.json'.length)
       return { value: '{"version":"0.8.99"}' }
     }
-    if (e.path === FRAME_PATH) { if (w.readGate) await w.readGate; return { value: w.recording } }
+    if (e.path === FRAME_PATH) { if (w.readGate) await w.readGate; return { value: ranged(w.recording, e) } }
     if (e.path === CLAIM_PATH.replace(/\.json$/, '.connect') && w.connected) return { value: w.connected }
     if (agent && e.path === '/ws/.env') return { value: `OTHER=1\nSTEERING_AGENT_PORT=${AGENT.port}\nSTEERING_AGENT_KEY_FILE=${AGENT.keyFile}\n` }
     if (agent && e.path === AGENT.keyFile && w.agentKey) return { value: `${w.agentKey}\n` }

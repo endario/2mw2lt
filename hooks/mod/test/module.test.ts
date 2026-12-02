@@ -2170,6 +2170,27 @@ test('a polled frame advances the delivery acknowledgement', async ($, on) => {
   expect(JSON.parse(mine[2]?.headers['X-Steering-Frames-Pending'] ?? '[]')).toContain('f1')
 })
 
+test('a polled bulletin is named pending, so the agent keeps it through a trim', async ($, on) => {
+  const w = world(on, { agent: true, holdRoute: true, holdPolls: [admitted(), framesOf({ id: 'b1', seq: 1, kind: 'bulletin', wakes: false })] })
+  await begin($)
+  await w.clock.settle()
+  expect(JSON.parse(framesFetches(w)[2]?.headers['X-Steering-Frames-Pending'] ?? '[]')).toContain('b1')
+})
+
+test('a recording too large for one read is read by ranges, and its pending frame is handed over', async ($, on) => {
+  const w = world(on, { agent: true, holdRoute: true, holdPolls: [admitted(), framesOf({ id: 'f1', seq: 1, kind: 'say', wakes: true })] })
+  await begin($)
+  await w.clock.settle()
+  // The pending frame's two-byte character starts on the last byte of the first 2 MiB range.
+  const head = 'data: {"kind":"say","id":"f1","from":"session peer","text":"h'
+  const wrap = ['data: {"kind":"usage","id":"u","pad":"', '"}\n'] as const
+  const pad = 2 * 1024 * 1024 - 1 - head.length - wrap[0].length - wrap[1].length
+  const filler = `${wrap[0]}${'x'.repeat(1000)}${wrap[1]}`
+  w.recording = `${wrap[0]}${'x'.repeat(pad)}${wrap[1]}${head}éllo"}\n` + filler.repeat(2500)
+  const r = await $.tool.call({ tool: TOOL }) as { result: string }
+  expect(r.result).toContain('"text":"héllo"')
+})
+
 test('a hold admitted anew starts its delivery acknowledgement over', async ($, on) => {
   const w = world(on, { agent: true, holdRoute: true, holdPolls: [admitted('h-1'), framesOf({ id: 'f1', seq: 3, kind: 'say', wakes: true }), admitted('h-2'), framesOf({ id: 'f2', seq: 1, kind: 'say', wakes: true })] })
   await begin($)

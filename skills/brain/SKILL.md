@@ -236,7 +236,8 @@ hear first — see [Read the blocked-on line, the ledger and escalations](#read-
   when it went unused. An account whose metered windows are exhausted while it still serves free models
   with places left uses the kind too, once per account/exhaustion, with `reason: free-idle`, its free
   models, idle places and the exhaustion's end: free work runs at full use (#10948), so fill those places.
-  A blue or underspent notice names the account's idle free models too, as `free_models`.
+  An unspent account's idle free models ride the same `reason: free-idle`, with `beside_blue: true`, once
+  per account and blue-window reset, told whenever a place is idle after the notice, not only at it (#10959).
   Place ready, authorized work by vendor before the end, in proportion to capacity
   that would otherwise be wasted; say when nothing fits. No synthetic load, and neither blue nor a
   manual burn overrides hold, authorization, serving or eligibility guards.
@@ -2043,7 +2044,7 @@ that are not there already, so they survive this session.
   directives, failed deliveries, waiting dialogs, and `unheard:` says a worker sent while nobody held the seat) are yours, and nobody else sees them while you hold the seat.
   A waiting dialog is a session sitting at a question or a permission prompt. Answer it with
   `respond: token @lease <session> <need> deny|esc|answer <option label>[; …] because <why>`: deny a call you would
-  not run (the session reads your reason and goes on), esc to end its turn on it, or answer a
+  not run (the session reads your reason and goes on; on a dialog that names no call, deny ends its turn as esc does), esc to end its turn on it, or answer a
   question with the options it drew (a label carrying `;` or a space `because` touches percent-encodes
   it: `%3B`, `%20`; a `%` is `%25`). You never allow a permission: one you would allow, promote with
   that recommendation, and the owner answers it from the desk. Otherwise wake it, or dispose of it

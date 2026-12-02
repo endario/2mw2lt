@@ -397,6 +397,9 @@ def migrate_jobs(home: Path, launch_agents: Path, run: Run = command) -> list[st
         return []
     entries: dict[str, machine_workspaces.Entry] = {}
     shared: dict[str, str] = {}
+    template = next((d for p, d in jobs if d.get("Label") == MACHINE_LABEL), jobs[0][1])
+    # The port this job already holds, free once it is booted out: 9990 may be another login's (#10779).
+    kept = str((template.get("EnvironmentVariables") or {}).get("STEERING_AGENT_PORT") or MACHINE_PORT)
     for path, document in jobs:
         label = str(document.get("Label") or path.stem)
         env = document.get("EnvironmentVariables") or {}
@@ -411,7 +414,7 @@ def migrate_jobs(home: Path, launch_agents: Path, run: Run = command) -> list[st
         port = str(env.get("STEERING_AGENT_PORT") or MACHINE_PORT)
         cap = env.get("STEERING_AGENT_CAPABILITY_FILE")
         entries[authority] = machine_workspaces.Entry(root, door, Path(cap) if cap else None,
-                                                      None if port == MACHINE_PORT else int(port),
+                                                      None if port == kept else int(port),
                                                       env.get("STEERING_GH_ACCOUNT") or
                                                       envfile.value(settings(home), "STEERING_GH_ACCOUNT"))
         for name, value in env.items():
@@ -420,11 +423,10 @@ def migrate_jobs(home: Path, launch_agents: Path, run: Run = command) -> list[st
             if name in shared and shared[name] != value:
                 raise RuntimeError(f"the agent jobs set {name} differently; make them agree before migrating")
             shared[name] = value
-    template = next((d for p, d in jobs if d.get("Label") == MACHINE_LABEL), jobs[0][1])
     active, startup = logs(home, MACHINE_LABEL)
     machine = {"Label": MACHINE_LABEL, "ProgramArguments": template.get("ProgramArguments"),
                "WorkingDirectory": template.get("WorkingDirectory"),
-               "EnvironmentVariables": {**shared, "STEERING_AGENT_PORT": MACHINE_PORT,
+               "EnvironmentVariables": {**shared, "STEERING_AGENT_PORT": kept,
                                         "STEERING_AGENT_LOG_ACTIVE": str(active),
                                         "STEERING_AGENT_LOG_STARTUP": str(startup)},
                "RunAtLoad": True, "KeepAlive": dict(WHILE_FAILED),

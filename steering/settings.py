@@ -23,7 +23,7 @@ KEYS = {"vendor_limit", "agent_limit", "host_limit", "max_workers"}
 # A sandboxed launch's image size, in GiB, as the Go agent bounds it (machine/internal/settings, doc 209 §4.4).
 SANDBOX_IMAGE_GIB, SANDBOX_IMAGE_GIB_MIN, SANDBOX_IMAGE_GIB_MAX = 32, 4, 1024
 # Hours a kept image waits before collection judges it; 0 turns collection off (doc 209 §4.11).
-SANDBOX_COLLECT_AFTER, SANDBOX_COLLECT_AFTER_MAX = 24, 8760
+SANDBOX_COLLECT_AFTER, SANDBOX_COLLECT_AFTER_MAX = 1, 8760
 
 
 def _label() -> str:
