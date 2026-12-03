@@ -127,11 +127,11 @@ def main(argv: list[str]) -> int:
                                                    resolved=candidates[0] if candidates else None,
                                                    repo=repo or session_routes.card_repo(
                                                        session_routes.checkout(),
-                                                       f"name its repository: taking branch {what.removeprefix('branch ').strip()} in <owner>/<name>"))
+                                                       f"name its repository: taking branch {what.removeprefix('branch ').strip()} in <owner>/<name>", token))
         else:
             # A bare number and a branch are the checkout's this runs in, never the served root's (#11130).
             reply = session_routes.claim_issue(session, token, repo or session_routes.card_repo(
-                session_routes.checkout(), f"name it with its repository: taking <owner>/<name>#{what}"),
+                session_routes.checkout(), f"name it with its repository: taking <owner>/<name>#{what}", token),
                                                int(what), occurrence())
     except ValueError as e:
         print(e if isinstance(e, session_routes.ConcludedClaim) else f"{e}: declare the work first, or give doing", file=sys.stderr)

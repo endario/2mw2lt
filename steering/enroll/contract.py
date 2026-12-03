@@ -1618,6 +1618,8 @@ StreamLaunch = typing.TypedDict("StreamLaunch", {
     "repo_id": "typing.NotRequired[int]",
     "default_branch": "typing.NotRequired[str]",
     "served": "typing.NotRequired[bool]",
+    "siblings": "typing.NotRequired[list[LaunchSibling] | None]",
+    "unread_siblings": "typing.NotRequired[list[str] | None]",
 })
 
 # StreamGateRun is a gate run offered to this machine, to be judged by Judge. DeadlineAt is when
@@ -2192,6 +2194,8 @@ AgentLaunchResult = typing.TypedDict("AgentLaunchResult", {
     "refused": "typing.NotRequired[str]",
     "standing": "typing.NotRequired[AccountSpend | None]",
     "runtimes": "typing.NotRequired[list[str] | None]",
+    "siblings": "typing.NotRequired[list[LaunchSiblingReport] | None]",
+    "siblings_unlisted": "typing.NotRequired[int]",
 })
 
 # AgentLaunchAnswer is the launch's receipt as recorded.
@@ -4546,6 +4550,17 @@ KnowledgeBriefRecord = typing.TypedDict("KnowledgeBriefRecord", {
     "track": "str",
 })
 
+# LaunchSiblingReport is what became of one of the workspace's other sources a launch offered its
+# worker (#11130): the folder it was cloned into, read-only, or the reason it was not, as one of the
+# SiblingReason codes. Why is the machine's own words for its log and record; a brief never carries
+# them.
+LaunchSiblingReport = typing.TypedDict("LaunchSiblingReport", {
+    "repo": "str",
+    "path": "typing.NotRequired[str]",
+    "reason": "typing.NotRequired[str]",
+    "why": "typing.NotRequired[str]",
+})
+
 # LaunchBody is the seat's launch: a model or floor to place, with an optional harness override,
 # where when it names a machine or an account, and why. Go requires what the agent cannot start without.
 LaunchBody = typing.TypedDict("LaunchBody", {
@@ -4683,6 +4698,17 @@ LaunchOffer = typing.TypedDict("LaunchOffer", {
     "repo_id": "typing.NotRequired[int]",
     "default_branch": "typing.NotRequired[str]",
     "served": "typing.NotRequired[bool]",
+    "siblings": "typing.NotRequired[list[LaunchSibling] | None]",
+    "unread_siblings": "typing.NotRequired[list[str] | None]",
+})
+
+# LaunchSibling is one of the workspace's other sources a launch's offer names: its name now, GitHub's
+# pinned id, by which a clone token for it is minted, and its default branch as its mirror last read
+# it, none before a read.
+LaunchSibling = typing.TypedDict("LaunchSibling", {
+    "repo": "str",
+    "repo_id": "int",
+    "default_branch": "typing.NotRequired[str]",
 })
 
 # WaitingLaunches answers the waiting launches a reader may see, in the order the recheck takes
@@ -5198,12 +5224,15 @@ SandboxHeld = typing.TypedDict("SandboxHeld", {
 # launch that recorded none (#11130). It is asked for the clone a launch starts from (Scope is clone,
 # and Launch names the launch the machine holds open) or, once a sandboxed session has ended, for the
 # proof that its kept image holds nothing unpublished (§4.11: Scope is verify, and Session names the
-# session, whose enrolment must have ended, and whose launch's repository is read).
+# session, whose enrolment must have ended, and whose launch's repository is read). A clone may name
+# in RepositoryID one of the launch's siblings, another live source of the workspace by its pinned id,
+# whose token reads that repository alone, minted on its own installation (#11130, task 7).
 SandboxTokenRequest = typing.TypedDict("SandboxTokenRequest", {
     "uplink": "str",
     "scope": "str",
     "launch": "typing.NotRequired[str]",
     "session": "typing.NotRequired[str]",
+    "repository_id": "typing.NotRequired[int]",
 })
 
 # SandboxTokenAnswer is GitHub's installation token, when it lapses in RFC 3339, and the repository
@@ -8556,6 +8585,14 @@ SourceAnswer = typing.TypedDict("SourceAnswer", {
     "position": "int",
 })
 
+# SourceRead is the workspace's live source GitHub's pinned id names, under its current name: the
+# repository a placed clone recorded by id, which a rename keeps and a reuse of its old name never
+# takes (#11130).
+SourceRead = typing.TypedDict("SourceRead", {
+    "repo": "str",
+    "repo_id": "int",
+})
+
 # TracksBindBody binds the workspace's tracks to a document in a repository it reads; the path
 # defaults to the tracks document's conventional place.
 TracksBindBody = typing.TypedDict("TracksBindBody", {
@@ -9126,6 +9163,7 @@ ROUTES = frozenset({
     "POST /w/{workspace}/api/v1/settings/{key}",
     "GET /w/{workspace}/api/v1/snapshot",
     "POST /w/{workspace}/api/v1/sources",
+    "GET /w/{workspace}/api/v1/sources/{repo_id}",
     "GET /w/{workspace}/api/v1/stamps",
     "GET /w/{workspace}/api/v1/timers",
     "GET /w/{workspace}/api/v1/timers/{timer}",

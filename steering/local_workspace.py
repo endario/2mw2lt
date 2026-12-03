@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -219,6 +220,22 @@ def placed_checkout(anchor: Path, timeout: float | None = None) -> bool:
     """Whether the checkout records the repository it was placed in (`steering.repository`): a clone
     cut for one of the workspace's sources, never a checkout a person made."""
     return _git(anchor, ["config", "--local", "--get", "steering.repository"], timeout).returncode == 0
+
+
+def placed_repository_id(anchor: Path, timeout: float | None = None) -> int | None:
+    """GitHub's id of the repository a placed clone records it was cut for (`steering.repository-id`),
+    or None for a checkout that records none. The id, not the recorded name, says which repository the
+    clone works in once its source is renamed or its old name is reused (#11130): a client resolves it
+    through coordination before acting. A value that is no id is refused, never read as none."""
+    out = _git(anchor, ["config", "--local", "--get", "steering.repository-id"], timeout)
+    if out.returncode == 1:
+        return None
+    if out.returncode != 0:
+        raise _git_refused(out, "its configuration")
+    recorded = out.stdout.removesuffix("\n")
+    if not re.fullmatch(r"[1-9][0-9]{0,17}", recorded):
+        raise CheckoutMarkerInvalid("its clone's steering.repository-id names no repository id")
+    return int(recorded)
 
 
 def checkout_repository(anchor: Path, timeout: float | None = None) -> str:

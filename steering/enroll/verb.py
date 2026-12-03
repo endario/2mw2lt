@@ -143,7 +143,7 @@ def _on_go(ws: Path, verb: str, session: str, text: str, retry_id: str | None) -
         # A branch in another of the team's repositories names it; the origin of the checkout this
         # runs in otherwise, never the served root's (#11130).
         repo = m["repo"] or (session_routes.card_repo(session_routes.checkout(),
-                                                      f"name its repository: on {m['branch']} in <owner>/<name>")
+                                                      f"name its repository: on {m['branch']} in <owner>/<name>", token)
                              if m["branch"] else "")
         harness, _, account = (m["agent"] or "").partition("/")
         doing = (m["work"] or "").strip()
@@ -248,7 +248,7 @@ def _wait_on_go(ws: Path, session: str, token: str, text: str, retry_id: str | N
     if status["kind"] == "at":
         body["at"] = status["on"]
     else:
-        body.update(repo=session_routes.card_repo(session_routes.checkout(), "run it in the pull request's checkout"),
+        body.update(repo=session_routes.card_repo(session_routes.checkout(), "run it in the pull request's checkout", token),
                     pr=int(status["on"]))
     if "recheck" in status:
         body["recheck"] = status["recheck"]

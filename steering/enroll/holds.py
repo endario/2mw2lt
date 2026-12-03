@@ -36,7 +36,7 @@ def _on_go(ws: Path, token: str, asked: str) -> int:
     card routes with the session's own token: a card's executors are who is on its work."""
     import urllib.parse
     import session_routes
-    repo = session_routes.card_repo(session_routes.checkout(), "run it in a checkout of the repository").lower()
+    repo = session_routes.card_repo(session_routes.checkout(), "run it in a checkout of the repository", token).lower()
     who: list[str] = []
     try:
         if asked.startswith("issue "):

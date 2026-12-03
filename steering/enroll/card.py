@@ -132,7 +132,7 @@ def _on_go(held: dict, verb: str, rest: list[str], usage: str, retry: str | None
     try:
         # A bare number is the issue of the checkout this runs in, never the served root's (#11130).
         anchored = fact.get("anchors") if fact["state"] != "card-reanchored" else fact["after"]
-        repo = session_routes.card_repo(session_routes.checkout()) if card_grammar_bare(anchored) else ""
+        repo = session_routes.card_repo(session_routes.checkout(), token=held["token"]) if card_grammar_bare(anchored) else ""
         print(session_routes.seat_card(held["session"], held["token"], verb, fact, repo, key))
         return 0
     except session_routes.NotSeated as why:

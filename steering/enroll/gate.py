@@ -257,6 +257,8 @@ def go_gate(ws: Path, session: str, flags, kind: str, what: str, extra: str, ret
     except Refused as why:
         print(str(why), file=sys.stderr)
         return 1
+    if (repo := acting_repository(here, repo, token, "gate")) is None:
+        return 1
     # A round that names no floor keeps the one its series was last commissioned at (Go decides).
     # Go pins what it observed of the pull request, or a critique at the branch head its mirror holds;
     # naming this checkout's head refuses a stale one.
@@ -342,6 +344,19 @@ CARRY_FOREIGN_MAX = 256
 CARRY_DECISION_WAIT, CARRY_DECISION_POLL = 60.0, 3.0
 
 
+def acting_repository(here: Path, repo: str, token: str, what: str) -> str | None:
+    """The repository a verb acts in from this checkout, `repo` as it names it: a clone the machine
+    placed is resolved by its recorded id to its source's current name (#11130), so a rename, or
+    another repository taking the old name, never turns the verb on the wrong one. None, said, when
+    that cannot be read."""
+    import session_routes
+    try:
+        return session_routes.current_repository(here, repo, token)
+    except (CheckoutUnnamed, session_routes.Refused, session_routes.Unsent) as why:
+        print(f"this checkout's repository to {what} cannot be read: {why}", file=sys.stderr)
+        return None
+
+
 def foreign_checkout(here: Path, ws: Path, repo: str) -> str | None:
     """Why a checkout of another repository than the workspace's is refused before a verb is sent
     (#2750), or None. A clone the machine placed in one of the workspace's sources records it and gates
@@ -373,20 +388,25 @@ def go_read(ws: Path, session: str, flags, kind: str, what: str) -> int:
     else:
         # The workspace's repository stands in only for a directory that is no checkout at all: a checkout
         # that cannot name its own, for whatever cause, is refused with it, never read as the hub's.
+        anchor = Path.cwd()
         try:
             try:
-                repo = checkout_repository(Path.cwd(), timeout=5)
+                repo = checkout_repository(anchor, timeout=5)
             except NotACheckout:
+                anchor = ws
                 repo = checkout_repository(ws, timeout=5)
         except CheckoutUnnamed as why:
             print(f"this checkout names no repository to read gates for: {why}", file=sys.stderr)
             return 1
-        path = "/gates?" + urllib.parse.urlencode({"repo": repo, "pr": what.lstrip("#")})
     try:
         session, token = speaking_as(ws, session, flags)
     except Refused as why:
         print(str(why), file=sys.stderr)
         return 1
+    if kind != "status":
+        if (repo := acting_repository(anchor, repo, token, "read gates for")) is None:
+            return 1
+        path = "/gates?" + urllib.parse.urlencode({"repo": repo, "pr": what.lstrip("#")})
     try:
         if kind == "status":
             print(gate_read(session_routes.get(path, token)))
@@ -492,6 +512,9 @@ def merge(session: str, argv: list[str], flags, extra: str, retry_id: str | None
     try:
         ws = required_workspace_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()), timeout=2.0)
         _, token = speaking_as(ws, session, flags)
+        if (resolved := acting_repository(Path.cwd(), repo, token, "merge in")) is None:
+            return 1
+        repo = resolved
         # A retry must reach the native receipt even if policy changed or its read is unavailable.
         route = {"native_only": True}
         if retry_id is None:
@@ -549,6 +572,8 @@ def go_carry(ws: Path, session: str, flags, pr: int, retry_id: str | None) -> in
         session, token = speaking_as(ws, session, flags)
     except Refused as why:
         print(str(why), file=sys.stderr)
+        return 1
+    if (repo := acting_repository(here, repo, token, "carry in")) is None:
         return 1
     body = {"repo": repo, "pr": pr, "head": at, **replayed(here, at)}
     this = retry_id or occurrence()

@@ -63,7 +63,7 @@ def main(argv: list[str]) -> int:
     try:
         # A bare number is the issue of the checkout this runs in, never the served root's (#11130).
         reply = session_routes.declare_card(card, fact["name"], fact.get("anchors") or {}, token,
-                                            repo=session_routes.card_repo(session_routes.checkout()) if card_grammar.bare(fact.get("anchors")) else "",
+                                            repo=session_routes.card_repo(session_routes.checkout(), token=token) if card_grammar.bare(fact.get("anchors")) else "",
                                             triage=fact.get("triage"), goal=fact.get("goal"), session=session,
                                             place=fact.get("repo") or "")
     except session_routes.Refused as e:

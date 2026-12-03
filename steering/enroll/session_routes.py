@@ -680,18 +680,40 @@ def checkout() -> Path:
 NAME_THE_ISSUE = "name the issue as <verb>:<owner>/<name>#<n>, or run this in a checkout of that repository"
 
 
-def card_repo(ws: Path | None = None, remedy: str = NAME_THE_ISSUE) -> str:
+def card_repo(ws: Path | None = None, remedy: str = NAME_THE_ISSUE, token: str = "") -> str:
     """`owner/name` of the checkout's origin, the repository a bare issue number or branch is in. Go's
     wire names the repository an anchor is in; the client names it from the checkout the command runs
-    in, where the branch and the issue numbers come from too, never from the served root (#11130)."""
+    in, where the branch and the issue numbers come from too, never from the served root (#11130).
+    Given the session's `token`, a clone the machine placed is named by its source's current name
+    (`current_repository`)."""
     from local_workspace import CheckoutUnnamed, checkout_repository
     anchor = ws if ws is not None else Path.cwd()
     try:
-        return checkout_repository(anchor, timeout=5)
+        repo = checkout_repository(anchor, timeout=5)
+        return current_repository(anchor, repo, token) if token else repo
     except CheckoutUnnamed as e:
         why = str(e)
+    except (Refused, Unsent) as e:
+        raise SystemExit(f"this checkout's repository cannot be read: {e}") from None
     print(f"the checkout at {anchor} cannot name its repository: {why}", file=sys.stderr)
     raise SystemExit(f"this checkout cannot name its repository ({why}): {remedy}")
+
+
+def current_repository(anchor: Path, repo: str, token: str) -> str:
+    """The repository the checkout at `anchor` acts in, `checkout_repository`'s `repo` for it: for a
+    clone the machine placed and recorded by GitHub's id, that source's current name as coordination
+    reads it (#11130). The name the clone recorded at launch decides nothing after a rename, or once
+    another repository takes it; an id the workspace reads no live source of is refused
+    `repository-id-unread`. Raises `CheckoutUnnamed`, `Refused` or `Unsent`."""
+    from local_workspace import placed_repository_id, valid_repository
+    pinned = placed_repository_id(anchor, timeout=5)  # bound: one local git config read, as checkout_repository's
+    if pinned is None:
+        return repo
+    answer = get(f"/sources/{pinned}", token)
+    name = answer.get("repo") if isinstance(answer, dict) else None
+    if not isinstance(name, str) or not valid_repository(name):
+        raise Unsent(f"coordination answered repository id {pinned} with no repository")
+    return name
 
 def declare_card(card: str, name: str, anchors: dict, token: str, repo: str = "", triage: dict | None = None,
                  goal: dict | None = None, session: str = "", place: str = "") -> str:
@@ -984,7 +1006,7 @@ def announce_branch(session: str, token: str, branch: str, ws: Path, key: str,
     named = card is not None
     card = card or resolved or executing_card(session, token)
     if card is None and doing:
-        repo = repo or card_repo(checkout())
+        repo = repo or card_repo(checkout(), token=token)
         wire = _own_key("announce.card", _base(), session, repo, branch)[:24]
         # A card's name is one line of at most 80 characters, as Go holds it; the doing stays whole.
         name = " ".join(doing.split())
@@ -998,7 +1020,7 @@ def announce_branch(session: str, token: str, branch: str, ws: Path, key: str,
                 f"{c.get('id')} ({c.get('name')}) is concluded, so a branch cannot be claimed on it" for c in concluded)
                 + ": the seat can unconclude it, or declare a new card")
         raise ValueError(f"no live card of {session}'s names doing to announce")
-    body: dict = {"state": "announce", "doing": doing or card["name"], "branch": branch, "repo": repo or card_repo(checkout())}
+    body: dict = {"state": "announce", "doing": doing or card["name"], "branch": branch, "repo": repo or card_repo(checkout(), token=token)}
     if named:
         body["card"] = card["id"]
     if harness:
