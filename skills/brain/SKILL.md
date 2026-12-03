@@ -7,7 +7,7 @@ The console routes the owner's messages to whoever holds the steering role. By d
 the daemon's own resident brain. This puts them through to **this** session, with its context.
 
 From any machine: the seat is the workspace's on Go, which the door this workspace is wired to
-names (`STEERING_DOOR` carries `/<team>/<workspace>`, or `/w/<alias>`). You take it while it is
+names (`STEERING_DOOR` carries the workspace's address, `/<team>/<workspace>`). You take it while it is
 vacant: nobody holds it, its holder's enrolment has ended, or its holder's lease has lapsed
 unrenewed. Otherwise a holder that is answering keeps it, and `promote.py` then says who holds it; the owner hands it on from the
 console, or the holder hands it on itself. The owner can hand it to another session or reclaim it

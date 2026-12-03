@@ -103,9 +103,9 @@ def entry_for(url: str) -> Path | None:
         root, workspace = split(door)
         root_path = urllib.parse.urlsplit(root).path
         if workspace is None and any(decoded == f"{root_path}/{namespace}" or decoded.startswith(f"{root_path}/{namespace}/")
-                                     for namespace in ("w", "t")):
+                                     for namespace in ("t",)):
             continue
-        # A workspace's address under a bare door is that workspace's, as `/w/<alias>` is.
+        # A workspace's address under a bare door is that workspace's.
         under = decoded[len(root_path):].split("/")
         if workspace is None and len(under) >= 3 and split(f"{root}/{under[1]}/{under[2]}")[1] is not None:
             continue
@@ -333,9 +333,9 @@ def _holder() -> dict:
 
 
 def routes(door: str) -> str:
-    """The path a door's workspace routes are under, which is the door's own: an address door's
-    `/<team>/<workspace>`, and an alias door's `/w/<alias>` until the alias cut. The credential's
-    `workspace` field is never what a route is built from (go-alias-removal-design.md D8)."""
+    """The path a door's workspace routes are under, which is the door's own: its address,
+    `/<team>/<workspace>`. The credential's `workspace` field is never what a route is built from
+    (go-alias-removal-design.md D8)."""
     return urllib.parse.urlsplit(door.rstrip("/")).path
 
 
@@ -357,13 +357,25 @@ def enrol_native(door: str, origin: str, workspace: str, secret: str) -> dict:
     have spent that approval on it, and only that key recovers what it issued."""
     p = path_for(door)
     held = _read(p)
-    if held and held.get("native") and held.get("workspace") == workspace and held.get("secret") and not held.get("credential"):
+    # Resumed whatever workspace identity it was written with: one written before the alias cut
+    # names the alias, and the exchange is the door's alone.
+    if (held and held.get("native") and str(held.get("door", "")).rstrip("/") == door.rstrip("/")
+            and held.get("secret") and not held.get("credential")):
         try:
             current(p)
-            return _read(p) or {}
         except NoCredential as e:
             if not _refused(e):
                 raise
+        else:
+            lock = open_lock(p)
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                d = _held(p)
+                if d.get("workspace") != workspace:
+                    _write(p, {**d, "workspace": workspace})
+            finally:
+                os.close(lock)
+            return _read(p) or {}
     _write(p, {"door": door.rstrip("/"), "origin": origin.rstrip("/"), "workspace": workspace, "secret": secret, "native": 1})
     try:
         current(p)

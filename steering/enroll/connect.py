@@ -23,7 +23,7 @@ import time
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
-from local_workspace import KEY_HEADER, agent_auth, agent_port, origin_slug, required_workspace_root, workspace_header  # noqa: E402
+from local_workspace import KEY_HEADER, agent_auth, agent_port, hooks_root, origin_slug, required_workspace_root, workspace_header  # noqa: E402
 from ack import provider_ids, token_path, valid_token  # noqa: E402
 from dataclasses import dataclass  # noqa: E402
 from bind import Refused, Unclaimed, bind, incarnation, incarnation_of, pid_arg, records  # noqa: E402
@@ -848,7 +848,7 @@ def repo_line(ws: Path) -> str:
     if wid is None:
         return "repo: unknown (this checkout is bound to no workspace)"
     # A door by address names the workspace by it; a checkout is bound to its uuid, the row's
-    # workspace_id, or, until the door rewrite reaches it, to its alias, the row's id.
+    # workspace_id (its id too, since the alias cut).
     mine = [r for r in rows if isinstance(r, dict) and wid in (r.get("id"), r.get("address"), r.get("workspace_id"))]
     if len(mine) != 1:
         return f"repo: unknown (the door does not list the workspace {wid})"
@@ -957,13 +957,16 @@ def main(argv: list[str]) -> int:
     # A plugin update moves the scripts and leaves the workspace's hooks pinned to the version
     # it replaced, whose observations this connect does not recognise as its own (#340). Only
     # the harness whose hooks they are has any to repin.
-    repinned = hooks.repin(ws) if h.hooks else None
+    # A clone placed in another source fires its own pack, not the served root's (#11130).
+    # bound: the same lookup budget as the workspace's own, read just above
+    pack = hooks_root(project_dir(), timeout=2.0) if h.hooks else ws
+    repinned = hooks.repin(pack) if h.hooks else None
     if repinned:
         print(f"repinned: {repinned}")
     # Claude's hooks are wired in the workspace's settings; zcode's ship in the plugin.
     if h.hooks and h.provider == "claude":
-        if not hooks.observe_wired(ws):
-            print(f"this workspace has no observe hook; run /2mw2lt:install in {ws} to wire it",
+        if not hooks.observe_wired(pack):
+            print(f"this workspace has no observe hook; run /2mw2lt:install in {pack} to wire it",
                   file=sys.stderr)
             return 1
     global AGENT_PORT

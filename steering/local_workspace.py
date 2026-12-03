@@ -20,7 +20,42 @@ def workspace_root(anchor: Path | None = None, timeout: float | None = None) -> 
     override = os.environ.get("STEERING_WORKSPACE")
     if override:
         return Path(override)
-    return common_root(anchor if anchor is not None else Path(__file__).resolve().parent, timeout)
+    root = common_root(anchor if anchor is not None else Path(__file__).resolve().parent, timeout)
+    return placed_served(root) or root
+
+
+def hooks_root(anchor: Path, timeout: float | None = None) -> Path:
+    """Where the hook pack that fires for a session at `anchor` lives: the clone itself when it is one
+    the agent placed in another source, whose own settings Claude loads, though its workspace is the
+    served root (#11130); `workspace_root` for every other checkout. Repinning and checking the
+    served root's pack from a placed clone would test hooks that never fire there."""
+    root = common_root(anchor, timeout)
+    return root if placed_served(root) else workspace_root(anchor, timeout)
+
+
+def placed_served(root: Path) -> Path | None:
+    """The served root a clone the agent placed in another of the workspace's sources answers for
+    (#11130): its `steering.served`, which the agent writes into the clone's own configuration as it
+    cuts it. None for any other checkout, or for a served root that is not a directory. A session
+    resumed or rehomed in such a clone is told no STEERING_WORKSPACE, and its hold, enrolment and
+    records still belong to the served root the agent serves, never to the clone. The configuration
+    file is read, never git asked: this runs in every hook, under its budget (#3064)."""
+    try:
+        text = (root / ".git" / "config").read_text()
+    except (OSError, UnicodeDecodeError):
+        return None
+    section, served = "", ""
+    for raw in text.splitlines():
+        line = raw.strip()
+        if line.startswith("["):
+            section = line.strip("[]").strip().lower()
+            continue
+        key, eq, value = line.partition("=")
+        if eq and section == "steering" and key.strip().lower() == "served":
+            served = value.strip().strip('"')
+    if not served or not os.path.isabs(served) or not Path(served).is_dir():
+        return None
+    return Path(served)
 
 
 def required_workspace_root(anchor: Path, timeout: float | None = None,
@@ -544,7 +579,7 @@ def agent_port(anchor: Path, timeout: float | None = None) -> str:
     if named:
         return named
     try:
-        lines = (common_root(anchor, timeout or 5) / ".env").read_text().splitlines()
+        lines = (workspace_root(anchor, timeout or 5) / ".env").read_text().splitlines()
     except OSError:
         return DEFAULT_AGENT_PORT
     return next((line.strip().split("=", 1)[1] for line in lines
@@ -585,7 +620,7 @@ def agent_key_file(anchor: Path, port) -> Path:
     Not the session's own `key_file` alone: that follows the session's `XDG_CONFIG_HOME`, where
     an agent of another environment wrote nothing (round-4 review)."""
     try:
-        lines = (common_root(anchor, timeout=5) / ".env").read_text().splitlines()
+        lines = (workspace_root(anchor, timeout=5) / ".env").read_text().splitlines()
     except Exception:
         return _key_file_without_record(port)
     named = next((line.strip().split("=", 1)[1] for line in lines

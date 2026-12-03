@@ -245,23 +245,26 @@ def is_loopback(host: str) -> bool:
         return False
 _LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
 _HOST = rf"{_LABEL}(?:\.{_LABEL})*\.?"  # a name or a dotted IPv4; no bracketed literal is a door
-# The ingress may name a silo and the one workspace it opens, not an endpoint: by its alias, or on Go
-# by its team's and its own slugs (go-workspace-address-design.md D4), which `_match` judges by the
-# contract's grammar.
+# The ingress may name a silo, or the one workspace it opens, not an endpoint: on Go by its team's
+# and its own slugs (go-workspace-address-design.md D4), which `_match` judges by the contract's
+# grammar. The alias door a workspace once had at the platform's root, /w/<alias>, is no door: the
+# cut removed the route (go-alias-removal-design.md), and a machine whose `.env` still names one
+# installs again. A Python silo's `/t/<silo>/w/<id>` stays, as it was: no address replaces it, and
+# it goes when that silo is retired.
 _WS = r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}"
 _SILO = r"(?!(?:console|bridge)(?:/|$)|tunnel-)[a-z][a-z0-9_-]{0,15}"
-_PATH = (rf"(?-i:(?:(?P<prefix>/t/{_SILO})?(?:/w/(?P<workspace>{_WS}))?"
-         rf"|/(?P<team>[a-z0-9-]{{1,39}})/(?P<slug>[a-z0-9._-]{{1,64}}))/?)")
+_PATH = (rf"(?-i:(?:(?:(?P<prefix>/t/{_SILO})(?:/w/(?P<silo>{_WS}))?"
+         rf"|/(?P<team>[a-z0-9-]{{1,39}})/(?P<slug>[a-z0-9._-]{{1,64}})))?/?)")
 _DOOR = re.compile(
     rf"^(?P<scheme>https?)://(?P<host>{_HOST})(?::(?P<port>[0-9]{{1,5}}))?(?P<path>{_PATH})$",
     re.IGNORECASE)
-GRAMMAR = "a door is scheme://host[:port]/<team>/<workspace>, or scheme://host[:port][/t/<silo>][/w/<alias>]"
+GRAMMAR = "a door is scheme://host[:port]/<team>/<workspace>, or scheme://host[:port][/t/<silo>][/w/<id>]"
 
 
 def _match(url: str) -> re.Match | None:
     """The door's parts, or None when it is no door: an address whose team is reserved or either of
     whose slugs is out of the contract's grammar is none. The contract is read only for an
-    address, so a hook on an alias door does not load it."""
+    address."""
     m = _DOOR.match(url)
     if m is None or m["team"] is None:
         return m
@@ -275,15 +278,31 @@ def _match(url: str) -> re.Match | None:
 
 
 def _workspace(m: re.Match) -> str | None:
-    """The workspace a door's match names, as a route's {workspace} takes it: its alias, or
-    `<team>/<workspace>`."""
-    return f"{m['team']}/{m['slug']}" if m["team"] is not None else m["workspace"]
+    """The workspace a door's match names, as a route's {workspace} takes it: `<team>/<workspace>`,
+    a silo's cluster id under its silo, or None for a door naming none."""
+    if m["team"] is not None:
+        return f"{m['team']}/{m['slug']}"
+    return m["silo"]
 
 
 def routed(workspace: str) -> str:
-    """The path a workspace's routes are under: `/<team>/<workspace>` for an address, as serve's
-    Addressed answers it, and `/w/<alias>` for an alias."""
-    return f"/{workspace}" if "/" in workspace else f"/w/{workspace}"
+    """The path a workspace's routes are under: `/<team>/<workspace>`, the address serve answers it
+    by. A name with no team in it is no address, and is refused rather than read as the alias door
+    the cut removed."""
+    if "/" not in workspace:
+        raise ValueError(f"{workspace!r} is no workspace address: a door is …/<team>/<workspace>")
+    return f"/{workspace}"
+
+
+_ALIAS_DOOR = re.compile(r"^(?i:https?://[^/]+)/w/(?P<alias>[^/]+)/?$")
+
+
+def alias_door(url: str) -> str | None:
+    """The alias door `url` names at the platform's root, `/w/<alias>`, which the cut removed the
+    route of (go-alias-removal-design.md); None for any other door. Read off its shape alone: the
+    route answers nothing, so nothing can be asked of it. A Python silo's `/t/<silo>/w/<id>` is no
+    alias door: no address replaces it, and it goes when that silo does."""
+    return url.strip().rstrip("/") if _ALIAS_DOOR.match(url.strip()) else None
 
 
 # The workspace a caller in a process serving several is acting for (doc 130 §5). Set, it names
@@ -370,6 +389,9 @@ def door() -> tuple[str, bool]:
         return f"http://127.0.0.1:{os.environ.get('STEERING_PORT', '9999')}", False
     m = _match(base)
     if not m or (m["port"] is not None and not 1 <= int(m["port"]) <= 65535):
+        if alias_door(base):
+            raise InvalidDoor(f"STEERING_DOOR {base}: the alias door /w/<alias> no longer answers; install this "
+                              f"workspace again at its address door, {GRAMMAR}")
         raise InvalidDoor(f"STEERING_DOOR {base}: {GRAMMAR}")
     loopback = is_loopback(m["host"])
     if m["scheme"].lower() != "https" and not loopback:
@@ -382,7 +404,7 @@ def split(url: str) -> tuple[str, str | None]:
     route's {workspace} takes it; `root + routed(workspace)` is the door again.
 
     The root is what `GET /steering/authorities` is asked on and what a workspace prefix is
-    joined to. Appending to the door as given produced `…/w/x/w/x` when it already named
+    joined to. Appending to the door as given produced the workspace twice when it already named
     one.
     """
     m = _match(url.rstrip("/"))

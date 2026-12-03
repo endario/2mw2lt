@@ -105,8 +105,8 @@ class Unsent(OSError):
 
 
 def _base() -> str:
-    """The workspace's routes: the door, which on Go names its workspace (`/<team>/<workspace>`, or
-    `/w/<alias>`); for a sandboxed launch's session, its agent's relay, which sends them on (#10265)."""
+    """The workspace's routes: the door, which on Go names its workspace (`/<team>/<workspace>`);
+    for a sandboxed launch's session, its agent's relay, which sends them on (#10265)."""
     if door.launch_bearer():
         return f"{door.relay_base()}/api/v1"
     base, _ = door.door()

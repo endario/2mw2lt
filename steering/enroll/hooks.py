@@ -395,41 +395,6 @@ def settings_transaction(path: Path):
         yield
 
 
-def authorities(base: str, wid: str | None = None) -> dict:
-    """What the daemon holds authority over, or an empty document when it says nothing.
-
-    An older daemon has no such route, and to it every workspace is a wired one — which is
-    what this returning nothing means downstream. A caller that would act differently on
-    "no authorities" than on "could not ask" must not use that answer for both, which is
-    why both install paths check the workspace's own binding before trusting it.
-
-    Sent on the door's own transport, which reaches the loopback and remote doors directly. A
-    proxy on the machine hijacks both (doc 08): `urllib` honours the system one where `curl`
-    does not, and on a machine running one the daemon answered `curl` while this call came
-    back 502 — read as an older daemon, which wired an authority as a plain repository,
-    tokens and all.
-    """
-    import door as door_mod  # noqa: E402
-    import urllib.error  # noqa: E402
-    import urllib.request  # noqa: E402
-    root, _ = door_mod.split(base)
-    # A remote credential is scoped to one `/w/<id>` and discovers only that authority.
-    # Never fall back from a qualified probe to the root: that would turn a missing or wrong
-    # credential into foreign discovery. The unqualified form remains for loopback
-    # administration and legacy local installation.
-    urls = [f"{root}/w/{wid}/steering/authorities"] if wid else [f"{root}/steering/authorities"]
-    for url in urls:
-        req = urllib.request.Request(url)
-        try:
-            with door_mod.send(req, timeout=5) as r:
-                doc = json.load(r)
-        except (urllib.error.URLError, OSError, ValueError):
-            continue
-        if isinstance(doc, dict) and ("authorities" in doc or "primary" in doc):
-            return doc
-    return {}
-
-
 def bind(workspace: Path) -> str | None:
     """Record which workspace of this deployment a checkout is, from its own `origin`.
 
@@ -460,7 +425,7 @@ def authority_of(doc: dict, workspace: Path) -> str | None:
     """The id of the authority this workspace is, or None.
 
     A workspace the daemon holds authority over already has its own ledger, brain and
-    tokens; it is addressed at `/w/<id>` and must not be handed another authority's
+    tokens; it is addressed at its own door and must not be handed another authority's
     credentials, which the daemon refuses to start with. A wired repository — one no
     authority holds — names the primary and takes a copy of its tokens, as it always has.
 

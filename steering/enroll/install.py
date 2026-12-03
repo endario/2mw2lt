@@ -86,7 +86,6 @@ import agentjob  # noqa: E402
 import contract  # noqa: E402
 import credential  # noqa: E402
 import door as door_mod  # noqa: E402
-import door_rewrite  # noqa: E402
 import machine_workspaces  # noqa: E402
 import checkout_binding  # noqa: E402
 import spool  # noqa: E402
@@ -413,18 +412,118 @@ def checked_door(value: object, authority: str) -> str:
     return door
 
 
+def assigned(line: str) -> tuple[str, str]:
+    """The key a `.env` line assigns and its value, as every reader of a checkout's `.env` reads it
+    (door.configured_door): a line `record` replaces is one these readers would have read."""
+    key, _, value = line.strip().partition("=")
+    return key, value.strip().strip('"').strip("'")
+
+
+def env_door(root: Path) -> str | None:
+    """The door the checkout's `.env` names, unjudged."""
+    for line in (root / ".env").read_text().splitlines():
+        key, value = assigned(line)
+        if key == "STEERING_DOOR" and value:
+            return value
+    return None
+
+
 def recorded_door(root: Path, authority: str) -> str | None:
     try:
-        lines = (root / ".env").read_text().splitlines()
+        named = env_door(root)
     except FileNotFoundError:
         return None
     except OSError as e:
         raise Stop(f"could not read {root / '.env'}: {e.strerror or e}") from None
-    for line in lines:
-        key, _, value = line.strip().partition("=")
-        if key == "STEERING_DOOR" and value.strip():
-            return checked_door(value.strip().strip('"').strip("'"), authority)
-    return None
+    return checked_door(named, authority) if named else None
+
+
+def recorded_alias(root: Path) -> str | None:
+    """The alias door the checkout's `.env` names, if it names one: the route the cut removed, which
+    install replaces with the workspace's address rather than keeps (go-alias-removal-design.md)."""
+    try:
+        named = env_door(root)
+    except OSError:
+        return None
+    return door_mod.alias_door(named) if named else None
+
+
+def registered() -> list[tuple[str, machine_workspaces.Entry]]:
+    """This machine's registry entries that parse, by key."""
+    where = machine_workspaces.directory(Path.home())
+    found = []
+    for f in sorted(where.glob("*.json")) if where.is_dir() else []:
+        try:
+            found.append((f.stem, machine_workspaces.parse(f.read_text())))
+        except (OSError, ValueError):
+            continue
+    return found
+
+
+def registrations(root: Path, door: str | None = None) -> list[str]:
+    """The keys of this machine's registry entries serving the checkout at `root`, at `door` if named."""
+    return [key for key, e in registered()
+            if e.root.resolve() == root.resolve() and (door is None or e.door == door.rstrip("/"))]
+
+
+def held_elsewhere(root: Path, door: str) -> Path | None:
+    """Another checkout this machine registers at `door`: the credential keyed by that door is its,
+    whatever this checkout's own files say, so this checkout neither revokes nor removes it."""
+    return next((e.root for _, e in registered()
+                 if e.door == door.rstrip("/") and e.root.resolve() != root.resolve()), None)
+
+
+# Its DNS record and tunnel were deleted on 2026-10-10, so no door on it answers again (the machine's
+# activate.deadHost).
+RETIRED_HOST = "door.2mw2lt.com"
+
+
+def retired(door: str) -> bool:
+    """Whether `door` is one nothing answers any more: an alias door, whose route the cut removed, or
+    one on the retired host. Nothing is asked of it; a checkout at it is admitted again."""
+    return door_mod.alias_door(door) is not None or (urllib.parse.urlsplit(door).hostname or "").lower() == RETIRED_HOST
+
+
+def owned_doors(root: Path) -> list[str]:
+    """The doors this machine's own records hold for the checkout at `root`: its registry entries, and
+    both sides of an unfinished admission, the doors it held before and the one it was admitted at. A checkout's own `.env` is no such record: it
+    may be stale, or another checkout's copy, so a door it alone names is never let go of here."""
+    move = moving(root)
+    return list(dict.fromkeys([*(e.door for _, e in registered() if e.root.resolve() == root.resolve()),
+                               *(move["priors"] if move else []), *([move["door"]] if move and move["door"] else [])]))
+
+
+def _move_path(root: Path) -> Path:
+    named = hashlib.sha256(str(root.resolve()).encode()).hexdigest()[:16]
+    return machine_workspaces.directory(Path.home()).parent / "moves" / f"{named}.json"
+
+
+def moving(root: Path) -> dict | None:
+    """The admission of `root` a run recorded before writing its `.env` and has not finished: the door
+    coordination admitted it at, and the doors this machine held for it before. A run stopped between
+    `.env` and the binding resumes on it, and lets go of those doors then."""
+    try:
+        d = json.loads(_move_path(root).read_text())
+    except (OSError, ValueError):
+        return None
+    if (not isinstance(d, dict) or d.get("root") != str(root.resolve()) or not isinstance(d.get("door"), str)
+            or not isinstance(d.get("priors"), list) or not all(isinstance(p, str) for p in d["priors"])):
+        return None
+    return d
+
+
+def begin_move(root: Path, door: str, priors: list[str]) -> None:
+    p = _move_path(root)
+    p.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    spool.write_atomic(p, json.dumps({"root": str(root.resolve()), "door": door.rstrip("/"), "priors": priors}), mode=0o600)
+
+
+def is_uuid(value: object) -> bool:
+    """Whether `value` is a workspace's id as coordination writes one."""
+    try:
+        return isinstance(value, str) and str(uuid.UUID(value)) == value.lower()
+    except ValueError:
+        return False
 
 
 def go_access(console: str, token: str) -> dict:
@@ -457,26 +556,33 @@ def checked_login(access: dict, carried: str | None, named: bool) -> str | None:
     return login
 
 
-def let_go(prior: tuple[str, str] | None, authority: str, door: str) -> bool:
-    """The door this checkout was bound to before, once coordination's admitted it to another: its
-    credential and registration on this machine go, and each that went is said. Whether it moved."""
-    if prior is None or prior[1].rstrip("/") == door.rstrip("/"):
-        return False
-    left_id, left_door = prior
-    gone = []
-    revoke_held(credential.path_for(left_door))
-    with contextlib.suppress(FileNotFoundError):
-        credential.path_for(left_door).unlink()
-        gone.append("credential")
-    credential.path_for(left_door).with_suffix(".lock").unlink(missing_ok=True)
-    if left_id != authority:
-        with contextlib.suppress(FileNotFoundError):
-            (machine_workspaces.directory(Path.home()) / f"{left_id}.json").unlink()
-            gone.append("registration")
-            machine_workspaces.poke()
-    say("machine", f"{left_door}: {' and '.join(gone)} removed from this machine" if gone
-        else f"{left_door}: nothing of it was left on this machine")
-    return True
+def let_go(priors: list[str], authority: str, door: str, root: Path) -> bool:
+    """The doors this checkout was bound to before, once coordination's admitted it at `door`: each
+    one's credential, and this checkout's registration at it, go from this machine, and each that
+    went is said. A registration is let go of only where it names this checkout at that door, never
+    by the binding alone, which may be stale. Whether any moved."""
+    left = False
+    for left_door in priors:
+        if left_door.rstrip("/") == door.rstrip("/"):
+            continue
+        left, gone = True, []
+        if (other := held_elsewhere(root, left_door)) is not None:
+            say("machine", f"{left_door}: its credential kept, {other} being registered at it")
+        else:
+            revoke_at(left_door)
+            with contextlib.suppress(FileNotFoundError):
+                credential.path_for(left_door).unlink()
+                gone.append("credential")
+            credential.path_for(left_door).with_suffix(".lock").unlink(missing_ok=True)
+        for key in registrations(root, left_door):
+            if key != authority:
+                (machine_workspaces.directory(Path.home()) / f"{key}.json").unlink(missing_ok=True)
+                gone.append("registration")
+                machine_workspaces.poke()
+        say("machine", f"{left_door}: {' and '.join(gone)} removed from this machine" if gone
+            else f"{left_door}: nothing of it was left on this machine")
+    _move_path(root).unlink(missing_ok=True)
+    return left
 
 
 def admit_on_go(console: str, token: str, access: dict, repo: str, team: str | None) -> tuple[str, str, str, bool]:
@@ -533,7 +639,7 @@ def admit_on_go(console: str, token: str, access: dict, repo: str, team: str | N
         t, w = create_team(console, token, intents[0], repo)
         created = True
     workspace_id, address = w.get("workspace_id"), w.get("address")
-    if not door_rewrite.is_uuid(workspace_id):
+    if not is_uuid(workspace_id):
         raise Stop(f"coordination named {w['id']} with no workspace_id ({workspace_id!r}), which this "
                    "plugin binds a checkout to; it runs a release before the alias window, so ask its operator")
     if not isinstance(address, str) or door_mod.split(f"{console}/{address}")[1] != address:
@@ -766,7 +872,7 @@ def opened(view: dict) -> str | None:
     """The uuid of the workspace the door opens, as its authorities view names it."""
     rows = view.get("authorities")
     got = rows[0].get("workspace_id") if isinstance(rows, list) and len(rows) == 1 and isinstance(rows[0], dict) else None
-    return got if door_rewrite.is_uuid(got) else None
+    return got if is_uuid(got) else None
 
 
 def agent_answers(port: int, root: Path) -> bool:
@@ -1088,7 +1194,7 @@ def record(root: Path, door: str, authority: str) -> None:
     `STEERING_AUTHORITY` line an earlier install wrote is dropped: no client reads it."""
     env = root / ".env"
     lines = env.read_text().splitlines() if env.exists() else []
-    lines = [line for line in lines if not line.startswith(("STEERING_DOOR=", "STEERING_AUTHORITY="))]
+    lines = [line for line in lines if assigned(line)[0] not in ("STEERING_DOOR", "STEERING_AUTHORITY")]
     lines.append(f"STEERING_DOOR={door}")
     spool.write_atomic(env, "\n".join(lines) + "\n", mode=0o600)
     checkout_binding.bind(root, authority)
@@ -1514,20 +1620,29 @@ def install(root: Path | None, codex: bool = False, team: str | None = None,
     # knows a lent machine is asking, not a person's own login.
     label = f"{socket.gethostname().split('.')[0]} as {getpass.getuser()}" + (" (service user)" if machine is not None else "")
     bound = checkout_binding.id_at(root)
-    door = recorded_door(root, bound) if bound else None
-    if door:
-        # A workspace held at an alias door moves to its address door on the credential it holds,
-        # with no sign-in, while the window's serve still answers the alias (D5).
-        door_rewrite.rewrite(machine_workspaces.directory(Path.home()), lambda line: say("door", line), only=root)
-        bound = checkout_binding.id_at(root)
-        door = recorded_door(root, bound) if bound else None
-    # A door the rewrite could not move is admitted again at the address, as a new checkout is.
-    aliased = door is not None and door_rewrite.alias_door(door) is not None
-    view = authorities(door) if door and not aliased else None
+    # A door the cut left no route for, `/w/<alias>` in the checkout's `.env`, opens nothing, so
+    # nothing is asked of it: the checkout is admitted again at its address, as a new one is, and
+    # that door, with its credential, is let go of once it is (go-alias-removal-design.md, "The door
+    # rewrite"). It is the recovery path for a machine that was offline until the cut.
+    alias = recorded_alias(root)
+    door = recorded_door(root, bound) if bound and alias is None else None
+    if door is not None and retired(door):
+        alias, door = door, None
+    owned = owned_doors(root)
+    move = moving(root)
+    view = authorities(door) if door else None
     if view is not None and view.get("coordination") is True and bound not in (opened(view), view.get("primary")):
-        # A door by address is checked here, by the uuid its authorities view names (checked_door).
-        raise Stop(f"{root} is bound to {bound}, and its door {door} opens {opened(view) or view.get('primary')}; "
-                   f"run `install.py uninstall` here, then install again")
+        # A checkout still bound to its alias at an address door this machine's credential opens, and
+        # registered on this machine at that door or at its alias door, is one an alias install or
+        # the door rewrite stopped part-way through: it is bound to the uuid in place. The repository
+        # is checked below, before anything is written.
+        if is_uuid(bound) or opened(view) is None or not (registrations(root, door) or any(retired(d) for d in owned)
+                                                                  or (move is not None and move["door"] == door.rstrip("/"))):
+            # A door by address is checked here, by the uuid its authorities view names (checked_door).
+            raise Stop(f"{root} is bound to {bound}, and its door {door} opens {opened(view) or view.get('primary')}; "
+                       f"run `install.py uninstall` here, then install again")
+        say("machine", f"{root} is bound to {bound}, which no answer names since the alias cut; binding it to "
+                       f"{opened(view)}, which its door {door} opens")
     if view is not None and ((other := serves(view)) or "").lower() != repo.lower():
         # Before any write: a checkout whose origin moved would otherwise keep reporting to the
         # workspace of the repository it came from (#2618). GitHub reads a name in any case.
@@ -1538,15 +1653,19 @@ def install(root: Path | None, codex: bool = False, team: str | None = None,
     # serves moves to coordination: admitted there as a first install is, and the incumbent's door
     # let go of on this machine.
     moved = view is not None and view.get("coordination") is not True
-    # The door this checkout was bound to before this run, which a move lets go of once Go holds it.
-    prior = (bound, door) if bound and door else None
+    # The doors this checkout was bound to before this run, which a move lets go of once Go holds it.
+    # A checkout moving off the incumbent's door lets go of that door too: it is the one being left,
+    # not coordination's, and its credential and registration would otherwise stay on this machine.
+    priors = [d for d in owned if moved or d != door]
     left = False
     if moved:
         say("platform", f"moving {bound} from {door} to coordination")
         view = None
-    if aliased:
-        say("machine", f"{door} is the workspace's alias door, which the alias cut retires; admitting this "
-                       "machine at its address")
+    if alias is not None and view is None:
+        say("machine", f"{alias} is {'the workspace' + chr(39) + 's alias door' if door_mod.alias_door(alias) else 'on ' + RETIRED_HOST}, "
+                       "which no longer answers; admitting this machine at its address")
+        if alias not in owned:
+            say("machine", f"{alias}: its credential kept, as no registration of this machine's shows it is this checkout's")
     if view is None:
         # The workspace's GitHub login is the account the person most likely signs in as (#3954). With no
         # invitation to decide it, the account that signs in decides the team the workspace lands in, so
@@ -1563,10 +1682,11 @@ def install(root: Path | None, codex: bool = False, team: str | None = None,
             door, authority, team_id, owner = admit_on_go(console, token, access, repo, team)
             if unnamed:
                 give_identity(root, unnamed, author)
+            begin_move(root, door, priors)
             record(root, door, authority)
             say("machine", f"this machine is admitted to {authority}")
             wait_for_go_grant(console, token, team_id, repo, owner)
-            left = let_go(prior, authority, door)
+            left = let_go(priors, authority, door, root)
         finally:
             end_session(console, token)
     else:
@@ -1582,6 +1702,7 @@ def install(root: Path | None, codex: bool = False, team: str | None = None,
         else:
             say("github", f"the workspace's door does not say whether the App reaches {repo}: it runs a release "
                           "before this plugin's, so this run cannot check the grant")
+        left = let_go(priors, authority, door, root)
         if machine is not None and unnamed:
             repair_identity(console, root, authority, unnamed, f"install {repo} on {label}", login)
     wire(root, door, authority, codex)
@@ -1812,22 +1933,54 @@ def end_session(console: str, token: str) -> None:
 
 def uninstall(root: Path, machine: bool = False) -> int:
     bound = checkout_binding.id_at(root)
+    alias = recorded_alias(root)
     try:
-        door = recorded_door(root, bound) if bound else None
+        door = recorded_door(root, bound) if bound and alias is None else None
     except Stop as e:
         door = None
         say("credential", f"kept: {e}")
-    held = credential.path_for(door) if bound and door else None
-    off_platform = True
-    if held is not None:
-        off_platform = revoke_held(held)
-    _remove_local(root, bound, held)
+    # A door is this checkout's to revoke and remove only where this machine's own records say so
+    # (owned_doors): every registration of this root, under any key, and both sides of an unfinished
+    # move. Its `.env` and binding alone prove nothing; a credential at a door they alone name stays.
+    owned = owned_doors(root)
+    resolved = True
+    for left in owned:
+        if (other := held_elsewhere(root, left)) is not None:
+            say("credential", f"kept: {left} is {other}'s door, whose credential it is")
+        else:
+            held = credential.path_for(left)
+            resolved = revoke_at(left, held) and resolved
+            held.unlink(missing_ok=True)
+        for key in registrations(root, left):
+            (machine_workspaces.directory(Path.home()) / f"{key}.json").unlink(missing_ok=True)
+    # A door an earlier uninstall left unresolved is read from the record it kept, since that run took
+    # the checkout's `.env` and binding: it stays unresolved while its credential stands.
+    move = moving(root)
+    earlier = [d for d in (move or {}).get("unresolved") or [] if isinstance(d, str)]
+    unresolved = []
+    for named in dict.fromkeys(d for d in (door, alias, *earlier) if d and d not in owned and held_elsewhere(root, d) is None):
+        if credential.path_for(named).exists():
+            say("credential", f"kept: {named}, which only this checkout's .env names, is not shown by this "
+                              "machine's records to be its door; end this machine's admission there from the desk "
+                              "if it holds one, then remove its credential by hand")
+            unresolved.append(named)
+    resolved = resolved and not unresolved
+    if resolved:
+        _move_path(root).unlink(missing_ok=True)
+    elif unresolved:
+        # Written before the checkout's door and binding go, so the next uninstall still finds it.
+        p = _move_path(root)
+        p.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        spool.write_atomic(p, json.dumps({**(move or {"root": str(root.resolve()), "door": "", "priors": []}),
+                                          "unresolved": unresolved}), mode=0o600)
+    _remove_local(root, bound, None)
     swept = True
     if machine:
         swept = unprovision_machine(Path.home())
-    # A revocation that failed leaves the machine admitted on the platform however clean this
-    # checkout is, so the exit says it: a scripted decommission learns it was not whole.
-    return 0 if off_platform and swept else 1
+    # A revocation that failed, or a credential no record proves this checkout's, leaves the machine
+    # admitted on the platform however clean this checkout is, so the exit says it: a scripted
+    # decommission learns it was not whole.
+    return 0 if resolved and swept else 1
 
 
 def _remove_local(root: Path, bound: str | None, held: Path | None) -> None:
@@ -1838,14 +1991,16 @@ def _remove_local(root: Path, bound: str | None, held: Path | None) -> None:
     env = root / ".env"
     if env.exists():
         kept = [line for line in env.read_text().splitlines()
-                if not line.startswith(("STEERING_DOOR=", "STEERING_AUTHORITY=", "STEERING_AGENT_PORT="))]
+                if assigned(line)[0] not in ("STEERING_DOOR", "STEERING_AUTHORITY", "STEERING_AGENT_PORT")]
         spool.write_atomic(env, "\n".join(kept) + ("\n" if kept else ""), mode=0o600)
     for leftover in (root / ".claude" / "steering-workspace", root / ".claude" / "steering-launch.py"):
         leftover.unlink(missing_ok=True)
     if bound:
         # The machine's agent stops serving it on its next read of the registry; the job serves
-        # the machine's other workspaces and stays.
-        (machine_workspaces.directory(Path.home()) / f"{bound}.json").unlink(missing_ok=True)
+        # the machine's other workspaces and stays. An entry under the binding's name that serves
+        # another checkout is that checkout's, the binding here being stale.
+        if bound in registrations(root):
+            (machine_workspaces.directory(Path.home()) / f"{bound}.json").unlink(missing_ok=True)
         machine_workspaces.poke()
         if held is not None:
             held.unlink(missing_ok=True)
@@ -2146,6 +2301,19 @@ def _remove_checkout_credentials(root: Path) -> None:
         removed.append("the Codex forge rule")
     if removed:
         say("credential", f"removed from the checkout: {', '.join(removed)}")
+
+
+def revoke_at(door: str, held: Path | None = None) -> bool:
+    """`revoke_held` for the credential this machine holds at `door`. A retired door answers nothing, so
+    nothing is asked of it: an admission it holds is one only the desk can end now."""
+    held = held if held is not None else credential.path_for(door)
+    if not retired(door):
+        return revoke_held(held)
+    if not held.exists():
+        return True
+    say("credential", f"not revoked on coordination: {door} no longer answers; removed from this machine all "
+                      "the same, so end this machine's admission from the desk")
+    return False
 
 
 def revoke_held(held: Path) -> bool:

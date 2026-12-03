@@ -200,7 +200,8 @@ def own_bearer(flags: dict[str, str]) -> tuple[str | None, str | None]:
 
 
 def page_contract(path: str, root: bool = False) -> dict | None:
-    parts = (("/api/v1" if root else "/w/_/api/v1") + urllib.parse.urlsplit(path).path).split("/")
+    # A workspace route's address is stood in as `_/_`, its two segments, to match a pattern by.
+    parts = (("/api/v1" if root else "/_/_/api/v1") + urllib.parse.urlsplit(path).path).split("/")
     for route in sorted(contract.ROUTES, key=lambda r: (r.count("{"), r)):
         method, template = route.split(" ", 1)
         segments = template.split("/")

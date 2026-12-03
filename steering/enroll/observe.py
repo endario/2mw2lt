@@ -36,7 +36,7 @@ import spool  # noqa: E402
 import supervision  # noqa: E402
 from pretool import stamp_tool  # noqa: E402
 import verb_help  # noqa: E402
-from local_workspace import workspace_root  # noqa: E402
+from local_workspace import hooks_root, workspace_root  # noqa: E402
 from door import door_url, failure, record, remote, brain_route, send  # noqa: E402
 import current  # noqa: E402
 
@@ -237,8 +237,10 @@ def main() -> int:
         # the workspace launcher current — self-healing the #1875 round-3 gap where a launcher
         # wired before `exec` existed would otherwise sit stale until something else happened to
         # repin it. Best-effort: a malformed settings.local.json or unreadable launcher must not
-        # cost the observation this hook exists to send.
-        hooks.repin(ws)
+        # cost the observation this hook exists to send. A placed clone's own pack is the one that
+        # fires there, though its workspace is the served root (#11130).
+        # bound: the hook's lookup budget, as the workspace's own just above
+        hooks.repin(hooks_root(anchor, timeout=2.0))
     except Exception:
         pass
     stamp_tool(ws, hook)

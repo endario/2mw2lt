@@ -258,15 +258,13 @@ def launch_drain(path: Path = DEFAULT_PATH) -> str | None:
     return "drained: [capacity].max_workers is 0" if max_workers(path) == 0 else None
 
 
-def placement(path: Path = DEFAULT_PATH, review_host: bool | None = None) -> dict:
+def placement(path: Path = DEFAULT_PATH) -> dict:
     """What this machine tells the orchestrator it is for (doc 146 §2.1): its role, its threshold,
-    `host_limit` and `max_workers`. A declared review host is dedicated unless its file says
-    otherwise."""
-    if review_host is None:
-        import review_host as review_host_mod
-        review_host = review_host_mod.read() is not None
+    `host_limit` and `max_workers`. A workstation unless its file says otherwise: a review host
+    is one by its `[placement]` role, since no file declares one (doc 136 §3's listing went at
+    the alias cut)."""
     table = capacity(path).get("placement", {})
-    return {"role": table.get("role", "dedicated" if review_host else "workstation"),
+    return {"role": table.get("role", "workstation"),
             "soft": float(table.get("soft", 0.75)), "capacity": gate_host_limit(path),
             "workers": max_workers(path)}
 
