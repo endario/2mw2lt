@@ -6276,12 +6276,13 @@ DueRead = typing.TypedDict("DueRead", {
     "why": "typing.NotRequired[str]",
 })
 
-# SessionForgeTokenRequest asks for the session's GitHub token. It names nothing: the repository
-# and permissions are the workspace's and doc 181's, never the caller's.
+# SessionForgeTokenRequest asks for the session's GitHub token. It names nothing: the repository is
+# the one the session works in and the permissions doc 181's, never the caller's.
 SessionForgeTokenRequest = typing.TypedDict("SessionForgeTokenRequest", {})
 
-# SessionForgeTokenAnswer is an App installation token for the workspace's repository, and the
-# seconds of life it had when answered.
+# SessionForgeTokenAnswer is an App installation token for the repository the session works in, and
+# the seconds of life it had when answered: its launch's card's repository, by the id the launch
+# pinned, or the workspace's own for a session no launch placed elsewhere (#11130).
 SessionForgeTokenAnswer = typing.TypedDict("SessionForgeTokenAnswer", {
     "token": "str",
     "repo": "str",
