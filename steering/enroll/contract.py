@@ -1402,6 +1402,13 @@ StreamUplink = typing.TypedDict("StreamUplink", {
     "id": "str",
 })
 
+# StreamKeepalive is the stream's liveness beat as a frame. An agent that accepts it reads a
+# data frame rather than relying on an SSE comment, which intermediaries may strip from an
+# otherwise quiet stream; it carries nothing to act on.
+StreamKeepalive = typing.TypedDict("StreamKeepalive", {
+    "kind": "str",
+})
+
 # StreamPolicy is the team's policy for the stream's machine (2395-machine-policy design, decision
 # 5): every machine key's effective value, and the version that names them, written when the stream
 # opens and again whenever the version moves. The agent answers it on POST …/agent/policy.
@@ -9292,7 +9299,7 @@ QUERY = {
     "GET /{team}/{workspace}/api/v1/timers": {"limit": None, "next": None},
     "GET /{team}/{workspace}/api/v1/timers/{timer}/firings": {"limit": None, "next": None},
     "GET /{team}/{workspace}/api/v1/work/regroups": {"state": frozenset({"pending"}), "limit": None},
-    "GET /{team}/{workspace}/steering/agent/stream": {"accepts": frozenset({"policy", "watch", "unwatch", "history"})},
+    "GET /{team}/{workspace}/steering/agent/stream": {"accepts": frozenset({"policy", "watch", "unwatch", "history", "keepalive"})},
 }
 
 
