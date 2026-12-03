@@ -5148,6 +5148,15 @@ MachineRehomeAnswer = typing.TypedDict("MachineRehomeAnswer", {
     "standing": "typing.NotRequired[AccountSpend | None]",
 })
 
+# MachineRehomeBranch is the source's selected transfer branch, reported before it stops.
+# ID is the export hop's ID; the branch is evidence for the target's preflight, never
+# the export's answer.
+MachineRehomeBranch = typing.TypedDict("MachineRehomeBranch", {
+    "uplink": "str",
+    "id": "str",
+    "branch": "str",
+})
+
 # MachineRehomeReceipt is an export or receive answer on its current uplink.
 MachineRehomeReceipt = typing.TypedDict("MachineRehomeReceipt", {
     "uplink": "str",
@@ -5168,6 +5177,8 @@ MachineRehomeStatus = typing.TypedDict("MachineRehomeStatus", {
     "state": "str",
     "outcome": "typing.NotRequired[str]",
     "bound": "bool",
+    "preflight": "typing.NotRequired[str]",
+    "source_branch": "typing.NotRequired[str]",
 })
 
 # MachineRemovalBody is the seat or team owner removing a dead machine's registrations from the fleet, with the
@@ -9222,7 +9233,9 @@ ROUTES = frozenset({
     "POST /{team}/{workspace}/steering/agent/reading",
     "POST /{team}/{workspace}/steering/agent/received",
     "POST /{team}/{workspace}/steering/agent/rehome",
+    "POST /{team}/{workspace}/steering/agent/rehome-branch",
     "POST /{team}/{workspace}/steering/agent/rehome-export",
+    "POST /{team}/{workspace}/steering/agent/rehome-preflight",
     "POST /{team}/{workspace}/steering/agent/rehome-receive",
     "GET /{team}/{workspace}/steering/agent/rehome/{rehome}",
     "POST /{team}/{workspace}/steering/agent/release",

@@ -1280,8 +1280,7 @@ For `rehome:`, name the account by its stable team number under its vendor, or b
 alias for it (`to anthropic ccr1`) — the same alias `account <number-or-alias>` takes on a launch,
 resolved within the team, refused when it names none or more than one account. A move into another
 vendor's home (`vendor zai`, or a proxied launcher's) is named as one, and names the model it
-resumes on in that vendor's own ids (`glm-5.3`, `glm-5.3-flash`); without `model` and `effort` it
-resumes on the launcher's defaults.
+resumes on in that vendor's own ids (`glm-5.3`, `glm-5.3-flash`); without `model` it carries the session's own model evidence when that evidence is known; a cross-vendor move whose evidence is unserved must name `model` (and `effort` where the target harness needs it).
 
 `harness <harness>` (after `machine`) moves a Claude Code session onto another harness in its own
 worktree on its own machine: ZCode today, with `model` and `effort` named, no `compact`. Its conversation
@@ -1293,8 +1292,8 @@ settles `rehomed` on the target's enrolment as the session's next epoch (linked 
 to the same epoch.
 
 `machine <name>` goes after the account; quote a name with spaces. Before asking, read both
-machines' census capabilities (`rehome_protocol: 1`) and the target's `rehome_imports` and launcher
-accounts. An agent without `rehome_protocol: 1` is refused; `machine auto` and `within` are not
+machines' census capabilities (`rehome_protocol: 3`) and the target's `rehome_imports` and launcher
+accounts. An agent without `rehome_protocol: 3` is refused; `machine auto` and `within` are not
 served. No machine, or an explicit source machine, keeps the same-machine path. A cross-machine move
 automatically saves dirty or unpushed work on `wip/rehome-<action id>` when the source checkout
 passes the workspace's rescue publishing checks. The resumed session works on that branch.
