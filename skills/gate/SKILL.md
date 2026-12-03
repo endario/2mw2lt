@@ -222,7 +222,9 @@ After that call succeeds, merge from the branch's worktree:
 It marks a draft ready, joins the base's merge queue on exactly that head and reads the entry back
 (`queued at position <p>`); with no queue it squash-merges that head (`merged as <sha>`). A required
 check still to report on the head, as for minutes after a push, answers `not yet:` naming it: declare
-the `wait … for at` it prints and merge again when told. `not merged:` says why it will not. Not `gh
+the `wait … for at` it prints and merge again when told. A required check with no run at all a
+quarter hour after the head first reported one is a run GitHub has not created, as in an Actions
+incident: `not yet:` says so and gives the remedy in place of a wait (#11254). `not merged:` says why it will not. Not `gh
 pr merge`: while a required check has not reported, it exits 0 without enqueuing (#8458). The pass
 stays pinned to your head, so carry it to any head you push as before.
 

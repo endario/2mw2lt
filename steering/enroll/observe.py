@@ -18,6 +18,7 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 import stat
 import subprocess
 import time
@@ -136,9 +137,18 @@ def write_cache(ws: Path, name: str, data: str) -> None:
         write_cache_atomic(dfd, name, data)
 
 
+# The version Claude Code states to the hooks it runs, as `claude-code_2-1-334_harness`; a process
+# its tools start is told `_agent` instead, which a hook of another claude started there inherits.
+STATED_VERSION = re.compile(r"claude-code_(\d+)-(\d+)-(\d+)_harness")
+
+
 def claude_version(ws: Path, deadline: float) -> str:
-    """`claude --version`, cached beside the spool for a day; on a cache miss the lookup
-    gets what is left of the budget minus what admission needs, never more than one second."""
+    """The version the running Claude Code states to its hooks; else `claude --version`, cached
+    beside the spool for a day, whose lookup on a cache miss gets what is left of the budget minus
+    what admission needs, never more than one second (#11177)."""
+    stated = STATED_VERSION.fullmatch(os.environ.get("AI_AGENT", ""))
+    if stated:
+        return ".".join(stated.groups())
     try:
         with observe_cache_fd(ws) as dfd, open_cache_file_at(dfd, ".claude-version") as file:
             age = time.time() - os.fstat(file.fileno()).st_mtime

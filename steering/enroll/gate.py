@@ -530,6 +530,13 @@ def merge(session: str, argv: list[str], flags, extra: str, retry_id: str | None
             route = {"integration_ci": policies[0]}
         print(f"#{n}: " + pr_merge.merge(repo, n, expected, say=lambda line: print(line, file=sys.stderr),
                                        native=native, **route))
+    except pr_merge.Uncreated as why:
+        print(f"not yet: {why}. GitHub has not created its run, as in an Actions incident, when it comes hours "
+              f"late or never. Once GitHub runs Actions again, merge origin/main into the passed head, push and "
+              f"`gate.py {session} carry {n}`: the new head asks GitHub for the run, and a pure merge costs no "
+              f"round. If main has not moved, say to the brain that the head holds its pass, for the seat to "
+              f"admin-merge it", file=sys.stderr)
+        return 75
     except pr_merge.Pending as why:
         at = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=5)).strftime("%Y-%m-%dT%H:%MZ")
         print(f"not yet: {why}; it reports minutes after a push. Declare `verb.py wait {session} for at {at}`, "
