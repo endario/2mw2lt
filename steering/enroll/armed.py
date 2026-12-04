@@ -127,7 +127,7 @@ def main() -> int:
     # arm, so demanding one would wedge every turn's end for a debt no act can settle.
     # The plugin's module holding the stream is a hold too, and asking this session for a
     # second one is refused by the daemon as another carrier (#5334).
-    hold = owes_hold(provider) and not (holder.fresh(ws, psession) or holding(ws, session))
+    hold = owes_hold(provider) and not (holder.holds(ws, psession) or holding(ws, session))
     announce = owed_announce(ws, session, provider)
     if hold:
         why = reason(session, ws) + (f"\n\n{announce['why']}" if announce else "")

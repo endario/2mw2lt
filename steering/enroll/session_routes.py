@@ -731,7 +731,7 @@ def declare_card(card: str, name: str, anchors: dict, token: str, repo: str = ""
     a named card, where the goal's declaration falls to the post and a resend of its birth is
     answered replayed. Raises `Refused` or `Unsent`."""
     if session:
-        named = next((c for c in executing_cards(session, token) if c["id"] == card), None) if card else None
+        named = next((c for c in executing_cards(session, token, landed=True) if c["id"] == card), None) if card else None
         if named is not None and not goal:
             return _anchor_own_card(named, session, anchors, repo, token, triage, place)
         joined = _join_own_card(session, card, anchors, repo, token, triage, goal, place)
@@ -771,13 +771,21 @@ def _join_own_card(session: str, minted: str, anchors: dict, repo: str, token: s
                    triage: dict | None, goal: dict | None, place: str = "") -> str:
     """The line for a declaration that joined the live card `session` already executes — the one
     carrying every anchor it names, or one resolving an issue the declaration resolves, or, when
-    it names none, the only one — or "" when there is none to join. A card resolving the same issue
+    it names none, the only one — or "" when there is none to join. A card the cards read says landed
+    (its work merged, its executor done) is none to join (#11315). A card resolving the same issue
     is the issue's work, so the declaration's other anchors join it rather than mint a twin beside
     it (#10896: a take's card resolving the issue, then a declaration resolving it and advancing
     another). The card a retry of this very declaration minted is no card to join: it falls
     through to the post, which Go answers replayed."""
     wanted = set(card_grammar.anchor_triples(anchors, repo))
-    held = [c for c in executing_cards(session, token) if c["id"] != minted]
+    # A card whose work landed and whose session said done awaits the keeper: the next declaration
+    # is the next task's, never that card's (#11315). Naming it with --card still joins it.
+    every = executing_cards(session, token, landed=True)
+    if any(c["id"] == minted for c in every):
+        # A retry of this very declaration, its card still standing — landed, even, with the next
+        # task's declared beside it: the post answers it replayed, whatever else the session holds.
+        return ""
+    held = [c for c in every if not _landed(c)]
     if wanted:
         resolved = {k for k in wanted if k[0] == "resolves"}
         held = [c for c in held if wanted <= (have := _standing_anchors(c)) or resolved & have]
@@ -927,9 +935,13 @@ def live_cards(token: str):
     return cards_in("live", token)
 
 
-def executing_cards(session: str, token: str) -> list[dict]:
+def executing_cards(session: str, token: str, landed: bool = False) -> list[dict]:
     """Every live card this session executes — its executor engagements, not merely planned ones —
-    in the cards read's order: what a branch claim chooses among when it names no card."""
+    in the cards read's order: what a branch claim chooses among when it names no card. A card the
+    cards read says landed (its work merged, its executors done, awaiting the keeper) is left out
+    while the session executes another, so the next task's card, declared beside it, is what an
+    unnamed claim or announce picks (#11315); `landed=True` reads every card, as a named one is
+    looked up, and with only landed cards left they are all there is."""
     out = []
     for card in live_cards(token):
         # Live, not merely unended: an earlier epoch's engagement stays unended. An engagement
@@ -937,7 +949,20 @@ def executing_cards(session: str, token: str) -> list[dict]:
         if any(e.get("session") == session and e.get("role") == "executor" and e.get("live") is True
                for e in card.get("executors") or []):
             out.append(card)
-    return out
+    return out if landed else _unlanded(out)
+
+
+def _unlanded(cards: list[dict]) -> list[dict]:
+    """The cards without the landed ones, while any is not landed: with only landed cards left they
+    are all there is (#11315)."""
+    fresh = [c for c in cards if not _landed(c)]
+    return fresh or cards
+
+
+def _landed(card: dict) -> bool:
+    """Whether the cards read says the card's work landed and its executors are done: the keeper's
+    to conclude, and none a declaration joins (#11315)."""
+    return bool((card.get("board") or {}).get("landed"))
 
 
 class ConcludedClaim(ValueError):
@@ -1116,8 +1141,8 @@ def claim_issue(session: str, token: str, repo: str, n: int, key: str = "") -> s
         ids = ", ".join(c["id"] for c in resolving)
         return refusal.refuse(f"not taken: {len(resolving)} live cards resolve {repo}#{n} ({ids})",
                               hand_to=("the brain", f"say: {session} token <t> which of {ids} do I take for {repo}#{n}"))
-    unplaced = [c for c in cards if _executing(c, session)
-                and not any(not a.get("ended") for a in c.get("anchors") or [])]
+    unplaced = [c for c in _unlanded([c for c in cards if _executing(c, session)])
+                if not any(not a.get("ended") for a in c.get("anchors") or [])]
     if len(unplaced) > 1:
         ids = ", ".join(c["id"] for c in unplaced)
         return refusal.refuse(f"not taken: {session} executes {len(unplaced)} live cards no anchor places ({ids}); "

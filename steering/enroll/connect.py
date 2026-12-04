@@ -747,7 +747,7 @@ def card_line(ws: Path, session: str, psession: str) -> str:
     # Informational, as repo_line is: a read that fails names why rather than ending connect.
     try:
         _, token = own_enrolment(ws, psession, session)
-        cards = session_routes.executing_cards(session, token)
+        cards = session_routes.executing_cards(session, token, landed=True)
         if not cards:
             return "card: none: this session executes no live card; the brain engages one with card_session"
         return "card: " + "; ".join(f"{c['id']} ({c['name']})" for c in cards)
@@ -1041,9 +1041,11 @@ def main(argv: list[str]) -> int:
     except (Refused, Undetermined):
         now_rid = pid = None
     if now_rid == rid:
-        why = hand_over_pane(ws, h.provider, psession, rid, pid, project_dir())
-        if why:
-            print(why, file=sys.stderr)
+        # The Stop hook posts the tab only at a turn's end, so a turn that connects and then asks
+        # for the seat needs it now (#11407).
+        for hand_over in (hand_over_pane, hand_over_tab):
+            if why := hand_over(ws, h.provider, psession, rid, pid, project_dir()):
+                print(why, file=sys.stderr)
     if h.holds or held_turn:
         port, agent_why = agent_says(AGENT_PORT, ws, session)
     if port:

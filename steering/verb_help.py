@@ -253,7 +253,7 @@ TOOLS = {
         {"topic": "post", "usage": "post <path> " + _SPEAKER_USAGE + " [--retry=<id>, a reply only]", "example": "lease post /steering/brain/reply < body.json"},
     ]},
     "seat_section": {"bare": False, "forms": [
-        {"topic": None, "usage": _SPEAKER_USAGE, "example": "seat_section --provider claude --provider-session 9a77"},
+        {"topic": None, "usage": "[--holds] " + _SPEAKER_USAGE, "example": "seat_section --provider claude --provider-session 9a77"},
     ]},
     "rotate": {"current": True, "forms": [
         {"topic": None, "usage": "[--as <harness/account>] [--doing <text>] [--provider <provider>] [--provider-session <id>] [--pid <pid>] [session]", "example": "rotate --current"},

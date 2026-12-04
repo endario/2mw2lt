@@ -2673,6 +2673,21 @@ NameAnswer = typing.TypedDict("NameAnswer", {
     "status": "str",
 })
 
+# BillingDTO is a team's billing as its owner reads it: State is Stripe's status of the team's
+# subscription, or none; Configured is whether coordination's billing flags are all set.
+BillingDTO = typing.TypedDict("BillingDTO", {
+    "configured": "bool",
+    "state": "str",
+    "trial_end": "typing.NotRequired[str | None]",
+    "current_period_end": "typing.NotRequired[str | None]",
+    "cancel_at": "typing.NotRequired[str | None]",
+})
+
+# BillingURL is the Stripe page the owner's desk follows: a Checkout, or the Customer Portal.
+BillingURL = typing.TypedDict("BillingURL", {
+    "url": "str",
+})
+
 # BodyServingBody is the body of PUT /bodies/serving, which its path names whole: {}.
 BodyServingBody = typing.TypedDict("BodyServingBody", {})
 
@@ -5079,6 +5094,149 @@ MachineKeyAnswer = typing.TypedDict("MachineKeyAnswer", {
     "fingerprint": "str",
 })
 
+# MachinePlacementRequest is the owner placing a machine in the workspace, named by a candidate's
+# registration as GET /machine-placements lists it.
+MachinePlacementRequest = typing.TypedDict("MachinePlacementRequest", {
+    "machine": "str",
+})
+
+# MachinePlacement is one placement of a machine in the workspace, as the desk reads it. State is
+# pending until the machine claims it, claimed until it answers, serving once it does, leaving while
+# it drains after a take-back; left, withdrawn, lapsed and refused end it, and a refused one names its
+# Check. Machine is the registration it is shown by: the one it was placed from until it serves here,
+# this workspace's own after. Sessions counts the work of this workspace a leaving machine still runs.
+MachinePlacement = typing.TypedDict("MachinePlacement", {
+    "id": "str",
+    "machine": "str",
+    "name": "str | None",
+    "state": "str",
+    "check": "typing.NotRequired[str]",
+    "sessions": "int",
+    "placed_at": "str",
+    "deadline": "typing.NotRequired[str | None]",
+})
+
+# MachinePlacementCandidate is a machine the owner may place in the workspace: its registration in
+# the team, its name and its liveness there.
+MachinePlacementCandidate = typing.TypedDict("MachinePlacementCandidate", {
+    "machine": "str",
+    "name": "str | None",
+    "state": "MachineState",
+})
+
+# MachinePlacements is GET /machine-placements: the workspace's recent placements, newest first,
+# and the machines it may place.
+MachinePlacements = typing.TypedDict("MachinePlacements", {
+    "items": "list[MachinePlacement] | None",
+    "candidates": "list[MachinePlacementCandidate] | None",
+})
+
+# MachineTakeBack is the owner taking a machine back from the workspace. Now retires its sessions
+# here rather than letting them run to their end.
+MachineTakeBack = typing.TypedDict("MachineTakeBack", {
+    "now": "typing.NotRequired[bool]",
+})
+
+# MachineTakenBack is what a take-back did: the placement it moved, leaving while the machine's work
+# here drains and left once its credentials here are revoked, and how much work it waits on.
+MachineTakenBack = typing.TypedDict("MachineTakenBack", {
+    "machine": "str",
+    "placement": "str",
+    "state": "str",
+    "sessions": "int",
+    "replayed": "bool",
+})
+
+# WorkspaceJoinIdentity is the commit identity the joined workspace's root gives its clones: the
+# placing person's GitHub login and noreply address.
+WorkspaceJoinIdentity = typing.TypedDict("WorkspaceJoinIdentity", {
+    "name": "str",
+    "email": "str",
+})
+
+# MachineWorkspaceJoinBody is what a join offers the machine: the workspace by its id and its
+# address, `<team>/<workspace>`, whose door is the carrying link's base joined to it; the
+# repository its root is a clone of, by name and GitHub's id where it is pinned; the identity its
+# clones commit as; and when the placement lapses unclaimed.
+MachineWorkspaceJoinBody = typing.TypedDict("MachineWorkspaceJoinBody", {
+    "workspace_id": "str",
+    "address": "str",
+    "repository": "str",
+    "repository_id": "typing.NotRequired[int]",
+    "identity": "WorkspaceJoinIdentity",
+    "deadline": "str",
+})
+
+# StreamWorkspaceJoin is a placement offered to the machine, by the placement's id.
+StreamWorkspaceJoin = typing.TypedDict("StreamWorkspaceJoin", {
+    "kind": "str",
+    "id": "str",
+    "workspace_id": "str",
+    "address": "str",
+    "repository": "str",
+    "repository_id": "typing.NotRequired[int]",
+    "identity": "WorkspaceJoinIdentity",
+    "deadline": "str",
+})
+
+# StreamWorkspaceLeave tells the machine, on the leaving workspace's own link, that it is taken back:
+# it starts nothing more there, and coordination revokes its credentials once its work there ends.
+StreamWorkspaceLeave = typing.TypedDict("StreamWorkspaceLeave", {
+    "kind": "str",
+    "id": "str",
+    "workspace_id": "str",
+    "address": "str",
+})
+
+# WorkspaceJoinClaim is the machine claiming a join on the link that carried it.
+WorkspaceJoinClaim = typing.TypedDict("WorkspaceJoinClaim", {
+    "uplink": "str",
+    "id": "str",
+})
+
+# WorkspaceJoinClaimed is the device approval the claim was issued, answered once: the secret the
+# machine exchanges at the workspace's door, and the workspace it opens.
+WorkspaceJoinClaimed = typing.TypedDict("WorkspaceJoinClaimed", {
+    "id": "str",
+    "secret": "str",
+    "workspace_id": "str",
+    "address": "str",
+})
+
+# WorkspaceJoinAnswer is how a join ended on the machine: serving, or refused with the check of the
+# step that failed.
+WorkspaceJoinAnswer = typing.TypedDict("WorkspaceJoinAnswer", {
+    "status": "str",
+    "check": "typing.NotRequired[str]",
+})
+
+# WorkspaceJoinReceipt is the machine's answer to a join, on the link that carried it.
+WorkspaceJoinReceipt = typing.TypedDict("WorkspaceJoinReceipt", {
+    "uplink": "str",
+    "id": "str",
+    "result": "WorkspaceJoinAnswer",
+})
+
+# WorkspaceLeaveAnswer acknowledges a leave: status "leaving".
+WorkspaceLeaveAnswer = typing.TypedDict("WorkspaceLeaveAnswer", {
+    "status": "str",
+})
+
+# WorkspaceLeaveReceipt is the machine's acknowledgement of a leave, on the leaving workspace's link.
+WorkspaceLeaveReceipt = typing.TypedDict("WorkspaceLeaveReceipt", {
+    "uplink": "str",
+    "id": "str",
+    "result": "WorkspaceLeaveAnswer",
+})
+
+# WorkspacePlacementReceiptAnswer is the door's answer to a join or leave receipt: the placement's
+# state after it, and whether it repeated an answer already recorded.
+WorkspacePlacementReceiptAnswer = typing.TypedDict("WorkspacePlacementReceiptAnswer", {
+    "id": "str",
+    "state": "str",
+    "replayed": "bool",
+})
+
 # MachineRehomeBinding names one session move. Session is the coordination subject,
 # not the enrollment name. Both hops use these fields in this order for HPKE info.
 MachineRehomeBinding = typing.TypedDict("MachineRehomeBinding", {
@@ -5371,12 +5529,19 @@ TeamInvitationDTO = typing.TypedDict("TeamInvitationDTO", {
     "github_id": "int | None",
     "login": "str | None",
     "email": "typing.NotRequired[str | None]",
-    "status": "typing.Literal[\"open\", \"used\", \"revoked\", \"expired\"]",
+    "status": "typing.Literal[\"open\", \"used\", \"revoked\", \"expired\", \"awaiting-owner\"]",
     "created_at": "str | None",
     "expires_at": "str",
     "used_at": "str | None",
     "used_by": "str | None",
     "revoked_at": "str | None",
+})
+
+# InvitationApproveAnswer is the invitation the owner approved, and whether this was a retry
+# answered from the first.
+InvitationApproveAnswer = typing.TypedDict("InvitationApproveAnswer", {
+    "id": "str",
+    "replayed": "bool",
 })
 
 # InvitationRevokeAnswer is the invitation revoked, and whether this was a retry answered from the
@@ -6482,11 +6647,15 @@ DetachBody = typing.TypedDict("DetachBody", {
 })
 
 # EnrolSessionBody is an enrolment's body: the session's name and the incarnation it runs in.
+# CreateOnly refuses the enrolment where the name holds a standing epoch, rather than ending that
+# epoch and revoking its credential: an agent enrolling a conversation a launch's hook named sends
+# it, since the files the agent checks that name against are written from inside the launch's cage.
 EnrolSessionBody = typing.TypedDict("EnrolSessionBody", {
     "name": "str",
     "harness": "str",
     "provider_session": "str",
     "runtime_id": "str",
+    "create_only": "typing.NotRequired[bool]",
 })
 
 # IncarnationBody is an observation's body: what a machine saw of one harness process.
@@ -7972,6 +8141,7 @@ BoardDTO = typing.TypedDict("BoardDTO", {
     "unsourced": "list[str] | None",
     "anomalies": "list[AnomalyDTO] | None",
     "ending": "typing.NotRequired[str]",
+    "landed": "typing.NotRequired[bool]",
     "executing": "list[str] | None",
     "push": "dict[str, list[PushDTO] | None] | None",
     "blocked_on": "BlockedOnDTO",
@@ -8900,7 +9070,7 @@ HarnessUnlaunchable = typing.TypedDict("HarnessUnlaunchable", {
 TEAM_SLUG = r"[a-z0-9](?:-?[a-z0-9]){0,38}"
 TEAM_SLUG_MAX = 39
 WORKSPACE_SLUG = r"[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?"
-RESERVED_TEAM_SLUGS = frozenset({"alpha", "api", "connect", "consent", "device", "forge", "healthz", "install", "internal", "mcp", "operator", "sign-in", "sign-out", "steering", "t", "w"})
+RESERVED_TEAM_SLUGS = frozenset({"alpha", "api", "billing", "connect", "consent", "device", "forge", "healthz", "install", "internal", "mcp", "operator", "sign-in", "sign-out", "steering", "t", "w"})
 
 # Every route serve mounts, by its pattern.
 ROUTES = frozenset({
@@ -8918,6 +9088,9 @@ ROUTES = frozenset({
     "POST /api/v1/platform/team",
     "POST /api/v1/team-authorizations",
     "POST /api/v1/teams",
+    "GET /api/v1/teams/{team}/billing",
+    "POST /api/v1/teams/{team}/billing/checkout",
+    "POST /api/v1/teams/{team}/billing/portal",
     "GET /api/v1/teams/{team}/collaborators",
     "POST /api/v1/teams/{team}/collaborators",
     "POST /api/v1/teams/{team}/collaborators/{collaborator}/disable",
@@ -8935,6 +9108,7 @@ ROUTES = frozenset({
     "GET /api/v1/teams/{team}/invitations",
     "POST /api/v1/teams/{team}/invitations",
     "DELETE /api/v1/teams/{team}/invitations/{invitation}",
+    "POST /api/v1/teams/{team}/invitations/{invitation}/approval",
     "POST /api/v1/teams/{team}/invitations/{invitation}/redeem",
     "GET /api/v1/teams/{team}/launches/waiting",
     "GET /api/v1/teams/{team}/members",
@@ -8947,6 +9121,7 @@ ROUTES = frozenset({
     "POST /api/v1/teams/{team}/settings/{key}",
     "POST /api/v1/teams/{team}/slug",
     "POST /api/v1/teams/{team}/workspaces",
+    "POST /billing/hook",
     "POST /forge/hook",
     "GET /healthz",
     "GET /{team}/{workspace}/api/v1/accounts",
@@ -9086,10 +9261,14 @@ ROUTES = frozenset({
     "GET /{team}/{workspace}/api/v1/launches/waiting",
     "GET /{team}/{workspace}/api/v1/launches/{launch}",
     "POST /{team}/{workspace}/api/v1/launches/{launch}/withdrawal",
+    "GET /{team}/{workspace}/api/v1/machine-placements",
+    "POST /{team}/{workspace}/api/v1/machine-placements",
+    "POST /{team}/{workspace}/api/v1/machine-placements/{id}/withdrawal",
     "POST /{team}/{workspace}/api/v1/machine-renewals",
     "POST /{team}/{workspace}/api/v1/machine-revocations",
     "GET /{team}/{workspace}/api/v1/machines",
     "POST /{team}/{workspace}/api/v1/machines/{machine}/removal",
+    "POST /{team}/{workspace}/api/v1/machines/{machine}/take-back",
     "DELETE /{team}/{workspace}/api/v1/model-keys/{provider}",
     "GET /{team}/{workspace}/api/v1/model-keys/{provider}",
     "PUT /{team}/{workspace}/api/v1/model-keys/{provider}",
@@ -9250,6 +9429,9 @@ ROUTES = frozenset({
     "POST /{team}/{workspace}/steering/agent/undelivered",
     "POST /{team}/{workspace}/steering/agent/wake",
     "POST /{team}/{workspace}/steering/agent/wake-resume",
+    "POST /{team}/{workspace}/steering/agent/workspace-join",
+    "POST /{team}/{workspace}/steering/agent/workspace-join/claim",
+    "POST /{team}/{workspace}/steering/agent/workspace-leave",
     "GET /{team}/{workspace}/steering/authorities",
     "POST /{team}/{workspace}/steering/door",
     "POST /{team}/{workspace}/steering/observe",

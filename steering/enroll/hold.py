@@ -75,6 +75,11 @@ PACK_UP = "excluded"
 # other refusal of the stream or of a rebind is the enrolment's or the incarnation's, which
 # holding again cannot change, so the plugin stops and says why (#5641).
 CURABLE = frozenset({"incarnation-unobserved", "parent-unavailable", "standing-epoch-unsettled", "uplink-stale"})
+# The refusals of a plugin's hold that its process cures by binding itself to its own enrolment, once:
+# a runtime the enrolment is not bound to, as after a resume or restart (#5641), and a session moved
+# to this machine while still bound to the process the machine it left observed (#11327). A bind
+# refused because this process is not observed yet spools its presence and holds again.
+REBINDS = frozenset({"hold-runtime-not-current", "hold-incarnation-unobserved"})
 REFUSAL_CODE = re.compile(r"refused \(\d+\): ([a-z][a-z-]*)")
 STOPPED_REMEDY = "run /2mw2lt:connect, which the plugin's hold follows"
 
@@ -650,7 +655,7 @@ def hold(port: str, session: str, token: str, rid: str, frames: Path, until: boo
                 if not isinstance(body, dict):
                     body = {"refused": body}
                 why = body.get("refused")
-                if e.code == 403 and why == "hold-runtime-not-current" and rebind:
+                if e.code == 403 and why in REBINDS and rebind:
                     refused, rebind = rebind(), None
                     if refused is None:
                         continue

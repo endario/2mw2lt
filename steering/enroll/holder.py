@@ -53,6 +53,14 @@ def fresh(ws: Path, psession: str, now: float | None = None) -> bool:
         0 <= (time.time() if now is None else now) - at <= FRESH_S
 
 
+def holds(ws: Path, psession: str, now: float | None = None) -> bool:
+    """Whether the plugin's module holds this session's stream: its claim is fresh and it has not let
+    the stream go for the session to hold itself, as it does where its frames tool goes unanswered
+    past it (#11390)."""
+    hold = state(ws, psession, now)
+    return fresh(ws, psession, now) and not (hold is not None and hold.get("state") == "stopped" and hold.get("arm"))
+
+
 def state(ws: Path, psession: str, now: float | None = None) -> dict | None:
     """The plugin's own account of this session's hold, as its module last wrote it, while its
     claim is fresh; None when the plugin holds nothing for this session (#5641)."""
@@ -157,6 +165,10 @@ def note(ws: Path, psession: str | None, provider: str | None = None,
     that arrived after (#4551)."""
     if not psession:
         return ""
+    if fresh(ws, psession) and not holds(ws, psession):
+        # The module let the stream go because the frames tool went unanswered past it (#11390): its
+        # claim stays fresh, and the session holds its own stream.
+        return f"; the plugin cannot read this session's frames here ({(state(ws, psession) or {}).get('refusal')}), so arm a hold"
     if fresh(ws, psession):
         return "; the plugin holds this session's stream, so arm no hold" + (
             "; read frames with the plugin's frames tool" if provider == "zcode" else "")

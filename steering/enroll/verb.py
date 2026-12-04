@@ -153,7 +153,7 @@ def _on_go(ws: Path, verb: str, session: str, text: str, retry_id: str | None) -
             # card is the session's own when one of its cards answers the prefix, Go's to judge else.
             card = None
             if m["card"]:
-                hits = said(lambda: [c for c in session_routes.executing_cards(session, token)
+                hits = said(lambda: [c for c in session_routes.executing_cards(session, token, landed=True)
                                      if str(c.get("id", "")).startswith(m["card"])])
                 if hits is False:
                     return 1

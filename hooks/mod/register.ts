@@ -1,5 +1,5 @@
 import type { Register, EngineInterface, Timer, HookStream, ProcessSpawnChunk, ProcessSpawnResult } from 'claude-code'
-import { lines, atLeast, pick, invokes, lifecycle, tokensOf, due, owed, pointing, quiet, framesEntry, obsoleteSeatRefusal, nextSeat, asksSeat, seatCall, seatSchema, resendId, entryRefusal, checkpointCall, CHECKPOINT_ENTRY, CHECKPOINT_TOOL, refusalTurn, capBulletin, moduleLine, sectionRevision, READ_KEPT, POINTER, CHECKPOINT, SEAT_SECTION, BULLETIN_SECTION, SEAT_TOOLS, TIMER_TOOLS, timerCall, timerSchema, TIMER_ENTRY } from './frames'
+import { lines, atLeast, pick, invokes, lifecycle, tokensOf, due, owed, pointing, quiet, framesEntry, obsoleteSeatRefusal, nextSeat, asksSeat, seatCall, seatSchema, resendId, entryRefusal, checkpointCall, CHECKPOINT_ENTRY, CHECKPOINT_TOOL, refusalTurn, bypassTurn, bypassSay, BYPASS_WHY, classicHold, unansweredFrames, framesCalls, capBulletin, moduleLine, sectionRevision, READ_KEPT, POINTER, CHECKPOINT, SEAT_SECTION, BULLETIN_SECTION, SEAT_TOOLS, TIMER_TOOLS, timerCall, timerSchema, TIMER_ENTRY } from './frames'
 import type { Line, SeatCall } from './frames'
 import * as surface from './surface'
 import type { CommandReceipt } from './types'
@@ -228,6 +228,7 @@ function locked<T>($: EngineInterface, work: () => Promise<T>): Promise<T> {
 // instead, so the frame still reaches the model at its next request, and the turn that request
 // belongs to is owed a pointer again if it ends unread.
 async function point($: EngineInterface) {
+  if (bypassed) return                          // the frames tool cannot be answered: a pointer only fails again
   const { value: pointed = false } = await $.state.get(POINTED)
   if (pointed) return
   const { value: pending = [] } = await $.state.get(PENDING)
@@ -891,7 +892,8 @@ async function checkpointIfDue($: EngineInterface, tokens: number | undefined, f
 
 // Whether this session holds the seat, and the rulings it then reads in its system prompt. Only a
 // connected session asks: seat_section.py reads on its enrolment. `refresh` lets the text itself
-// change; without it a holder keeps the bytes it had, and only taking or losing the seat moves them.
+// change; without it a holder keeps the bytes it had, and only taking or losing the seat moves them,
+// so such an ask reads only whether it still holds (`--holds`), not the text it would throw away.
 // Asks run one after another, so an older answer never lands over a newer one, and an answer that
 // arrives after the session disconnected is dropped.
 let seatChain: Promise<unknown> = Promise.resolve()
@@ -901,8 +903,9 @@ function refreshSeat($: EngineInterface, refresh: boolean): Promise<void> {
     // The bulletin reads beside the seat's own run, not after it: the two write independent keys,
     // and a door that is down should cost the chain one retry budget, not two.
     const beside = refresh ? refreshBulletin($) : undefined
-    const r = await runOwn($,
-      [await py($), script($, 'seat_section.py'), '--provider', 'claude', '--provider-session', await $.session.id()])
+    const { value: had = '' } = await $.state.get(SEAT)
+    const r = await runOwn($, [await py($), script($, 'seat_section.py'), ...(!refresh && had ? ['--holds'] : []),
+      '--provider', 'claude', '--provider-session', await $.session.id()])
     if (r.exitCode !== 0 && r.exitCode !== 1) debug($, `2mw2lt: seat_section.py exited ${r.exitCode}: ${r.stderr.trim()}`)
     if (!(await $.state.get(SESSION)).value) return
     const { value: was = '' } = await $.state.get(SEAT)
@@ -1117,6 +1120,12 @@ let holdName = ''
 // Where the agent records the frames it hands this module, which the `frames` tool reads: named
 // by the agent with the hold, else asked of hold.py for each read.
 let framesPath = ''
+// The frames calls this process's own hook was handed, and those the transcript held when the hold
+// started: a call in neither that has its result was answered past this plugin (#11390). Once that is
+// seen the module holds this session's stream no more, and a later start holds nothing.
+const framesAnswered = new Set<string>()
+let framesBaseline: Set<string> | undefined
+let bypassed = false
 
 // What one arm of the hold ended with: the child's exit code, or the poll's own; whether a frame
 // woke the session; the end of what was said about it; the refusal, if one ended it; and the
@@ -1403,14 +1412,70 @@ async function holdLoop($: EngineInterface, session: string, gen: number) {
 async function start($: EngineInterface, session: string) {
   void letGo($, holdName, stop())
   const gen = generation
-  hold = { state: 'starting' }
+  if (!bypassed) hold = { state: 'starting' }
   // The recording is asked of again for this start: it is the session's.
   framesPath = ''
   await setSession($, session)
   askSeat($, true)
-  void holdLoop($, session, gen).catch(err => debug($, `2mw2lt: the hold loop ended: ${String(err)}`))
+  framesBaseline = await framesNow($)
+  if (!bypassed) void holdLoop($, session, gen).catch(err => debug($, `2mw2lt: the hold loop ended: ${String(err)}`))
   const workspace = workspaceOf()
   if (workspace) follow($, workspace, session)
+}
+
+// The frames calls the main conversation holds now, or nothing where it cannot be read.
+async function framesNow($: EngineInterface): Promise<Set<string> | undefined> {
+  try {
+    const messages = await $.session.messages({ as: 'api', last: 256 })
+    return Array.isArray(messages) ? new Set(framesCalls(messages)) : undefined
+  } catch (err) {
+    debug($, `2mw2lt: the transcript could not be read for frames calls: ${String(err)}`)
+    return undefined
+  }
+}
+
+// Whether a frames call of the model's was answered past this plugin's hook since the hold started,
+// and if so, the stream goes to a hold that needs no hook (#11390). Asked at each turn's end and on
+// the refresh while frames wait; a transcript that cannot be read proves nothing.
+async function checkBypass($: EngineInterface) {
+  if (bypassed || !framesBaseline) return
+  const { value: session = '' } = await $.state.get(SESSION)
+  if (!session) return
+  let missed: string[] = []
+  try {
+    // The whole conversation since its compaction: a turn may run many calls past its frames call.
+    const messages = await $.session.messages({ as: 'api' })
+    if (Array.isArray(messages)) missed = unansweredFrames(messages, framesBaseline, framesAnswered)
+  } catch {
+    return
+  }
+  if (missed.length) await fallBack($, session, missed)
+}
+
+// The plugin cannot hand this session its frames: let the stream go, so a frame to it queues rather
+// than reads as delivered, say why in the claim connect and --plugin-state read, tell the session to
+// arm its own hold, and tell the brain. Once per process; a reload asks again.
+async function fallBack($: EngineInterface, session: string, missed: string[]) {
+  if (bypassed) return
+  bypassed = true
+  debug($, `2mw2lt: frames calls ${missed.join(', ')} were answered past this plugin; it lets go of ${session}'s stream`)
+  await letGo($, holdName, stop())
+  // What the plugin was handed and the model never read stays in the recording; the hold the
+  // session arms prints only what comes after it, so the turn names where those lines are. The
+  // pointer is spent: a repoint would only call the tool again into the same refusal.
+  const pending = await locked($, async () => {
+    await unpoint($)
+    return (await $.state.get(PENDING)).value ?? []
+  })
+  const recording = pending.length ? await framePath($, session) : ''
+  const now = await $.clock.now()
+  hold = { state: 'stopped', refusal: BYPASS_WHY, remedy: `arm the hold yourself, in the background: ${classicHold(session)}`, arm: true, at: now / 1000 }
+  await claim($, true).catch(() => undefined)
+  await tell($, bypassTurn(session, recording, pending))
+  const ps = await $.session.id()
+  const said = await runOwn($, [await py($), script($, 'say.py'), '--provider', 'claude', '--provider-session', ps, session, bypassSay(session, pending.length)])
+    .catch(err => ({ exitCode: -1, stdout: '', stderr: String(err) }))
+  if (said.exitCode !== 0) debug($, `2mw2lt: the seat was not told of the unread stream: ${said.stderr.trim()}`)
 }
 
 export const register: Register = on => {
@@ -1428,6 +1493,8 @@ export const register: Register = on => {
         void claim($, true).then(async () => {
           const at = await connected($)
           if (at) await startConnected($, at)
+          // A frame still unread a minute on may be one the model asked for and this plugin never saw.
+          if (((await $.state.get(PENDING)).value ?? []).length) await checkBypass($)
         }).catch(() => undefined)
       })
     }
@@ -1513,7 +1580,8 @@ export const register: Register = on => {
   }
 
   on('tool.call', { tool: TOOL }, async ($, e, next) => {
-    const { agentId } = e as unknown as { agentId?: string }
+    const { agentId, tool_use_id: called } = e as unknown as { agentId?: string; tool_use_id?: string }
+    if (called) framesAnswered.add(called)
     if (!framesEntry(agentId, next.origin.plugin)) return { result: 'Nothing is waiting.' }
     const { value: session = '' } = await $.state.get(SESSION)
     const pending = await locked($, async () => (await $.state.get(PENDING)).value ?? [])
@@ -1665,6 +1733,7 @@ export const register: Register = on => {
         return next(e)
       }
       if ((await $.state.get(APPENDED)).value) $.clock.after(REPOINT_MS, () => { void repoint($).catch(() => undefined) })
+      void checkBypass($).catch(err => debug($, `2mw2lt: the frames check broke: ${String(err)}`))
     }
     return next(e)
   })

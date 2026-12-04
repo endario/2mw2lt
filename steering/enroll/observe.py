@@ -272,7 +272,7 @@ def main() -> int:
     # Only this side sees whether the plugin's module holds the stream; the daemon's stream-down
     # notice follows what it says (#5722). A zcode session has no hold of its own to arm: its
     # plugin's server is the only holder, so a stream that is down is still the plugin's.
-    o["holder"] = ("plugin" if source == "zcode" or holder.fresh(ws, str(o.get("session") or ""))
+    o["holder"] = ("plugin" if source == "zcode" or holder.holds(ws, str(o.get("session") or ""))
                    else "session")
     try:
         pid = harness_pid(source, ws, hook)
@@ -467,7 +467,9 @@ def plugin_notice(ws: Path, o: dict, notice: str | None) -> str | None:
         last = mark.read_text()
     except OSError:
         last = ""
-    if bad and (key != last or o["event"] == "UserPromptSubmit"):
+    # A stream the plugin let go for the session to hold itself (#11390) is said once: the session's
+    # own hold answers it, and repeating it at every prompt would only be noise.
+    if bad and (key != last or (o["event"] == "UserPromptSubmit" and not hold.get("arm"))):
         line = holder.said(hold)
     elif not bad and last and last != "holding" and hold.get("state") == "holding":
         line = holder.said(hold).replace("holds this session's stream", "holds this session's stream again", 1)

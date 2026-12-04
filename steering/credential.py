@@ -9,11 +9,14 @@ run as the same OS user and read the same file.
 """
 from __future__ import annotations
 
+import contextlib
+import dataclasses
 import errno
 import fcntl
 import hashlib
 import json
 import os
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -34,6 +37,11 @@ class NoCredential(Exception):
         super().__init__(message)
         self.status = status
         self.code = code
+
+
+class RefusedHere(NoCredential):
+    """This machine's own files refused the step — a placement's enrolment at the door, a lock planted
+    as a symlink, two credentials neither says came from the other — so coordination was not asked."""
 
 
 def home() -> Path:
@@ -78,9 +86,168 @@ def open_lock(p: Path) -> int:
         return os.open(p.with_suffix(".lock"), os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     except OSError as e:
         if e.errno == errno.ELOOP:
-            raise NoCredential(f"the credential lock {p.with_suffix('.lock')} is a symbolic link, "
+            raise RefusedHere(f"the credential lock {p.with_suffix('.lock')} is a symbolic link, "
                                "which a renewal never follows: remove it") from e
         raise
+
+
+_holding = threading.local()
+
+
+@contextlib.contextmanager
+def locked(p: Path):
+    """The enrolment at `p` under its door's lock, `<hash>.lock` beside it. Taken again in a thread
+    already holding it, it is held as it is: flock on a second descriptor would wait on this process
+    forever. The exchange this module keeps apart from the enrolment (`exchanging`) shares it."""
+    key = str(p.with_suffix(".lock"))
+    held = getattr(_holding, "locks", None)
+    if held is None:
+        held = _holding.locks = set()
+    if key in held:
+        yield
+        return
+    p.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    lock = open_lock(p)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        held.add(key)
+        try:
+            yield
+        finally:
+            held.discard(key)
+    finally:
+        os.close(lock)
+
+
+def exchanging(p: Path) -> Path:
+    """Where an install's exchange for the door of `p` is kept until it succeeds: apart from the
+    enrolment, which keeps the credential it replaces until then, and named so no reader of
+    enrolments (`*.json`) takes it for one."""
+    return p.with_suffix(".pending")
+
+
+def enrolment_tag(p: Path) -> str | None:
+    """The tag of whoever wrote the enrolment at `p`: a join's placement (`placement:<id>`), or none
+    for an install's."""
+    try:
+        d = json.loads(p.read_text())
+    except (OSError, ValueError):
+        return None
+    return d.get("enrolment") if isinstance(d, dict) else None
+
+
+class LockRefused(NoCredential):
+    """The door's lock could not be taken, so nothing at the door was asked or changed."""
+
+
+@dataclasses.dataclass
+class Outcome:
+    """What `end` did with one file at a door, the enrolment or the exchange kept beside it: what its
+    revocation said, or why it failed; whether it was removed, or why it was kept."""
+    path: Path
+    revoked: str | None = None
+    refused: Exception | None = None
+    removed: bool = False
+    kept: str | None = None
+
+
+@dataclasses.dataclass
+class Ended:
+    """What `end` did at a door: whose the enrolment was when another's (`held_by`, nothing then
+    done), and each file's own outcome."""
+    held_by: str | None = None
+    files: list[Outcome] = dataclasses.field(default_factory=list)
+
+
+def end(p: Path, enrolment: str | None = None, *, anyone: bool = False, revoke: bool = True,
+        keep_unrevoked: bool = False) -> Ended:
+    """Revoke on coordination and remove the enrolment at `p`, and an exchange kept beside it, as one
+    step under the door's lock: whose it is is decided before anything is asked, and no other writer
+    comes between the revocation and the removal. Only `enrolment`'s is ended (none: an install's),
+    or whosever it is with `anyone`. `revoke=False` asks nothing of coordination; a file whose
+    revocation failed is kept with `keep_unrevoked`. One holding nothing live on coordination
+    (`_admitted_nothing`, `_nothing_live`) is removed with nothing to revoke. Another's enrolment at
+    `p` is left; an install's own exchange beside it is still ended. `LockRefused` when the lock
+    cannot be taken."""
+    ended = Ended()
+    try:
+        holding = locked(p)
+        holding.__enter__()
+    except (NoCredential, OSError) as e:
+        raise LockRefused(f"the lock {p.with_suffix('.lock')} could not be taken: {e}") from e
+    try:
+        files = (p, exchanging(p))
+        if p.exists() and not anyone and (tag := enrolment_tag(p)) != enrolment:
+            # Another's enrolment is left as it is; the install's own exchange beside it is still its.
+            ended.held_by = tag or "an install's"
+            files = (exchanging(p),) if enrolment is None else ()
+        for f in files:
+            if not f.exists():
+                continue
+            o = Outcome(f)
+            ended.files.append(o)
+            if revoke and (lapsed := _nothing_live(f)):
+                o.revoked = lapsed
+            elif revoke:
+                try:
+                    o.revoked = revoke_native(f)
+                except (NoCredential, OSError) as e:
+                    if _admitted_nothing(f):
+                        o.revoked = "nothing to revoke, coordination having admitted nothing on it"
+                    elif ended_there := _nothing_live(f, e):
+                        o.revoked = ended_there
+                    else:
+                        o.refused = e
+                        if keep_unrevoked:
+                            o.kept = f"not revoked on coordination: {e}"
+                            continue
+            try:
+                f.unlink(missing_ok=True)
+                o.removed = True
+            except OSError as e:
+                o.kept = f"not removed: {e}"
+        return ended
+    finally:
+        holding.__exit__(None, None, None)
+
+
+def _admitted_nothing(f: Path) -> bool:
+    """Whether the exchange at `f` holds no admission: no credential, and never sent (no key) or
+    refused by Go by name. One sent and unanswered may have been issued one, and is not this."""
+    d = _read(f)
+    return bool(d and d.get("secret") and not d.get("credential") and (d.get("refused") or not d.get("pending")))
+
+
+# Coordination's renewal grace (admission.RenewalGrace): past it, its locator finds the credential no
+# longer, so nothing can renew or revoke it.
+RENEWAL_GRACE = 7 * 24 * 3600
+# The checks that name a binding itself dead, superseded or revoked (the machine keeper's `dead`).
+DEAD_BINDING = ("binding-lifecycle-mismatch", "binding-revoked")
+
+
+def _nothing_live(f: Path, e: NoCredential | OSError | None = None) -> str | None:
+    """Why the enrolment at `f` holds nothing live on coordination, so nothing is left to revoke: a
+    console enrolment from before it, which it never issued; a credential past its renewal grace; one
+    whose binding it named dead; or, from its answer `e` to the revocation, one its locator finds no
+    longer. None when it may hold one."""
+    if isinstance(e, NoCredential):
+        if e.status == 401 and e.code == "machine-revocation-token-locator-read":
+            return "nothing to revoke, coordination finding the credential no longer"
+        if e.code in DEAD_BINDING:
+            return f"nothing to revoke, coordination naming its binding dead ({e.code})"
+        return None
+    d = _read(f)
+    if not d:
+        return None
+    if not d.get("native"):
+        return "nothing to revoke, a console enrolment coordination never issued"
+    exp = d.get("exp")
+    if d.get("credential") and not d.get("pending") and isinstance(exp, (int, float)) and exp + RENEWAL_GRACE <= time.time():
+        return "nothing to revoke, the credential past coordination's renewal grace"
+    refused = str(d.get("refused") or "")
+    if d.get("credential") and any(check in refused for check in DEAD_BINDING):
+        return "nothing to revoke, coordination having named its binding dead when it refused the renewal"
+    return None
 
 
 def entry_for(url: str) -> Path | None:
@@ -179,9 +346,7 @@ def current(p: Path, clock=time.time) -> str:
         return _native_current(p, d, clock)
     if _fresh(d, clock):
         return d["credential"]
-    lock = open_lock(p)
-    try:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with locked(p):
         d = _held(p)                 # another process may have renewed or moved it while this one waited
         if _fresh(d, clock):
             return d["credential"]
@@ -202,8 +367,6 @@ def current(p: Path, clock=time.time) -> str:
                  machine=got.get("machine") or d.get("machine"), os_node=got.get("os_node") or os_node)
         _write(p, d)
         return d["credential"]
-    finally:
-        os.close(lock)
 
 
 def _claims(token: str) -> dict:
@@ -354,36 +517,78 @@ def approve(origin: str, door: str, terminal_token: str, key: str, profile: str 
 def enrol_native(door: str, origin: str, workspace: str, secret: str) -> dict:
     """Store a native enrolment and make its exchange, which binds this machine's hardware and
     OS user. An earlier exchange whose answer was lost is resumed on its own key first: Go may
-    have spent that approval on it, and only that key recovers what it issued."""
-    p = path_for(door)
-    held = _read(p)
-    # Resumed whatever workspace identity it was written with: one written before the alias cut
-    # names the alias, and the exchange is the door's alone.
-    if (held and held.get("native") and str(held.get("door", "")).rstrip("/") == door.rstrip("/")
-            and held.get("secret") and not held.get("credential")):
-        try:
-            current(p)
-        except NoCredential as e:
-            if not _refused(e):
-                raise
-        else:
-            lock = open_lock(p)
+    have spent that approval on it, and only that key recovers what it issued. The exchange is
+    made apart from the enrolment (`exchanging`), which keeps the credential it would replace
+    until the exchange succeeds: one refused leaves it as it was, and one unanswered is kept apart
+    to be resumed."""
+    p, q = path_for(door), exchanging(path_for(door))
+    # Under the door's lock throughout, so no other writer replaces the enrolment between this
+    # reading it and writing it.
+    with locked(p):
+        if (tag := enrolment_tag(p)) is not None:
+            raise RefusedHere(f"{p} is the enrolment {tag}, made by a placement of this machine, which an "
+                               "install never writes over: take the machine back from that workspace first")
+        # An exchange answered whose publication was cut short is settled, never written over: what
+        # it holds was issued to this machine.
+        answered = _read(q)
+        if (answered and answered.get("native") and str(answered.get("door", "")).rstrip("/") == door.rstrip("/")
+                and answered.get("credential") and not answered.get("secret")):
+            return _settle(q, p, workspace, recovered=True)
+        # An exchange left unanswered, kept apart or, written before it was, in the enrolment itself.
+        # Resumed whatever workspace identity it was written with: one written before the alias cut
+        # names the alias, and the exchange is the door's alone.
+        for f in (q, p):
+            held = _read(f)
+            if not (held and held.get("native") and str(held.get("door", "")).rstrip("/") == door.rstrip("/")
+                    and held.get("secret") and not held.get("credential")):
+                continue
+            # One Go refused by name issued nothing and is never asked again, so the new approval is
+            # what is exchanged.
+            if held.get("refused"):
+                f.unlink(missing_ok=True)
+                continue
             try:
-                fcntl.flock(lock, fcntl.LOCK_EX)
-                d = _held(p)
-                if d.get("workspace") != workspace:
-                    _write(p, {**d, "workspace": workspace})
-            finally:
-                os.close(lock)
-            return _read(p) or {}
-    _write(p, {"door": door.rstrip("/"), "origin": origin.rstrip("/"), "workspace": workspace, "secret": secret, "native": 1})
-    try:
-        current(p)
-    except NoCredential as e:
-        # Unanswered or failed in Go, the exchange may have been spent: keep its secret and key for the next run.
-        if _refused(e):
-            p.unlink(missing_ok=True)
-        raise
+                current(f)
+            except NoCredential as e:
+                if not _refused(e):
+                    raise
+                if f == q:
+                    q.unlink(missing_ok=True)
+            else:
+                return _settle(f, p, workspace)
+        _write(q, {"door": door.rstrip("/"), "origin": origin.rstrip("/"), "workspace": workspace, "secret": secret, "native": 1})
+        try:
+            current(q)
+        except NoCredential as e:
+            # Unanswered or failed in Go, the exchange may have been spent: keep its secret and key for the next run.
+            if _refused(e):
+                q.unlink(missing_ok=True)
+            raise
+        return _settle(q, p, workspace)
+
+
+def _settle(f: Path, p: Path, workspace: str, recovered: bool = False) -> dict:
+    """The exchange at `f`, answered, made the enrolment at `p`, naming `workspace` and marked with
+    the credential it was issued as, then let go. One `recovered` from a publication cut short is
+    let go where the enrolment was made of it already, the same credential or one marked with it;
+    where the enrolment holds another credential no mark tells apart, both are kept and refused."""
+    d = _held(f)
+    if d.get("workspace") != workspace:
+        d = {**d, "workspace": workspace}
+    if f == p:
+        _write(p, d)
+        return _read(p) or {}
+    issued = d.get("credential_id")
+    if recovered and (now := _read(p) or {}).get("credential"):
+        if now["credential"] == d.get("credential") or (issued and now.get("exchanged") == issued):
+            f.unlink(missing_ok=True)
+            return now
+        if not (issued and now.get("exchanged")):
+            raise RefusedHere(f"{f} holds an exchange coordination answered, and {p} another credential, and "
+                               "neither says whether one was made of the other, so both are kept: end this "
+                               "machine's admission from the desk, remove both by hand, and enrol again")
+    _write(p, {**d, "exchanged": issued} if issued else d)
+    f.unlink(missing_ok=True)
     return _read(p) or {}
 
 
@@ -417,9 +622,7 @@ def _native_fresh(d: dict, clock) -> bool:
 def _native_current(p: Path, d: dict, clock) -> str:
     if _native_fresh(d, clock):
         return d["credential"]
-    lock = open_lock(p)
-    try:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with locked(p):
         d = _held(p)
         if _native_fresh(d, clock):
             return d["credential"]
@@ -477,8 +680,6 @@ def _native_current(p: Path, d: dict, clock) -> str:
             d.pop(spent, None)
         _write(p, d)
         return d["credential"]
-    finally:
-        os.close(lock)
 
 
 def revoke_native(p: Path) -> str | None:
@@ -486,31 +687,34 @@ def revoke_native(p: Path) -> str | None:
     credential (#10135): Go ends that credential and the login's renewable chain, and names no other.
     Says what happened, for the caller to say; None when no file is at `p`. `NoCredential` when Go
     refused it or did not answer, or the file there holds no native credential to ask with."""
-    try:
-        p.read_bytes()
-    except FileNotFoundError:
+    if not p.exists():
         return None
-    except OSError as e:
-        raise NoCredential(f"{p} could not be read ({e})")
-    d = _read(p)
-    if d is None:
-        raise NoCredential(f"{p} is not a readable enrolment")
-    if d.get("native") and d.get("pending"):
-        # An exchange or renewal was sent and its answer lost: Go may have issued a successor this
-        # file does not hold, which a revocation on the held credential would leave live. Its key
-        # recovers what Go issued, as the next renewal would.
-        current(p)
-        if (_read(p) or {}).get("pending"):
-            raise NoCredential("an exchange or renewal it sent is still unanswered, so the credential "
-                               "coordination holds current for it is not known here")
-    lock = open_lock(p)
-    try:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        d = _held(p)     # a renewal may have replaced the credential while this waited for its lock
+    # The recovery, the revocation and the read between them under the door's lock, so nothing
+    # another writer leaves comes between them.
+    with locked(p):
+        try:
+            p.read_bytes()
+        except FileNotFoundError:
+            return None
+        except OSError as e:
+            raise NoCredential(f"{p} could not be read ({e})", code="enrolment-unreadable")
+        d = _read(p)
+        if d is None:
+            raise NoCredential(f"{p} is not a readable enrolment", code="enrolment-unreadable")
+        if d.get("native") and d.get("pending"):
+            # An exchange or renewal was sent and its answer lost: Go may have issued a successor this
+            # file does not hold, which a revocation on the held credential would leave live. Its key
+            # recovers what Go issued, as the next renewal would.
+            current(p)
+            if (_read(p) or {}).get("pending"):
+                raise NoCredential("an exchange or renewal it sent is still unanswered, so the credential "
+                                   "coordination holds current for it is not known here")
+        d = _held(p)
         if not d.get("native") or not d.get("credential"):
-            raise NoCredential("the enrolment held here has no native credential to revoke itself with")
+            raise NoCredential("the enrolment held here has no native credential to revoke itself with",
+                               code="enrolment-uncredentialed")
         if not all(isinstance(d.get(k), str) for k in ("origin", "door", "credential")):
-            raise NoCredential(f"{p} is not a readable enrolment")
+            raise NoCredential(f"{p} is not a readable enrolment", code="enrolment-unreadable")
         import uuid
         try:
             _, got = _native_post(d["origin"], f"{routes(d['door'])}/api/v1/machine-revocations", {},
@@ -520,8 +724,6 @@ def revoke_native(p: Path) -> str | None:
             if e.code == "machine-revocation-credential-ended":
                 return "already revoked on coordination"
             raise
-    finally:
-        os.close(lock)
     if got.get("status") != "revoked":
         raise NoCredential(f"coordination's answer to the revocation did not say it revoked: {got}")
     return "revoked on coordination"
@@ -540,12 +742,20 @@ def _sweep_superseded(files: list[Path], failures: dict, clock, say) -> None:
         if not d.get("refused") or not at or str(at).rstrip("/") == str(d.get("door", "")).rstrip("/"):
             continue
         try:
-            p.unlink(missing_ok=True)
-        except OSError as e:
+            with locked(p):
+                # Read again under the lock: an enrolment written since is its writer's, and a live
+                # copy read before may have gone.
+                now, copy = _read(p), _read(path_for(at))
+                if (not now or not now.get("refused") or now.get("door") != d.get("door")
+                        or (now.get("origin"), now.get("workspace")) != (d.get("origin"), d.get("workspace"))
+                        or not copy or copy.get("refused") or not copy.get("credential") or copy.get("exp", 0) <= clock()
+                        or (copy.get("origin"), copy.get("workspace")) != (d.get("origin"), d.get("workspace"))):
+                    continue
+                p.unlink(missing_ok=True)
+        except (OSError, NoCredential) as e:
             if say:
                 say(f"credential for {d.get('workspace')} at {d.get('door')}: refused and superseded by {at}, but not removed: {e}")
             continue
-        p.with_suffix(".lock").unlink(missing_ok=True)
         failures.pop(p, None)
         if say:
             say(f"credential for {d.get('workspace')} at {d.get('door')} removed: refused, and {at} holds the workspace's live credential")

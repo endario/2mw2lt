@@ -22,7 +22,8 @@ UNCREATED = datetime.timedelta(minutes=15)
 
 READ = """query($owner:String!,$name:String!,$n:Int!){repository(owner:$owner,name:$name){
  defaultBranchRef{name}
- pullRequest(number:$n){id state isDraft headRefOid baseRefName mergeCommit{oid}
+ pullRequest(number:$n){id state isDraft createdAt headRefOid
+  timelineItems(last:1,itemTypes:[HEAD_REF_FORCE_PUSHED_EVENT]){nodes{... on HeadRefForcePushedEvent{createdAt}}} baseRefName mergeCommit{oid}
   mergeQueueEntry{position}
   baseRef{rules(first:50){nodes{type parameters{
    ... on RequiredStatusChecksParameters{requiredStatusChecks{context integrationId}}}}}}
@@ -95,26 +96,38 @@ def standing(repo: dict, expected: str | None, now: datetime.datetime | None = N
                 return "refuse", f"{check['context']} is {state.lower()} on {head[:12]}"
     # The head was pushed before anything reported on it; its earliest report bounds the push from
     # below, which a commit's own date does not, since a commit may be pushed long after it is made.
+    # Reports can predate the head's being this pull request's, so the clock starts no earlier (#11304).
     since = earliest(contexts)
+    if since is not None:
+        since = max([since, *head_events(pull)])
     if absent and since is not None:
         waited = (now or datetime.datetime.now(datetime.timezone.utc)) - since
         if waited >= UNCREATED:
             return "uncreated", (f"{', '.join(absent)} has no run on {head[:12]}, "
-                                 f"{int(waited.total_seconds() // 60)} minutes after the head first reported a check")
+                                 f"{int(waited.total_seconds() // 60)} minutes on")
     return ("wait", ", ".join(pending)) if pending else ("go", "")
+
+
+def head_events(pull: dict) -> list[datetime.datetime]:
+    """When the pull request was opened and when its branch was last force-pushed, those that say."""
+    stamps = [pull.get("createdAt"), *(n.get("createdAt") for n in (pull.get("timelineItems") or {}).get("nodes") or [])]
+    return [t for t in map(parse_time, stamps) if t is not None]
+
+
+def parse_time(stamp) -> datetime.datetime | None:
+    if isinstance(stamp, str):
+        try:
+            return datetime.datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    return None
 
 
 def earliest(contexts: list[dict]) -> datetime.datetime | None:
     """When the first context on the head reported, or None when none says."""
-    times = []
-    for c in contexts:
-        stamp = c.get("createdAt") if c.get("__typename") == "StatusContext" else c.get("startedAt")
-        if isinstance(stamp, str):
-            try:
-                times.append(datetime.datetime.fromisoformat(stamp.replace("Z", "+00:00")))
-            except ValueError:
-                continue
-    return min(times, default=None)
+    times = [parse_time(c.get("createdAt") if c.get("__typename") == "StatusContext" else c.get("startedAt"))
+             for c in contexts]
+    return min((t for t in times if t is not None), default=None)
 
 
 def check_state(contexts: list[dict], name: str, app: int | None) -> str | None:

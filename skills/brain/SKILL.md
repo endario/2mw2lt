@@ -229,9 +229,10 @@ hear first — see [Read the blocked-on line, the ledger and escalations](#read-
 - **`account-unspent`**, a signal: a serving account's largest window crossed canonical blue, so avoiding
   waste needs near-peak burn for the rest of the window (`signals.account_unspent.*`), once per
   workspace/account/reset. Its facts name the plan, window, reset, required peak, expected waste, bottleneck
-  and evidence time. A manual start uses the same kind, once per workspace/account/start, with
-  `trigger: manual-burn`, vendor/account, start, effective end, current sessions and launches placed in
-  the last hour. An offer on a model ending within a day, with nothing run on it since it began, uses
+  and evidence time. A manual burn uses the same kind, with `trigger: manual-burn`, vendor/account,
+  start, effective end, current sessions, launches placed in the last hour and its idle places
+  (`room`, `idle`): once at its start, and again each `signals.account_unspent.burn_again_minutes`
+  while the account has a place no work holds (#11413). An offer on a model ending within a day, with nothing run on it since it began, uses
   the kind too, once per account/model/end, with `reason: offer-ending`, the model, its end and since
   when it went unused. An account whose metered windows are exhausted while it still serves free models
   with places left uses the kind too, once per account/exhaustion, with `reason: free-idle`, its free
@@ -335,8 +336,10 @@ progress, a spent or idle account, a need waiting. Act only where something warr
 is the platform's report, never the owner's word, and it is not news to pass on: do not answer it
 with a status report to the owner. The next one comes when you have received this one. Active manual
 burns stand in `act_on` and capacity: the account, how long it has burned, its end, current sessions
-and launches placed in this workspace in the last hour. Even after a `considered` answer folds
-`act_on`, capacity repeats the live burn; stop or expiry removes it from subsequent snapshots.
+and launches placed in this workspace in the last hour. A `considered` answer settles a burn's
+`act_on` line for one period of `burn_again_minutes`; it asks again in the next while the account has
+an idle place. Capacity repeats the live burn throughout;
+stop or expiry removes it from subsequent snapshots.
 
 Answer each snapshot once you have reviewed it, by the `episode` it carries, with the plugin's
 `answer` tool or the verb, never through `say`:
@@ -1034,7 +1037,8 @@ it is handed the brief, ending the engagement of the executor before it: a card 
 executor, and the ending is recorded on the card. A session still executing the card hands it over
 by its own `handover` checkpoint, which you launch on; otherwise the launch is refused
 `launch-card-executed`, naming that session: retire it first, or launch a critic or helper beside
-it without a card (#7797). A launch that names a
+it without a card (#7797). The exception is your own card: one you scoped engages you, and your
+launch onto it takes it from you with no checkpoint (#11414). A launch that names a
 card is refused without a brief, and its brief is the handover. Send it through a quoted heredoc, so
 nothing in the brief is expanded by the shell:
 
@@ -1416,7 +1420,8 @@ daemon cannot see a commit left in the old worktree. The answer that starts the 
 engagement, and its brief opens with taking a worktree, then your words and the card's knowledge.
 That engagement names no stage, so follow it with the `session … stage` form above to record the
 handoff between stages it began. Retire the previous session once the new one acknowledges its brief.
-If it is told to you as `launch-brief-unheard`, give the card back to the previous session with
+If it is told to you as `launch-brief-unheard`, give the card back to the previous session (you,
+when the card was yours) with
 `card_session` as `executor`, or launch again.
 
 ## Keep a session fit for its work

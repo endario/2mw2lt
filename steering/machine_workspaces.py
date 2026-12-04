@@ -3,6 +3,8 @@ under `~/.config/2mw2lt/workspaces/`, named for its authority, written by an ins
 migration and read by the agent while it runs."""
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import json
 import os
 import subprocess
@@ -70,9 +72,40 @@ def entries(where: Path, log: Callable[[str], None] = print) -> dict[Path, Entry
     return out
 
 
-def write(where: Path, authority: str, entry: Entry) -> Path:
-    """The entry for `authority`, replaced whole and owner-only."""
+@contextlib.contextmanager
+def locked(where: Path):
+    """The registry's own lock, `where/.lock`, which the Go agent takes too (registry.Locked): a check
+    and the write it decides are one step to another writer holding it (#11365). A symlink planted
+    there is refused."""
     where.mkdir(parents=True, exist_ok=True, mode=0o700)
+    fd = os.open(where / ".lock", os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def write(where: Path, authority: str, entry: Entry) -> Path:
+    """The entry for `authority`, replaced whole and owner-only, under the registry's lock."""
+    with locked(where):
+        return _write(where, authority, entry)
+
+
+def remove(where: Path, keys: Callable[[], list[str]]) -> list[str]:
+    """Removes the entries `keys` names, reading them and removing them under the registry's lock, so an
+    entry another writer puts under one of those keys meanwhile is judged by `keys` too. The keys it
+    removed; a registry never written has none."""
+    if not where.is_dir():
+        return []
+    with locked(where):
+        gone = keys()
+        for key in gone:
+            (where / f"{key}.json").unlink(missing_ok=True)
+        return gone
+
+
+def _write(where: Path, authority: str, entry: Entry) -> Path:
     path = where / f"{authority}.json"
     spool.write_atomic(path, json.dumps({
         "root": str(entry.root), "door": entry.door,
@@ -95,7 +128,10 @@ def poke(timeout: float = 1.0) -> bool:
     try:
         import door
         import local_workspace
-        port = os.environ.get("STEERING_AGENT_PORT") or local_workspace.DEFAULT_AGENT_PORT
+        import agentjob
+        job = agentjob.load(agentjob.job_path(agentjob.jobs_directory(Path.home()), agentjob.MACHINE_LABEL))
+        port = str(((job or {}).get("EnvironmentVariables") or {}).get("STEERING_AGENT_PORT")
+                   or agentjob.MACHINE_PORT)
         keyed = local_workspace.key_file(port)
         if not keyed.exists():
             keyed = local_workspace.legacy_key_file(port)
@@ -109,18 +145,20 @@ def poke(timeout: float = 1.0) -> bool:
 
 
 def replace(where: Path, authority: str, entry: Entry) -> Path:
-    """The entry for `authority`, and no other naming its root: two would leave the root served by
-    neither (`entries`), as an entry an install keyed by another name would."""
-    path = write(where, authority, entry)
-    for f in sorted(where.glob("*.json")):
-        if f == path:
-            continue
-        try:
-            other = parse(f.read_text())
-        except ValueError:
-            continue
-        if other.root.resolve() == entry.root.resolve():
-            f.unlink(missing_ok=True)
+    """The entry for `authority`, and no other naming its root or its door: two would leave both served
+    by neither (`entries`), as an entry an install or a join keyed by another name would. The agent's
+    registry.Replace removes the same."""
+    with locked(where):
+        path = _write(where, authority, entry)
+        for f in sorted(where.glob("*.json")):
+            if f == path:
+                continue
+            try:
+                other = parse(f.read_text())
+            except ValueError:
+                continue
+            if other.root.resolve() == entry.root.resolve() or other.door == entry.door.rstrip("/"):
+                f.unlink(missing_ok=True)
     return path
 
 
@@ -142,13 +180,14 @@ def migrate_account(where: Path, name: str | None) -> None:
     """Backfill legacy entries before removing a job-wide pin; explicit entries stay as written."""
     if not name or not where.exists():
         return
-    for path in sorted(where.glob("*.json")):
-        text = path.read_text()
-        try:
-            parse(text)
-            doc = json.loads(text)
-        except ValueError as e:
-            print(f"workspaces: {path.name} not migrated: {e}")
-            continue
-        if "gh_account" not in doc:
-            spool.write_atomic(path, json.dumps({**doc, "gh_account": name}, indent=1) + "\n", mode=0o600)
+    with locked(where):
+        for path in sorted(where.glob("*.json")):
+            text = path.read_text()
+            try:
+                parse(text)
+                doc = json.loads(text)
+            except ValueError as e:
+                print(f"workspaces: {path.name} not migrated: {e}")
+                continue
+            if "gh_account" not in doc:
+                spool.write_atomic(path, json.dumps({**doc, "gh_account": name}, indent=1) + "\n", mode=0o600)

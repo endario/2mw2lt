@@ -96,7 +96,7 @@ def main(argv: list[str]) -> int:
         if what.startswith("branch "):
             # A lost answer can only be rerun as a new announce, and the CLI takes no --retry:
             # no id is printed for one nobody can resend.
-            candidates = session_routes.executing_cards(session, token)
+            candidates = session_routes.executing_cards(session, token, landed=bool(card))
             named = None
             if card:
                 # A card id the platform prints is the wire id or a prefix of one: the session's own

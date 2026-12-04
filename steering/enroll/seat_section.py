@@ -1,19 +1,26 @@
 #!/usr/bin/env python3
-"""`seat_section.py [--provider <harness>] [--provider-session <id>]`: the standing rulings
-a session reads while it holds the seat (#4551, step 3).
+"""`seat_section.py [--holds] [--provider <harness>] [--provider-session <id>]`: the standing
+rulings a session reads while it holds the seat (#4551, step 3), and the owner's live manual burns
+(#11413).
 
 Exits 0 with the text when this session holds the seat, 1 with nothing when it does not, and 3 when
 it cannot tell: a caller keeps what it last had rather than drop the rulings over a door that did
 not answer. The plugin's module places the text in the brain's system prompt; any harness can print
 it. What the rulings are is the knowledge's: the active decisions the daemon serves at `/knowledge/units`.
+The burns are each account `/accounts` lists with a live manual-burn route, by name and end: the
+section is read again only when the seat changes hands or the session compacts, so it names only
+what holds for a burn's whole life. `--holds` answers only whether this session holds the seat,
+printing nothing, for a caller that keeps the text it has.
 """
 from __future__ import annotations
 
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.append(str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import accounts  # noqa: E402
 import connect  # noqa: E402
 from verb_help import error, help_requested, script_help  # noqa: E402
 
@@ -24,11 +31,45 @@ HEADING = (
 )
 
 
-def compose(units: list[dict]) -> str:
-    """The section: the knowledge's active decisions, by title and id, in id order."""
+BURNS_HEADING = (
+    "## The owner's live manual burns\n"
+    "The owner asked for each of these accounts to be spent before its end. Keep ready, authorized work\n"
+    "on it, and say when nothing fits; the snapshot says what each has placed.")
+BURNS_UNREAD = "The owner's live manual burns could not be read: the snapshot names them."
+
+
+def compose(units: list[dict], burns: list[str] | None = ()) -> str:
+    """The section: the knowledge's active decisions, by title and id, in id order; then the live
+    burns, none when there are none, and a line saying so when they were not read."""
     decisions = sorted((u for u in units if u.get("kind") == "decision" and u.get("status") == "active"),
                        key=lambda u: str(u.get("id")))
-    return "\n".join([HEADING, "", *(f"- {u.get('title')} ({u.get('id')})" for u in decisions)])
+    lines = [HEADING, "", *(f"- {u.get('title')} ({u.get('id')})" for u in decisions)]
+    if burns is None:
+        lines += ["", BURNS_UNREAD]
+    elif burns:
+        lines += ["", BURNS_HEADING, "", *(f"- {b}" for b in burns)]
+    return "\n".join(lines)
+
+
+def _moment(text: object) -> datetime | None:
+    try:
+        at = datetime.fromisoformat(str(text).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return at if at.tzinfo else None
+
+
+def live_burns(items: list[dict], now: datetime) -> list[str]:
+    """Each listed account with a manual-burn route that has not ended, as `<name> until <end>`, by
+    name."""
+    out = []
+    for a in items:
+        for route in a.get("incentives") or []:
+            until = _moment(route.get("until"))
+            if route.get("trigger") == "manual-burn" and until is not None and until > now:
+                out.append(f"{accounts.shown(a)} until {route.get('until')}")
+                break
+    return sorted(out)
 
 
 def go_read(path: str, flags: dict[str, str]) -> tuple[str, dict] | None:
@@ -56,6 +97,12 @@ def units(flags: dict[str, str]) -> list[dict] | None:
     return items if isinstance(items, list) else None
 
 
+def burns(flags: dict[str, str]) -> list[str] | None:
+    got = go_read("/accounts", flags)
+    items = got[1].get("items") if got else None
+    return live_burns(items, datetime.now(timezone.utc)) if isinstance(items, list) else None
+
+
 def main(argv: list[str]) -> int:
     # 1 means a session that does not hold the seat, and its rulings are dropped on it; a failure
     # nobody foresaw, which Python would also end with 1, is unknown instead.
@@ -72,6 +119,9 @@ def _main(argv: list[str]) -> int:
         return 0
     flags: dict[str, str] = {}
     rest_args = list(argv)
+    only_holds = "--holds" in rest_args
+    if only_holds:
+        rest_args.remove("--holds")
     for flag in connect.SPEAKER_FLAGS:
         if flag in rest_args:
             i = rest_args.index(flag)
@@ -87,11 +137,13 @@ def _main(argv: list[str]) -> int:
         return 3
     if not held:
         return 1
+    if only_holds:
+        return 0
     found = units(flags)
     if found is None:
         print("seat_section: the knowledge units did not answer", file=sys.stderr)
         return 3
-    print(compose(found))
+    print(compose(found, burns(flags)))
     return 0
 
 

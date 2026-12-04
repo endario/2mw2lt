@@ -3,7 +3,8 @@
 
 export type Line = { id: string | null; seq?: number; kind: string; wakes: boolean; inform?: boolean; hold?: string; session?: string; why?: string; retry?: boolean; remedy?: string }
 
-export const POINTER = 'Call mcp__2mw2lt__frames.'
+export const POINTER_TOOL = 'mcp__2mw2lt__frames'
+export const POINTER = `Call ${POINTER_TOOL}.`
 export const CHECKPOINT = 'Compaction is near. Write your checkpoint with mcp__2mw2lt__checkpoint now.'
 export const FLOOR = [2, 1, 289] as const
 
@@ -15,6 +16,54 @@ export const refusalTurn = (why?: string, remedy?: string) =>
   `2mw2lt: this session's steering stream was refused for good${why ? `: ${why}` : ''}. ` +
   `If the seat retired this session, post any checkpoint due, run /2mw2lt:disconnect, and end the session; ` +
   `otherwise ${remedy || 'run /2mw2lt:connect'}.`
+
+// The hold a session arms itself where the module cannot read its frames: Claude Code's own, as
+// /2mw2lt:connect gives it for a session the plugin's module does not hold.
+export const classicHold = (session: string) =>
+  'ws="${STEERING_WORKSPACE:-$(dirname "$(git -C "${CLAUDE_PROJECT_DIR:-.}" rev-parse --path-format=absolute --git-common-dir)")}"; ' +
+  `"\${STEERING_PYTHON:-python3}" "$ws/.claude/steering-launch.py" exec hold --until-event ${session}`
+
+// Why the module stops holding a stream whose frames it cannot hand over (#11390): the model called
+// the frames tool and no hook of this plugin answered it. A plugin seated above the person's (an
+// organization's policy mod) continues the call past them, and nothing in a person's plugin can
+// stand in front of it, so the stream goes to a hold that needs no hook.
+export const BYPASS_WHY = 'the frames tool went unanswered: a plugin seated above this one passes its hooks by'
+
+// What the session is told, in a turn of its own: its stream is let go, and the hold it arms itself.
+export const bypassTurn = (session: string, recording = '', pending: readonly string[] = []) =>
+  `2mw2lt: this session's frames cannot be read through mcp__2mw2lt__frames here: ${BYPASS_WHY}. ` +
+  `The plugin has let go of the stream, so frames sent from now queue until you hold it. ` +
+  (pending.length
+    ? `Frames already handed to the plugin and still unread (${pending.join(', ')}) are lines of ${recording || 'its recording (hold.py --frame-path ' + session + ' names it)'}: read them there first, and acknowledge each envelope among them with ack.py. `
+    : '') +
+  `Arm the hold yourself with Bash run_in_background: true: ${classicHold(session)} ` +
+  `When it exits, read every frame it printed, acknowledge each envelope with ack.py, and arm it again, as /2mw2lt:connect says for Claude Code without the plugin's module.`
+
+// What the seat is told of it, by the session's own say.
+export const bypassSay = (session: string, pending = 0) =>
+  `2mw2lt: ${session} cannot read its frames through the plugin: ${BYPASS_WHY}. ` +
+  `Its stream was let go, so frames sent to it from now queue rather than read as delivered; it was told to arm its own hold` +
+  (pending ? `, and to read the ${pending} frame${pending === 1 ? '' : 's'} the plugin already held from its recording` : '') + '. (#11390)'
+
+type ApiBlock = { type?: string; id?: string; name?: string; tool_use_id?: string }
+type ApiMessage = { role?: string; content?: unknown }
+
+// The frames calls the model made that have a result and that no hook of this plugin answered,
+// leaving out those already made when the hold started (baseline): a resumed transcript holds the
+// calls a previous process answered.
+export function unansweredFrames(messages: readonly ApiMessage[], baseline: ReadonlySet<string>, answered: ReadonlySet<string>, tool = POINTER_TOOL): string[] {
+  const blocks = (m: ApiMessage): ApiBlock[] => Array.isArray(m.content) ? m.content as ApiBlock[] : []
+  const results = new Set(messages.flatMap(m => blocks(m).filter(b => b.type === 'tool_result' && b.tool_use_id).map(b => b.tool_use_id!)))
+  return messages.flatMap(m => m.role === 'assistant' ? blocks(m) : [])
+    .filter(b => b.type === 'tool_use' && b.name === tool && b.id && !baseline.has(b.id) && !answered.has(b.id) && results.has(b.id))
+    .map(b => b.id!)
+}
+
+// The ids of every frames call the messages hold: the baseline a hold starts from.
+export function framesCalls(messages: readonly ApiMessage[], tool = POINTER_TOOL): string[] {
+  return messages.flatMap(m => m.role === 'assistant' && Array.isArray(m.content) ? m.content as ApiBlock[] : [])
+    .filter(b => b.type === 'tool_use' && b.name === tool && b.id).map(b => b.id!)
+}
 
 // The checkpoint prompt goes this far along the way to the engine's auto-compact point, which its
 // settings, the account and the model decide. It is not a share of the window: a session set to

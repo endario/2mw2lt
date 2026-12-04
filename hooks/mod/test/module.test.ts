@@ -1639,6 +1639,8 @@ test('renders between seat changes give the same bytes, and a kick does not swap
   expect(seatRuns(w).length).toBe(2)
   expect(await seatSection($)).toEqual(first)
   expect(first?.text).toBe('A')
+  // The kick's ask keeps the bytes whatever the text, so it reads only whether the seat is still held.
+  expect(seatRuns(w).map(argv => argv.includes('--holds'))).toEqual([false, true])
 })
 
 test('the seat taken from a session drops its section; a door that did not answer keeps it', async ($, on) => {
