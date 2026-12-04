@@ -43,7 +43,7 @@ _RAW_FORMS = {
     "control": ["control: token <lease token> <session> effort <level> because <reason>", "control: token <lease token> <session> model <model> because <reason>", "control: token <lease token> <session> compact [without checkpoint] because <reason>"],
     "rehome": ["rehome: token <lease token> <session> to [vendor <vendor>] <account> [machine <name>] [harness <harness>] [model <model>] [effort <level>] [carry transcript|checkpoint] [compact [without checkpoint]] [working] because <reason>"],
     "interrupt": ["interrupt: token <lease token> <session> [working] because <reason>"],
-    "respond": ["respond: token <lease token> <session> <need> deny because <reason>", "respond: token <lease token> <session> <need> esc because <reason>", "respond: token <lease token> <session> <need> answer <option label>[; <option label>...] because <reason>"],
+    "respond": ["respond: token <lease token> <session> <need> allow <command> because <reason>", "respond: token <lease token> <session> <need> deny because <reason>", "respond: token <lease token> <session> <need> esc because <reason>", "respond: token <lease token> <session> <need> answer <option label>[; <option label>...] because <reason>"],
     "park": ["park: token <lease token> <session> [until <time or duration>] because <reason>"],
     "keep": ["keep: token <lease token> <session> [until <time or duration>] because <reason>"],
     "unkeep": ["unkeep: token <lease token> <session>"],
@@ -106,7 +106,7 @@ _EXAMPLES = {
     "control": ["control: token <lease token> violet effort high because review", "control: token <lease token> violet model opus-5.5 because review", "control: token <lease token> violet compact without checkpoint because context full"],
     "rehome": ["rehome: token <lease token> violet to vendor zai 4 model glm-5.3 effort high compact because account 2 is spent"],
     "interrupt": ["interrupt: token <lease token> violet working because the plan changed"],
-    "respond": ["respond: token <lease token> violet 07595200-1740-53dd-9fdf-b1ede1b7b027 deny because the removal's target is a variable", "respond: token <lease token> violet 07595200-1740-53dd-9fdf-b1ede1b7b027 esc because the session should wait for the owner", "respond: token <lease token> violet 07595200-1740-53dd-9fdf-b1ede1b7b027 answer Latest mover because the plan settled it"],
+    "respond": ["respond: token <lease token> violet 07595200-1740-53dd-9fdf-b1ede1b7b027 allow go test ./internal/actions/ because the card's test run needs it", "respond: token <lease token> violet 07595200-1740-53dd-9fdf-b1ede1b7b027 deny because the removal's target is a variable", "respond: token <lease token> violet 07595200-1740-53dd-9fdf-b1ede1b7b027 esc because the session should wait for the owner", "respond: token <lease token> violet 07595200-1740-53dd-9fdf-b1ede1b7b027 answer Latest mover because the plan settled it"],
     "park": ["park: token <lease token> violet until 2h because a critic needs its slot"],
     "keep": ["keep: token <lease token> violet until 45m because the review on #5536 lands within the hour"],
     "unkeep": ["unkeep: token <lease token> violet"],
@@ -208,7 +208,7 @@ TOOLS = {
         {"topic": "merge", "usage": _SPEAKER_USAGE + " <session> merge <pr> [--head <sha>] [--retry=<id>]", "example": "gate violet merge 1"},
     ]},
     "ci": {"forms": [
-        {"topic": "run", "usage": _SPEAKER_USAGE + " <session> run [--merge-scope | (--shards <names>|none) [--chunks <names>|none] [--conformance]] [--retry=<id>]", "example": "ci violet run --merge-scope"},
+        {"topic": "run", "usage": _SPEAKER_USAGE + " <session> run [--merge-scope | (--shards <names>|none) [--chunks <names>|none] [--conformance] [--systemd]] [--retry=<id>]", "example": "ci violet run --merge-scope"},
         {"topic": "status", "usage": _SPEAKER_USAGE + " <session> status <run>", "example": "ci violet status 39384922516"},
         {"topic": "log", "usage": _SPEAKER_USAGE + " <session> log <run> [--guard <label>]", "example": "ci violet log 39384922516 --guard lint_test"},
     ]},
@@ -257,6 +257,7 @@ TOOLS = {
     ]},
     "rotate": {"current": True, "forms": [
         {"topic": None, "usage": "[--as <harness/account>] [--doing <text>] [--provider <provider>] [--provider-session <id>] [--pid <pid>] [session]", "example": "rotate --current"},
+        {"topic": "--launch", "usage": "--launch <session>", "example": "rotate --launch amber"},
     ]},
     "say": {"verb": "say", "forms": [
         {"topic": None, "usage": "[--inform] [--to <peer>] " + _SPEAKER_USAGE + " <session> <text|-> [--retry=<id>]", "example": "say --to amber violet please-review"},

@@ -600,6 +600,25 @@ function surfaceRefused($: EngineInterface, why: string) {
   debug($, `2mw2lt: ${why}`)
 }
 
+// launchBearer is this launch's bearer as its agent keeps it now, '' for a session that is no launch,
+// and null for a launch whose bearer file cannot be read, which is sent on nothing in its place.
+// STEERING_LAUNCH_BEARER, the bearer itself, is read only where no file is named: an agent before
+// #11546 set it, and none does now.
+async function launchBearer($: EngineInterface, env: (read: () => Promise<string | undefined>) => Promise<string | undefined>) {
+  const file = await env(() => $.env.get('STEERING_LAUNCH_BEARER_FILE'))
+  if (!file) return await env(() => $.env.get('STEERING_LAUNCH_BEARER')) ?? ''
+  const held = await $.fs.read(file).then(t => String(t).trim(), () => '')
+  if (held) return held
+  debug($, `2mw2lt: this launch's bearer file ${file} could not be read`)
+  return null
+}
+
+// bearerMoved is whether this launch's bearer file now holds another bearer than held.
+async function bearerMoved($: EngineInterface, held: string) {
+  const now = await launchBearer($, async read => read().catch(() => undefined))
+  return !!now && now !== held
+}
+
 async function agentOf($: EngineInterface, workspace: string) {
   const record = await $.fs.read(`${workspace}/.env`).then(String, () => '')
   const env = async (read: () => Promise<string | undefined>) => read().catch(() => undefined)
@@ -611,8 +630,12 @@ async function agentOf($: EngineInterface, workspace: string) {
   })
   const config = async () => await env(() => $.env.get('CLAUDE_CONFIG_DIR')) || (home ? `${home}/.claude` : '')
   // A sandboxed launch's cage is denied the agent's key (#10265): its hold rides the launch's
-  // bearer, which the agent holds to this session alone, and never the key beside it.
-  const bearer = await env(() => $.env.get('STEERING_LAUNCH_BEARER'))
+  // bearer, which the agent holds to this session alone, and never the key beside it. The agent
+  // keeps it in a file the environment names, never the environment itself (#11546). It is cached with
+  // the agent and read again after a refusal (bearerMoved), so a bearer the agent re-minted is the
+  // next one sent.
+  const bearer = await launchBearer($, env)
+  if (bearer === null) return undefined
   if (bearer) return { base: `http://127.0.0.1:${port}`, key: '', bearer, workspace, config: await config(), cwd: await $.session.root() }
   for (const file of keyFiles) {
     const key = await $.fs.read(file).then(t => String(t).trim(), () => '')
@@ -1286,6 +1309,12 @@ async function holdPolled($: EngineInterface, ps: string, session: string, gen: 
       return { code: null, woke: arm.woke, said: '', refused: arm.refused, session: admitted }
     }
     if (r.status === 404 && typeof body.refused !== 'string') return undefined     // no such route: an older agent
+    // A bearer the agent re-minted (rotate, #11546) is refused for good on the old one: the arm is
+    // armed again, with the agent read afresh and the file's new bearer, never stopped as a refusal.
+    if (r.status === 401 && a.bearer && await bearerMoved($, a.bearer)) {
+      agent = undefined
+      return { code: POLL_UNSERVED, woke: arm.woke, said: "this launch's bearer was re-minted: the hold is armed again on the new one", refused: arm.refused, session: admitted }
+    }
     if (r.status !== 200) {
       // An agent serving other workspaces than this session's is the enrolment's diagnosis, not a
       // moment's (#1073), as hold.py reads it; the door's refusals come decided by the agent.

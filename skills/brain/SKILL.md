@@ -153,6 +153,10 @@ hear first — see [Read the blocked-on line, the ledger and escalations](#read-
   with what it runs. A stuck turn that has also gone silent is told as stuck, not again as stale.
   The snapshot's fleet line says every working session's `last step` age, which tells a long turn
   from a hung one.
+- **`frames-unread-stuck`**: a waking frame is still unread after the automatic wake attempts;
+  `frame`, `issued_at` and `attempts` name what has not reached the session. Unread frames past
+  their bound with no movement mean interrupt and drive: check the session as the step below says,
+  then Esc it from the desk and drive it with the unread frame rather than keeping it on a guess.
 - **`session-upstream`**: a measured model vendor error ended the turn or holds a scheduled retry,
   not proof the session broke. `reason`, `status`, `vendor` and `model` name the safe cause when
   known. A `failed` request waits for another attempt; no automatic retry is implied. A `backoff`
@@ -1640,6 +1644,19 @@ and has no keep. A conflict is never resolved by the platform: it goes to the fo
 drives the card's worker to resolve it. Do not brief a worker to hand-merge a behind passed head
 or to conclude a card whose executor has left: those steps are the platform's now.
 
+**Check before you keep.** On `frames-unread-stuck`, `session-stuck`, `session-stale` or
+`session-quiet`, look before deciding. Read the session's pane or vitals; its current tool and
+`tool_since`; whether each background agent or task's transcript, token or step progress is moving;
+and, on its own pull request, the latest gate verdict and CI conclusion. A background agent's
+displayed token total alone is not progress: check its transcript's newest entry and write time.
+Read the pull request even when the session looks busy: a verdict or green run already waiting to
+be read is the work it owes next.
+
+A keep needs evidence of progress, never a guess. Name what moved and when in its reason; "most
+likely a gate or CI wait" is not evidence. Unread frames past their bound with no movement mean
+interrupt and drive: Esc the session from the desk, then relay the unread frame. A false alarm is
+cheap; a session left stuck is not.
+
 **The foreman** is the platform's managed judgement on one card. It drives a worker with the step
 the card owes, wakes or interrupts a session silent or stuck past its bound, relaunches a dead
 executor's card from its checkpoint, classifies a red as the change or a flake, lifts one round
@@ -1779,6 +1796,21 @@ It is refused, each under its own check and with the count that held it, while t
 action of yours is bound to a login of it (`machine-removal-epoch-bound`, `-offer-bound`,
 `-card-bound`, `-action-bound`): retire or hand those on first. It is also refused unless the
 team's owner registered every login of the host (`machine-removal-host-not-owned`).
+
+A machine keeps the sandbox of an ended session whose work it could not prove published, and says
+each one with why in `/machines` (`sandbox.held`). Once nothing in it is wanted, ask for it to be
+disposed of, on the owner's behalf. Disposal deletes the work in the image for good, so publish what
+is worth keeping first:
+
+```bash
+"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/rest.py" --lease --post "/sandboxes/<launch>/disposal" \
+  --json '{}' --key <uuid>
+```
+
+It is refused for a launch no machine of the workspace names as held (`sandbox-disposal-not-held`).
+The machine takes the request on its next census and keeps its own refusals: one it refuses stays
+listed, with `disposal refused:` and why beside the reason, and is tried again each census.
+`sandbox_disposing` names the ones asked and still held.
 
 ## Read the settings
 
@@ -2064,11 +2096,18 @@ that are not there already, so they survive this session.
   lists each open one as `<owner|brain> <id> <what>`, from either door. The brain's rows (recommendations, inbox lines, blocks, escalated
   directives, failed deliveries, waiting dialogs, and `unheard:` says a worker sent while nobody held the seat) are yours, and nobody else sees them while you hold the seat.
   A waiting dialog is a session sitting at a question or a permission prompt. Answer it with
-  `respond: token @lease <session> <need> deny|esc|answer <option label>[; …] because <why>`: deny a call you would
-  not run (the session reads your reason and goes on; on a dialog that names no call, deny ends its turn as esc does), esc to end its turn on it, or answer a
+  `respond: token @lease <session> <need> allow <command> | deny | esc | answer <option label>[; …] because <why>`: allow, once, a shell
+  command the session's card plainly needs and least privilege covers (a read, a git or grep in its own worktree,
+  a test run); deny what reaches outside its worktree or machine, or touches credentials, production
+  or another person's work (the session reads your reason and goes on; on a dialog that names no call, deny ends its turn as esc does), esc to end its turn on it, or answer a
   question with the options it drew (a label carrying `;` or a space `because` touches percent-encodes
-  it: `%3B`, `%20`; a `%` is `%25`). You never allow a permission: one you would allow, promote with
-  that recommendation, and the owner answers it from the desk. Otherwise wake it, or dispose of it
+  it: `%3B`, `%20`; a `%` is `%25`). An allow is once, never always, and the owner audits each by
+  the reason you give. Write the command byte for byte as the dialog shows it, read whole with
+  `rest.py --lease '/needs?audience=seat'` (a backlog line folds whitespace and cuts long ones): the
+  session's hook allows the call only when it runs exactly that, and a command that differs is refused
+  `answer-allow-differs`; a ` because ` inside the command writes its space `%20`. A dialog the harness
+  cut short cannot be allowed, nor another tool's. Promote, with your recommendation, only what is genuinely the owner's to decide:
+  irreversible, security-sensitive or outward-facing. Otherwise wake it, or dispose of it
   citing when its row says the session was last seen, or promote it with the answer you recommend. The daemon closes one itself, naming the rule, when the session's turn ends or it
   takes a new prompt.
   On every sweep, act on each with your own verbs (`relay:`, `wake:`, `card:`), then close it

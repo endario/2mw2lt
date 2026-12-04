@@ -37,6 +37,18 @@ WorkspaceDTO = typing.TypedDict("WorkspaceDTO", {
     "state": "str",
     "address": "str",
     "formerly": "typing.NotRequired[list[str] | None]",
+    "name": "typing.NotRequired[str]",
+    "repositories": "typing.NotRequired[list[WorkspaceRepositoryDTO] | None]",
+    "charter": "typing.NotRequired[str]",
+})
+
+# WorkspaceRepositoryDTO is one repository a workspace wants: the want's own id, which releases it;
+# the repository by name and by GitHub's id once known; and whether a live source reads it.
+WorkspaceRepositoryDTO = typing.TypedDict("WorkspaceRepositoryDTO", {
+    "id": "str",
+    "repository": "str",
+    "repository_id": "typing.NotRequired[int]",
+    "held": "bool",
 })
 
 CollaborationDTO = typing.TypedDict("CollaborationDTO", {
@@ -788,14 +800,15 @@ ActionBody = typing.TypedDict("ActionBody", {
     "seat_generation": "typing.NotRequired[int | None]",
 })
 
-# SeatDialogAnswer is the seat's answer to the dialog a Need of the session names (doc 212): it denies
-# the call, ends the turn on it (esc), or answers a question with labels chosen among its drawn
-# options, one per question in the order asked. It never allows a permission and writes no text:
-# its reason is the action's own.
+# SeatDialogAnswer is the seat's answer to the dialog a Need of the session names (doc 212): it allows
+# the shell command it writes out, once, denies the call, ends the turn on it (esc), or answers a
+# question with labels chosen among its drawn options, one per question in the order asked. It never
+# allows always: its reason is the action's own.
 SeatDialogAnswer = typing.TypedDict("SeatDialogAnswer", {
     "need": "str",
     "choice": "str",
     "labels": "typing.NotRequired[list[str] | None]",
+    "command": "typing.NotRequired[str]",
 })
 
 # ActionAnswer is the action recorded, and its state when answered.
@@ -1283,6 +1296,17 @@ AgentReadingBody = typing.TypedDict("AgentReadingBody", {
     "reading": "SessionReading",
 })
 
+# BackgroundProgress is one running background task's own clocks, and whether the session's main
+# thread waits on it. Ids and timestamps only: no prompt, command or output content crosses the wire.
+BackgroundProgress = typing.TypedDict("BackgroundProgress", {
+    "id": "str",
+    "kind": "str",
+    "active_at": "str",
+    "step_at": "str",
+    "blocked": "bool",
+    "in_tool": "typing.NotRequired[bool]",
+})
+
 # SessionReading is one reading of a session: the provider session it was read from, when, and the
 # model, effort, turn and context it names. Turn is open, ended or aborted. Directory is the label of
 # the config directory the machine found the session's transcript under, absent where it read none.
@@ -1314,6 +1338,7 @@ SessionReading = typing.TypedDict("SessionReading", {
     "directory": "typing.NotRequired[str]",
     "leased": "typing.NotRequired[bool]",
     "background": "typing.NotRequired[int | None]",
+    "background_progress": "typing.NotRequired[list[BackgroundProgress] | None]",
     "pending_frames": "list[str] | None",
     "flight": "typing.NotRequired[ReadingFlight | None]",
     "capabilities": "typing.NotRequired[list[str] | None]",
@@ -1621,6 +1646,7 @@ StreamLaunch = typing.TypedDict("StreamLaunch", {
     "window": "typing.NotRequired[bool]",
     "prove_model": "typing.NotRequired[list[str] | None]",
     "forge": "typing.NotRequired[str]",
+    "card": "typing.NotRequired[str]",
     "deadline_at": "typing.NotRequired[str]",
     "repo": "typing.NotRequired[str]",
     "repo_id": "typing.NotRequired[int]",
@@ -1714,6 +1740,7 @@ MachineAction = typing.TypedDict("MachineAction", {
     "answers": "typing.NotRequired[dict[str, str]]",
     "choose": "typing.NotRequired[list[str] | None]",
     "always": "typing.NotRequired[bool]",
+    "command": "typing.NotRequired[str]",
 })
 
 # RetireAction is what a retire carries: the worker, pinned to its incarnation on this machine, the
@@ -1785,6 +1812,7 @@ StreamWake = typing.TypedDict("StreamWake", {
     "answers": "typing.NotRequired[dict[str, str]]",
     "choose": "typing.NotRequired[list[str] | None]",
     "always": "typing.NotRequired[bool]",
+    "command": "typing.NotRequired[str]",
 })
 
 # StreamAccountExport is a move's export offered to the source machine, by the action it answers:
@@ -1865,6 +1893,7 @@ StreamControl = typing.TypedDict("StreamControl", {
     "answers": "typing.NotRequired[dict[str, str]]",
     "choose": "typing.NotRequired[list[str] | None]",
     "always": "typing.NotRequired[bool]",
+    "command": "typing.NotRequired[str]",
 })
 
 # StreamRehome is a rehome, by its id.
@@ -1920,6 +1949,7 @@ StreamRehome = typing.TypedDict("StreamRehome", {
     "answers": "typing.NotRequired[dict[str, str]]",
     "choose": "typing.NotRequired[list[str] | None]",
     "always": "typing.NotRequired[bool]",
+    "command": "typing.NotRequired[str]",
 })
 
 # StreamPark is a park, by its id.
@@ -1975,6 +2005,7 @@ StreamPark = typing.TypedDict("StreamPark", {
     "answers": "typing.NotRequired[dict[str, str]]",
     "choose": "typing.NotRequired[list[str] | None]",
     "always": "typing.NotRequired[bool]",
+    "command": "typing.NotRequired[str]",
 })
 
 # StreamPrompt is a prompt, by its id.
@@ -2030,6 +2061,7 @@ StreamPrompt = typing.TypedDict("StreamPrompt", {
     "answers": "typing.NotRequired[dict[str, str]]",
     "choose": "typing.NotRequired[list[str] | None]",
     "always": "typing.NotRequired[bool]",
+    "command": "typing.NotRequired[str]",
 })
 
 # StreamAnswer is a desk answer to a dialog, by its id.
@@ -2085,6 +2117,7 @@ StreamAnswer = typing.TypedDict("StreamAnswer", {
     "answers": "typing.NotRequired[dict[str, str]]",
     "choose": "typing.NotRequired[list[str] | None]",
     "always": "typing.NotRequired[bool]",
+    "command": "typing.NotRequired[str]",
 })
 
 # StreamInterrupt is an interrupt, by its id.
@@ -2140,6 +2173,7 @@ StreamInterrupt = typing.TypedDict("StreamInterrupt", {
     "answers": "typing.NotRequired[dict[str, str]]",
     "choose": "typing.NotRequired[list[str] | None]",
     "always": "typing.NotRequired[bool]",
+    "command": "typing.NotRequired[str]",
 })
 
 # StreamRetire is a retire, by its id.
@@ -2283,12 +2317,18 @@ AgentModelAnswer = typing.TypedDict("AgentModelAnswer", {
     "status": "str",
 })
 
-# AgentJudgesBody is the body of POST /steering/agent/judges: the judges this machine runs, and
-# how it may be placed.
+# AgentJudgesBody is the body of POST /steering/agent/judges: the judges this machine runs, how it
+# may be placed, the gate environments it prepares, the model-call protocol it answers, and each
+# condition it cannot meet (doc 222). An empty environments list is none prepared, and null is
+# unknown. An empty unmet list is every condition met, and null leaves the conditions the door
+# holds standing.
 AgentJudgesBody = typing.TypedDict("AgentJudgesBody", {
     "uplink": "str",
     "judges": "list[str] | None",
     "placement": "AgentPlacement",
+    "environments": "list[str] | None",
+    "model_call": "typing.NotRequired[int]",
+    "unmet": "list[MachineUnmet] | None",
 })
 
 # AgentPlacement is how many gate runs the machine takes at once, 0 to 256. A machine before
@@ -2545,6 +2585,9 @@ Authority = typing.TypedDict("Authority", {
     "workspace_id": "str",
     "repo": "str",
     "address": "str",
+    "name": "typing.NotRequired[str]",
+    "repositories": "typing.NotRequired[list[WorkspaceRepositoryDTO] | None]",
+    "charter": "typing.NotRequired[str]",
 })
 
 # AgentTarget is GET /{team}/{workspace}/steering/agent/target: the agent release the door tells its
@@ -3185,6 +3228,61 @@ CheckpointList = typing.TypedDict("CheckpointList", {
     "checkpoints": "list[CheckpointDTO] | None",
 })
 
+# StreamCIRunner offers a runner to the machine (design §2.3, placed): the runner's row, its class
+# and name, and the VM it boots for a Linux job. It carries no secret: the agent that accepts pulls
+# the JIT config on POST …/agent/ci/runner, naming the offer and the runner. DeadlineAt is when the
+# offer lapses unpulled, an RFC 3339 UTC time.
+StreamCIRunner = typing.TypedDict("StreamCIRunner", {
+    "kind": "str",
+    "id": "str",
+    "runner": "str",
+    "class": "str",
+    "name": "str",
+    "vm": "typing.NotRequired[CIVMSize | None]",
+    "deadline_at": "str",
+})
+
+# CIVMSize is a Linux runner's VM, from the host's ci.linux settings.
+CIVMSize = typing.TypedDict("CIVMSize", {
+    "cpus": "int",
+    "memory_gib": "int",
+    "disk_gib": "int",
+})
+
+# StreamCIStop stops one runner that has no job: it expired, or a fence drains the machine. A busy
+# runner finishes its job whatever this says (design §2.3, drain).
+StreamCIStop = typing.TypedDict("StreamCIStop", {
+    "kind": "str",
+    "id": "str",
+    "runner": "str",
+    "why": "str",
+})
+
+# StreamCITeardown takes a class off the machine, or every class with none named: its idle runners
+# stop, its VMs, layers, cache disks and work trees go, and busy runners finish first (design §2.13).
+StreamCITeardown = typing.TypedDict("StreamCITeardown", {
+    "kind": "str",
+    "id": "str",
+    "class": "typing.NotRequired[str]",
+    "why": "str",
+})
+
+# CIRunnerRequest is the agent's pull of an offered runner's JIT config, on its uplink: the offer it
+# accepted and the runner that offer named. The pull is single-use and bound to that offer, the
+# machine it was offered to and a live runner; any other pull is refused under its own check.
+CIRunnerRequest = typing.TypedDict("CIRunnerRequest", {
+    "uplink": "str",
+    "offer": "str",
+    "runner": "str",
+})
+
+# CIRunnerAnswer is the runner's JIT config, which the agent hands ci-host and nothing else: answered
+# with no-store, never logged, never in an argument list. Name is the runner's as GitHub registered it.
+CIRunnerAnswer = typing.TypedDict("CIRunnerAnswer", {
+    "name": "str",
+    "jit_config": "str",
+})
+
 # CollaboratorSelf is a collaborator's own reach in one workspace: who it is shown as, and what its
 # live grants there open.
 CollaboratorSelf = typing.TypedDict("CollaboratorSelf", {
@@ -3356,6 +3454,8 @@ DeploymentReport = typing.TypedDict("DeploymentReport", {
     "environment": "str",
     "state": "str",
     "deployment": "typing.NotRequired[int]",
+    "repo": "typing.NotRequired[str]",
+    "repo_id": "typing.NotRequired[int]",
 })
 
 # DeploymentReportAnswer names the GitHub Deployment the report was recorded on, for the next report to carry.
@@ -4382,6 +4482,61 @@ GateBenchShadow = typing.TypedDict("GateBenchShadow", {
     "timeouts_widened": "int",
 })
 
+# HostShare is the body of POST /api/v1/hosts/{host}/co-owners: the host's owner shares the machine
+# with a GitHub account, by its numeric id and the login the console resolved it to (doc 218 §5.2).
+HostShare = typing.TypedDict("HostShare", {
+    "github_id": "int",
+    "login": "str",
+})
+
+# HostCoOwner is one open share of a host: the login it names, the subject's own once they signed
+# in, and whether they have. A share's answer is the share as it stands.
+HostCoOwner = typing.TypedDict("HostCoOwner", {
+    "id": "str",
+    "login": "str",
+    "bound": "bool",
+})
+
+# HostCoOwners is every open share of a host, read by its owner alone.
+HostCoOwners = typing.TypedDict("HostCoOwners", {
+    "co_owners": "list[HostCoOwner] | None",
+})
+
+# HostUnshareAnswer is the answer to DELETE /api/v1/hosts/{host}/co-owners/{id}.
+HostUnshareAnswer = typing.TypedDict("HostUnshareAnswer", {
+    "id": "str",
+    "revoked": "bool",
+})
+
+# HostPlacement is one placement of a host, open or leaving, in whichever team it stands (doc 218 §8):
+# its workspace by repository and address as the console names workspaces, its team's name, what it
+# rests on, its state, and when the host's owner asked for the machine back.
+HostPlacement = typing.TypedDict("HostPlacement", {
+    "id": "str",
+    "team": "str",
+    "team_name": "str",
+    "workspace": "str",
+    "repo": "str",
+    "address": "str",
+    "basis": "str",
+    "state": "str",
+    "take_back_asked_at": "typing.NotRequired[str | None]",
+})
+
+# HostPlacements is GET /api/v1/hosts/{host}/placements: where the host serves. Its owner reads every
+# placement; a person it is shared with, those they placed (§5.3).
+HostPlacements = typing.TypedDict("HostPlacements", {
+    "placements": "list[HostPlacement] | None",
+})
+
+# HostTakenBack is the answer to POST /api/v1/hosts/{host}/placements/{id}/take-back: the host's owner
+# asked for the machine back from a placement of it in any team. State is asked until that team's
+# drain takes it back, and the placement's own state once it is leaving or has ended.
+HostTakenBack = typing.TypedDict("HostTakenBack", {
+    "placement": "str",
+    "state": "str",
+})
+
 # InterventionBody records an act no platform verb saw, fenced by the seat's generation.
 # The authenticated carrier supplies the actor, never this body.
 InterventionBody = typing.TypedDict("InterventionBody", {
@@ -4716,12 +4871,14 @@ LaunchOffer = typing.TypedDict("LaunchOffer", {
     "window": "typing.NotRequired[bool]",
     "prove_model": "typing.NotRequired[list[str] | None]",
     "forge": "typing.NotRequired[str]",
+    "card": "typing.NotRequired[str]",
     "repo": "typing.NotRequired[str]",
     "repo_id": "typing.NotRequired[int]",
     "default_branch": "typing.NotRequired[str]",
     "served": "typing.NotRequired[bool]",
     "siblings": "typing.NotRequired[list[LaunchSibling] | None]",
     "unread_siblings": "typing.NotRequired[list[str] | None]",
+    "omitted_siblings": "typing.NotRequired[list[str] | None]",
 })
 
 # LaunchSibling is one of the workspace's other sources a launch's offer names: its name now, GitHub's
@@ -4978,6 +5135,7 @@ FleetCensus = typing.TypedDict("FleetCensus", {
     "unaccounted": "typing.NotRequired[list[str] | None]",
     "rehomes": "typing.NotRequired[list[str] | None]",
     "places_by_repository": "typing.NotRequired[bool]",
+    "serves_folders": "typing.NotRequired[bool]",
     "expires_at": "str",
     "historical": "bool",
 })
@@ -5000,6 +5158,7 @@ FleetSource = typing.TypedDict("FleetSource", {
     "offers": "typing.NotRequired[list[FleetOffer] | None]",
     "no_account": "typing.NotRequired[list[FleetNoAccount] | None]",
     "unlaunchable": "typing.NotRequired[list[FleetUnlaunchable] | None]",
+    "unmet": "typing.NotRequired[list[FleetUnmet] | None]",
     "key_fingerprint": "typing.NotRequired[str | None]",
     "session_kit": "typing.NotRequired[FleetSessionKit | None]",
 })
@@ -5039,6 +5198,15 @@ FleetUnlaunchable = typing.TypedDict("FleetUnlaunchable", {
     "registration": "str",
 })
 
+# FleetUnmet is one condition a machine's judges report said it cannot meet, `environment:<kind>` or
+# `judge:<vendor>`, its one cause, since when it first did, and which registration said (doc 222).
+FleetUnmet = typing.TypedDict("FleetUnmet", {
+    "condition": "str",
+    "cause": "str",
+    "since": "str",
+    "registration": "str",
+})
+
 FleetCheckout = typing.TypedDict("FleetCheckout", {
     "state": "str",
     "repo": "str",
@@ -5063,6 +5231,9 @@ FleetMachine = typing.TypedDict("FleetMachine", {
     "mine": "bool",
     "linked_at": "str | None",
     "sandbox": "typing.NotRequired[MachineSandbox | None]",
+    "sandbox_disposing": "typing.NotRequired[list[str] | None]",
+    "nested": "typing.NotRequired[list[str] | None]",
+    "nested_omitted": "typing.NotRequired[int]",
 })
 
 # MachineState is a machine's liveness as coordination reads it from what its agent already sends
@@ -5105,23 +5276,36 @@ MachinePlacementRequest = typing.TypedDict("MachinePlacementRequest", {
 # it drains after a take-back; left, withdrawn, lapsed and refused end it, and a refused one names its
 # Check. Machine is the registration it is shown by: the one it was placed from until it serves here,
 # this workspace's own after. Sessions counts the work of this workspace a leaving machine still runs.
+# Basis is what it rests on (doc 218 §4): team, owner or share.
+# ClaimedAt, PreparedAt and SettledAt date the join's stages that were recorded: the claim, the
+# machine's report that the workspace is set up, and the refusal or end. Claimed says a claim was
+# made, which a placement claimed before ClaimedAt was recorded shows without its time. Words is
+# Check's sentence.
 MachinePlacement = typing.TypedDict("MachinePlacement", {
     "id": "str",
     "machine": "str",
     "name": "str | None",
     "state": "str",
+    "basis": "str",
     "check": "typing.NotRequired[str]",
+    "words": "typing.NotRequired[str]",
     "sessions": "int",
     "placed_at": "str",
     "deadline": "typing.NotRequired[str | None]",
+    "claimed": "typing.NotRequired[bool]",
+    "claimed_at": "typing.NotRequired[str | None]",
+    "prepared_at": "typing.NotRequired[str | None]",
+    "settled_at": "typing.NotRequired[str | None]",
 })
 
 # MachinePlacementCandidate is a machine the owner may place in the workspace: its registration in
-# the team, its name and its liveness there.
+# the team, its name and its liveness there. Basis is what its placement would rest on (doc 218 §4):
+# team, owner or share.
 MachinePlacementCandidate = typing.TypedDict("MachinePlacementCandidate", {
     "machine": "str",
     "name": "str | None",
     "state": "MachineState",
+    "basis": "str",
 })
 
 # MachinePlacements is GET /machine-placements: the workspace's recent placements, newest first,
@@ -5215,6 +5399,14 @@ WorkspaceJoinReceipt = typing.TypedDict("WorkspaceJoinReceipt", {
     "uplink": "str",
     "id": "str",
     "result": "WorkspaceJoinAnswer",
+})
+
+# WorkspaceJoinProgress is the machine reporting a step of a join it claimed, on the link that carried
+# it. A report, never a step of the join: the join goes on whether it lands or not.
+WorkspaceJoinProgress = typing.TypedDict("WorkspaceJoinProgress", {
+    "uplink": "str",
+    "id": "str",
+    "step": "str",
 })
 
 # WorkspaceLeaveAnswer acknowledges a leave: status "leaving".
@@ -5359,6 +5551,10 @@ MachineRemovalAnswer = typing.TypedDict("MachineRemovalAnswer", {
 # the agent posts it again (key-account-move design §Machine keys); absent when the answering door
 # predates machine keys.
 #
+# SandboxDisposals is the census's too: the launches among those it named as held whose sandbox the
+# owner or the seat asked to be disposed of (doc 209 §4.7). Absent when none, when the door could not
+# read them, or predates them; a machine that predates them ignores it.
+#
 # HeldBranches is the census's too: the branches of the census's repository that a session enrolled
 # now executes a card on, whose worktrees the machine's reaper keeps. Absent when the door could not
 # read them, or predates them; empty when nothing is held.
@@ -5366,6 +5562,7 @@ MachineReportAnswer = typing.TypedDict("MachineReportAnswer", {
     "status": "str",
     "machine_key": "typing.NotRequired[str]",
     "held_branches": "typing.NotRequired[list[str] | None]",
+    "sandbox_disposals": "typing.NotRequired[list[str] | None]",
 })
 
 # MachineSandbox is what a machine's census says of its sandboxing (doc 209 §4.3). Enabled says
@@ -5419,6 +5616,14 @@ SandboxTokenAnswer = typing.TypedDict("SandboxTokenAnswer", {
     "expires_at": "str",
     "repository": "str",
     "repository_id": "int",
+})
+
+# MachineUnmet is one condition a machine offering judges says it cannot meet, with its cause (doc
+# 222): an environment kind it cannot prepare, `environment:<kind>`, or a judge it withholds,
+# `judge:<vendor>`.
+MachineUnmet = typing.TypedDict("MachineUnmet", {
+    "condition": "str",
+    "cause": "str",
 })
 
 # MainMergeCICost is an owner-pulled reading, derived from existing executor writes and GitHub
@@ -5750,10 +5955,57 @@ InstallationReleaseAnswer = typing.TypedDict("InstallationReleaseAnswer", {
     "replayed": "typing.NotRequired[bool]",
 })
 
-# WorkspaceCreateBody installs a new repository for a team: the repository the workspace serves,
-# which is its name and suggests the slug its address takes.
+# WorkspaceCreateBody makes a team's workspace (#11130, stage 2 design S3): its name, a label that
+# suggests the slug its address takes; the repositories it wants, each with GitHub's id where known;
+# and home, the repository a classic workspace is made for. A body without home is a folder, refused
+# folder-unserved until the release that serves folders. The old body names only repository, read
+# as a classic create of it.
 WorkspaceCreateBody = typing.TypedDict("WorkspaceCreateBody", {
+    "repository": "typing.NotRequired[str]",
+    "name": "typing.NotRequired[str]",
+    "repositories": "typing.NotRequired[list[WorkspaceRepositoryBody] | None]",
+    "home": "typing.NotRequired[str]",
+})
+
+# RepositoriesBody wants more repositories for a workspace, the owner's or the seat's (#11130, stage 2
+# design S3); RepositoriesAnswer is every live want after it.
+RepositoriesBody = typing.TypedDict("RepositoriesBody", {
+    "repositories": "list[WorkspaceRepositoryBody] | None",
+})
+
+RepositoriesAnswer = typing.TypedDict("RepositoriesAnswer", {
+    "repositories": "list[WorkspaceRepositoryDTO] | None",
+    "replayed": "typing.NotRequired[bool]",
+    "position": "int",
+})
+
+# RepositoryReleaseAnswer is a want released by its own id, the owner's alone; the source reading it
+# is retired in the same command.
+RepositoryReleaseAnswer = typing.TypedDict("RepositoryReleaseAnswer", {
+    "want": "str",
+    "status": "str",
+    "replayed": "typing.NotRequired[bool]",
+    "position": "int",
+})
+
+# RepositoryCharterBody chooses a live want as the workspace's charter, the owner's or the seat's;
+# RepositoryCharterAnswer is the choice kept on that want and bound while its source is live.
+RepositoryCharterBody = typing.TypedDict("RepositoryCharterBody", {
+    "want": "str",
+})
+
+RepositoryCharterAnswer = typing.TypedDict("RepositoryCharterAnswer", {
+    "want": "str",
+    "status": "str",
+    "replayed": "typing.NotRequired[bool]",
+    "position": "int",
+})
+
+# WorkspaceRepositoryBody is one repository a workspace is to want, with GitHub's id where the
+# client read it.
+WorkspaceRepositoryBody = typing.TypedDict("WorkspaceRepositoryBody", {
     "repository": "str",
+    "repository_id": "typing.NotRequired[int]",
 })
 
 # WorkspaceCreateAnswer is the new workspace as access lists it, and its source: "registered" when
@@ -5841,6 +6093,32 @@ InstallationHeld = typing.TypedDict("InstallationHeld", {
     "repository": "typing.NotRequired[str]",
     "refused": "typing.NotRequired[InstallationRefused | None]",
     "reconciling": "typing.NotRequired[InstallationReconciling | None]",
+    "waiting": "typing.NotRequired[InstallationWaiting | None]",
+})
+
+# WorkspaceRepositories is where each repository a workspace wants stands (stage 2 design S4).
+WorkspaceRepositories = typing.TypedDict("WorkspaceRepositories", {
+    "repositories": "list[WorkspaceRepositoryStanding] | None",
+})
+
+# WorkspaceRepositoryStanding is one want: held, waiting and why, or refused and on what.
+WorkspaceRepositoryStanding = typing.TypedDict("WorkspaceRepositoryStanding", {
+    "id": "str",
+    "repository": "str",
+    "repository_id": "typing.NotRequired[int]",
+    "state": "str",
+    "installation_id": "typing.NotRequired[int]",
+    "why": "typing.NotRequired[str]",
+    "check": "typing.NotRequired[str]",
+    "approver": "typing.NotRequired[str]",
+})
+
+# InstallationWaiting is what a repository not yet held waits on.
+InstallationWaiting = typing.TypedDict("InstallationWaiting", {
+    "check": "str",
+    "approver": "typing.NotRequired[str]",
+    "account": "typing.NotRequired[str]",
+    "installation_id": "typing.NotRequired[int]",
 })
 
 # InstallationReconciling is where the webhook's reconcile of an installation stands.
@@ -6404,6 +6682,14 @@ RoomPage = typing.TypedDict("RoomPage", {
     "head": "bool",
 })
 
+# SandboxDisposalAnswer is the seat's or the team owner's request that a kept sandbox be disposed of,
+# as it now stands: requested until the machine's census stops naming the launch as held.
+SandboxDisposalAnswer = typing.TypedDict("SandboxDisposalAnswer", {
+    "launch": "str",
+    "status": "str",
+    "replayed": "bool",
+})
+
 # SayBody is the body of POST /sessions/{session}/says (go-session-say-design.md decision 7): the
 # speaker's own occurrence, the session it speaks to (none for the brain) and its words.
 SayBody = typing.TypedDict("SayBody", {
@@ -6456,9 +6742,14 @@ DueRead = typing.TypedDict("DueRead", {
     "why": "typing.NotRequired[str]",
 })
 
-# SessionForgeTokenRequest asks for the session's GitHub token. It names nothing: the repository is
-# the one the session works in and the permissions doc 181's, never the caller's.
-SessionForgeTokenRequest = typing.TypedDict("SessionForgeTokenRequest", {})
+# SessionForgeTokenRequest asks for the session's GitHub token, with doc 181's permissions, never the
+# caller's. A session no launch started may name the repository of the checkout it works in, by
+# GitHub's id where it has one (stage 2 design S6); a launched session's repository is its launch's
+# whatever it names, and one naming none is given the workspace's own.
+SessionForgeTokenRequest = typing.TypedDict("SessionForgeTokenRequest", {
+    "repo": "typing.NotRequired[str]",
+    "repo_id": "typing.NotRequired[int]",
+})
 
 # SessionForgeTokenAnswer is an App installation token for the repository the session works in, and
 # the seconds of life it had when answered: its launch's card's repository, by the id the launch
@@ -6472,7 +6763,7 @@ SessionForgeTokenAnswer = typing.TypedDict("SessionForgeTokenAnswer", {
 # KitTool is one tool of a machine's session kit as its census reported it (doc 201): the tool's
 # name, the first line of its own version answer, and where it stands — "kit" (the agent's pinned
 # install, linked in), "host" (an install of the machine's own, which the kit never shadows) or
-# "missing". A machine-local fact, as LauncherNoAccount is: it keys nothing and composes with
+# "missing", or "unverified" when a found binary's version probe timed out. A machine-local fact, as LauncherNoAccount is: it keys nothing and composes with
 # nothing across machines.
 KitTool = typing.TypedDict("KitTool", {
     "tool": "str",
@@ -6927,6 +7218,7 @@ SessionVitals = typing.TypedDict("SessionVitals", {
     "context": "SessionContext",
     "entrypoint": "str | None",
     "background": "int | None",
+    "background_progress": "typing.NotRequired[list[BackgroundProgress] | None]",
     "tool": "str | None",
     "tool_since": "str | None",
     "thinking_since": "str | None",
@@ -8981,6 +9273,7 @@ WorkerCensus = typing.TypedDict("WorkerCensus", {
     "unaccounted": "typing.NotRequired[list[str] | None]",
     "rehomes": "typing.NotRequired[list[str] | None]",
     "places_by_repository": "typing.NotRequired[bool]",
+    "serves_folders": "typing.NotRequired[bool]",
 })
 
 # CensusRuntime is one process a version-2 census names.
@@ -9020,6 +9313,8 @@ WorkerCensusBody = typing.TypedDict("WorkerCensusBody", {
     "rehome_protocol": "typing.NotRequired[int]",
     "rehome_imports": "typing.NotRequired[list[str] | None]",
     "rehome_harness": "typing.NotRequired[int]",
+    "nested": "typing.NotRequired[list[str] | None]",
+    "nested_omitted": "typing.NotRequired[int]",
 })
 
 # HarnessSpend is the account an account-free launch of one harness would spend on this machine
@@ -9076,6 +9371,11 @@ RESERVED_TEAM_SLUGS = frozenset({"alpha", "api", "billing", "connect", "consent"
 ROUTES = frozenset({
     "GET /api/v1/access",
     "GET /api/v1/csrf",
+    "GET /api/v1/hosts/{host}/co-owners",
+    "POST /api/v1/hosts/{host}/co-owners",
+    "DELETE /api/v1/hosts/{host}/co-owners/{id}",
+    "GET /api/v1/hosts/{host}/placements",
+    "POST /api/v1/hosts/{host}/placements/{id}/take-back",
     "GET /api/v1/hosts/{host}/settings",
     "GET /api/v1/hosts/{host}/settings/{key}",
     "POST /api/v1/hosts/{host}/settings/{key}",
@@ -9121,6 +9421,7 @@ ROUTES = frozenset({
     "POST /api/v1/teams/{team}/settings/{key}",
     "POST /api/v1/teams/{team}/slug",
     "POST /api/v1/teams/{team}/workspaces",
+    "GET /api/v1/teams/{team}/workspaces/{id}/repositories",
     "POST /billing/hook",
     "POST /forge/hook",
     "GET /healthz",
@@ -9187,6 +9488,7 @@ ROUTES = frozenset({
     "POST /{team}/{workspace}/api/v1/cards/{card}/triage",
     "POST /{team}/{workspace}/api/v1/cards/{card}/unconclusion",
     "POST /{team}/{workspace}/api/v1/cards/{card}/unlinks",
+    "PUT /{team}/{workspace}/api/v1/charter",
     "POST /{team}/{workspace}/api/v1/checkpoints",
     "GET /{team}/{workspace}/api/v1/checkpoints/{checkpoint}",
     "GET /{team}/{workspace}/api/v1/collaborator",
@@ -9294,6 +9596,8 @@ ROUTES = frozenset({
     "POST /{team}/{workspace}/api/v1/push/subscriptions/{subscription}/revocation",
     "POST /{team}/{workspace}/api/v1/push/subscriptions/{subscription}/tests",
     "GET /{team}/{workspace}/api/v1/releases",
+    "POST /{team}/{workspace}/api/v1/repositories",
+    "DELETE /{team}/{workspace}/api/v1/repositories/{want}",
     "GET /{team}/{workspace}/api/v1/retires",
     "GET /{team}/{workspace}/api/v1/rooms",
     "POST /{team}/{workspace}/api/v1/rooms",
@@ -9307,6 +9611,7 @@ ROUTES = frozenset({
     "POST /{team}/{workspace}/api/v1/rulings",
     "GET /{team}/{workspace}/api/v1/rulings/{ruling}",
     "POST /{team}/{workspace}/api/v1/rulings/{ruling}/transitions",
+    "POST /{team}/{workspace}/api/v1/sandboxes/{launch}/disposal",
     "GET /{team}/{workspace}/api/v1/seat",
     "POST /{team}/{workspace}/api/v1/seat/appointment",
     "POST /{team}/{workspace}/api/v1/seat/release",
@@ -9382,6 +9687,7 @@ ROUTES = frozenset({
     "POST /{team}/{workspace}/steering/agent/attachment",
     "POST /{team}/{workspace}/steering/agent/census",
     "GET /{team}/{workspace}/steering/agent/checkpoint/{session}",
+    "POST /{team}/{workspace}/steering/agent/ci/runner",
     "POST /{team}/{workspace}/steering/agent/command",
     "POST /{team}/{workspace}/steering/agent/commands",
     "POST /{team}/{workspace}/steering/agent/control",
@@ -9431,6 +9737,7 @@ ROUTES = frozenset({
     "POST /{team}/{workspace}/steering/agent/wake-resume",
     "POST /{team}/{workspace}/steering/agent/workspace-join",
     "POST /{team}/{workspace}/steering/agent/workspace-join/claim",
+    "POST /{team}/{workspace}/steering/agent/workspace-join/progress",
     "POST /{team}/{workspace}/steering/agent/workspace-leave",
     "GET /{team}/{workspace}/steering/authorities",
     "POST /{team}/{workspace}/steering/door",
@@ -9494,7 +9801,7 @@ QUERY = {
     "GET /{team}/{workspace}/api/v1/timers": {"limit": None, "next": None},
     "GET /{team}/{workspace}/api/v1/timers/{timer}/firings": {"limit": None, "next": None},
     "GET /{team}/{workspace}/api/v1/work/regroups": {"state": frozenset({"pending"}), "limit": None},
-    "GET /{team}/{workspace}/steering/agent/stream": {"accepts": frozenset({"policy", "watch", "unwatch", "history", "keepalive"})},
+    "GET /{team}/{workspace}/steering/agent/stream": {"accepts": frozenset({"policy", "watch", "unwatch", "history", "keepalive", "ci"})},
 }
 
 

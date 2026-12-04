@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
+import bearer_file
 import runtime_id
 from codex_probe import Refused
 
@@ -938,7 +939,7 @@ def here() -> list[Harness]:
     session another harness answers is that harness's echo, not a second session: ZCode 3.18 exports
     CLAUDE_CODE_SESSION_ID set to its own id. A sandboxed launch's cage lists no process to claim
     from: it is the harness whose runtime its agent witnessed."""
-    if os.environ.get("STEERING_LAUNCH_BEARER"):
+    if bearer_file.launched():
         return _placed_harness()
     claims = [(h, *getattr(h.session_id, "claim", lambda: (h.session_id(), False))())
               for h in HARNESSES.values() if h.exports]

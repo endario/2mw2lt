@@ -154,14 +154,13 @@ def agent_credential_failed(e: Exception) -> Exception:
     return OSError(f"no usable agent credential: {e}")
 
 
-LAUNCH_BEARER = "STEERING_LAUNCH_BEARER"
-
-
 def launch_bearer() -> str | None:
     """The bearer a sandboxed launch's session reaches its door with, through its agent's relay
     (#10265), or None for a session that presents the machine's own credential. Its cage holds no
-    machine credential, so a session holding one sends every door request through the relay."""
-    return os.environ.get(LAUNCH_BEARER) or None
+    machine credential, so a session holding one sends every door request through the relay. Read
+    from the file its agent keeps it in at each call (bearer_file, #11546)."""
+    import bearer_file  # noqa: E402  (steering/, which this module puts on the path)
+    return bearer_file.bearer()
 
 
 def _agent_base() -> str:

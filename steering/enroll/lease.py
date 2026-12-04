@@ -104,12 +104,13 @@ _ACTION = {
     # A park stops an idle session's process and keeps its enrolment, for a wake to resume it.
     "park": re.compile(r"^park:\s*token\s+@lease\s+(?P<to>\S+)(?:\s+until\s+(?P<until>\S+))?\s+because\s+(?P<reason>\S.*?)\s*$", re.S),
 }
-# The seat's answer to a session's waiting dialog (doc 212): a deny, an esc that ends the turn, or a
-# question answered by its drawn options' labels, one per question in order, `; ` between them.
+# The seat's answer to a session's waiting dialog (doc 212): an allow, once, of the shell command it
+# writes out, a deny, an esc that ends the turn, or a question answered by its drawn options' labels,
+# one per question in order, `; ` between them.
 _ACTION["respond"] = re.compile(r"^respond:\s*token\s+@lease\s+(?P<to>\S+)\s+(?P<need>[0-9a-fA-F-]{36})\s+"
-                                r"(?:(?P<choice>deny|esc)|answer\s+(?P<labels>\S.*?))\s+because\s+(?P<reason>\S.*?)\s*$", re.S)
+                                r"(?:(?P<choice>deny|esc)|allow\s+(?P<command>\S.*?)|answer\s+(?P<labels>\S.*?))\s+because\s+(?P<reason>\S.*?)\s*$", re.S)
 _ACTION_USAGE = {
-    "respond": "respond: token @lease <session> <need> deny|esc|answer <option label>[; <option label>...] because <reason>",
+    "respond": "respond: token @lease <session> <need> allow <command> | deny | esc | answer <option label>[; <option label>...] because <reason>",
     "interrupt": "interrupt: token @lease <session> [working] because <reason>",
     "wake": "wake: token @lease <session> because <reason>",
     "control": "control: token @lease <session> effort <level> | model <model> | compact [without checkpoint] because <reason>",
@@ -432,8 +433,17 @@ def _go_action(rec: dict, verb: str, line: str, key: str) -> tuple[int, str, boo
                                        "a space `because` touches is %20, and its own % is %25 — a bare "
                                        f"% or another escape is refused: on Go it is `{_ACTION_USAGE[verb]}`"), False
         labels = [unquote(l) for l in raw]
+        # The command is kept byte for byte, its own whitespace with it: the deciding hook allows only
+        # a call running exactly it. Its escapes are a label's, and whitespace the sentence would take
+        # as its own at either end is written %20 (space), %09 (tab), %0A (newline) or %0D.
+        command = m["command"]
+        if command is not None and re.search(r"%(?!3B|20|25|09|0A|0D)", command, re.IGNORECASE):
+            return 2, refusal.use(verb, "a command encodes only the sentence's separators and whitespace at its ends: "
+                                       "a space is %20, a tab %09, a newline %0A, a carriage return %0D, and its own % is %25: "
+                                       f"on Go it is `{_ACTION_USAGE[verb]}`"), False
         body["kind"] = "answer"
-        body["answer"] = {"need": m["need"].lower(), "choice": m["choice"] or "answer", **({"labels": labels} if labels else {})}
+        body["answer"] = {"need": m["need"].lower(), "choice": m["choice"] or ("allow" if command is not None else "answer"),
+                          **({"labels": labels} if labels else {}), **({"command": unquote(command)} if command is not None else {})}
     if verb in ("interrupt", "rehome") and m["working"]:
         body["interrupt_working"] = True
     if verb == "control":

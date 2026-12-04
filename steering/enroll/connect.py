@@ -30,6 +30,7 @@ from bind import Refused, Unclaimed, bind, incarnation, incarnation_of, pid_arg,
 import machine_harness as harness_mod  # noqa: E402
 from process_probe import Undetermined  # noqa: E402
 import hooks  # noqa: E402
+import bearer_file  # noqa: E402
 import python_floor  # noqa: E402
 import checkout_binding  # noqa: E402
 import holder  # noqa: E402
@@ -62,7 +63,7 @@ STANDING_RULES = """standing rules — every session, however started, works thi
 - announce on the first branch claim: verb.py announce <session> as <account> on <branch> doing "<work>"
 - open the work's pull request as a draft and keep it draft through every gate round
 - mark it ready only after the reviewer's ship it
-- run only the tests your change touches, by name (go test -run 'TestA|TestB' ./pkg/, one test file, one guard), never a whole package, a shard or the suite; push and dispatch anything wider with ci.py run, and keep working while it runs; before you mark it ready or merge it, dispatch ci.py run --merge-scope on your pushed head and have it pass
+- run only the tests your change touches, by name (go test -run 'TestA|TestB' ./pkg/, one test file, one guard), never a whole package, a shard or the suite: those spot-runs and a passed review are the merge gate; when a change is too wide to spot-run, push and dispatch its named parts with ci.py run, and keep working while it runs
 - never deploy and never query production
 - synthetic load (CPU hogs to reproduce a load-failing test) is made only by load.py run --cpus <n> --seconds <s> -- <command>: bounded, its pids recorded, killed by pid and verified gone when the command ends; never hogs of your own started in the background, and never killed by pattern
 - push the repository direct when the plugin's public mirror refuses
@@ -503,7 +504,7 @@ def hand_over_pane(ws: Path, provider: str, psession: str, rid: str, pid: int, p
     its own process tree: the terminal's `TMUX`/`TMUX_PANE` name the pane where the harness
     hands them down, and the harness pid's ancestry finds it on the default server where not."""
     import targeting
-    if os.environ.get("STEERING_LAUNCH_BEARER"):
+    if bearer_file.launched():
         return None     # its agent hands the pane it placed over (handOverLaunch); the cage lists no tree
     # `TMUX` names the server to search, never the pane itself: a harness started from a
     # terminal inside a pane (`code .`) inherits a `TMUX_PANE` its own process is not in, and a

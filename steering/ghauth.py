@@ -15,6 +15,10 @@ class NoIdentity(RuntimeError):
     """The pinned account named no token, so nothing may run as it."""
 
 
+class NoLogin(NoIdentity):
+    """gh is signed in to no account at all."""
+
+
 # git asks `gh` for a GitHub credential, which answers with `GH_TOKEN` when one is set.
 GIT_HELPER = "!gh auth git-credential"
 
@@ -88,7 +92,7 @@ def readable_accounts(repo: str) -> tuple[list[str], dict[str, str]]:
         rows = json.loads(got.stdout)["hosts"].get("github.com", [])
         names = list(dict.fromkeys(row["login"] for row in rows if row.get("login")))
         if not names:
-            raise NoIdentity("gh is signed in to no GitHub account; run `gh auth login`, then run install again")
+            raise NoLogin("gh is signed in to no GitHub account; run `gh auth login`, then run install again")
         readable, refused = [], {}
         for name in names:
             try:

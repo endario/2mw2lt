@@ -24,6 +24,7 @@ import machine_harness as harness  # noqa: E402
 import hooks  # noqa: E402
 from process_probe import Undetermined  # noqa: E402
 import runtime_id  # noqa: E402
+import bearer_file  # noqa: E402
 from local_workspace import required_workspace_root  # noqa: E402
 from ack import records, token_path, valid_token  # noqa: E402
 from verb_help import current_args, error, help_requested, script_help  # noqa: E402
@@ -68,7 +69,7 @@ def ancestry(limit: int = 8) -> list[str]:
     An ancestor that is gone when listed (exit 1, no output) ends the walk; a listing that
     failed some other way is retried, then carried as `<pid> not listed: <why>`. A sandboxed
     launch's cage lists none."""
-    if os.environ.get("STEERING_LAUNCH_BEARER"):
+    if bearer_file.launched():
         return ["    (a sandboxed launch's cage lists no process; its agent names the one it placed)"]
     out, pid = [], os.getpid()
     for _ in range(limit):
@@ -160,7 +161,7 @@ def incarnation_of(psession: str | None = None, pid: int | None = None,
                       + "pass --pid <the harness process>, one of\n" + "\n".join(ancestry()),
                       check="incarnation-process-missing")
     rid = identity(pid, provider, psession)
-    if rid is None and runtime_id.unwitnessed and os.environ.get("STEERING_LAUNCH_BEARER"):
+    if rid is None and runtime_id.unwitnessed and bearer_file.launched():
         raise Refused(f"no runtime id for pid {pid}: {runtime_id.unwitnessed}", check="incarnation-runtime-missing")
     if rid is None:
         raise Refused(f"no runtime id for pid {pid}: it is not the harness process, or this node has no id",

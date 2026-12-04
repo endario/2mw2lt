@@ -2103,9 +2103,13 @@ const holdsLetGo = (w: Parameters<typeof framesFetches>[0]) => framesFetches(w).
 
 // A sandboxed launch's cage is denied the agent's key (#10265): the hold rides the bearer its agent
 // minted for this launch, and never sends a key beside it.
+// Its agent keeps the bearer in a file the environment names, never the environment itself (#11546).
+const BEARER_FILE = '/agent/launch-frames/0123/bearer'
+
 test('a sandboxed launch holds on its bearer, with no agent key', async ($, on) => {
   const bearer = 'launch-bearer-stand-in'
-  const w = world(on, { agent: true, holdRoute: true, proofEnv: { STEERING_LAUNCH_BEARER: bearer }, holdPolls: [admitted()] })
+  const w = world(on, { agent: true, holdRoute: true, proofEnv: { STEERING_LAUNCH_BEARER_FILE: BEARER_FILE }, holdPolls: [admitted()] })
+  w.files.set(BEARER_FILE, bearer + '\n')
   w.agentKey = undefined
   await begin($)
   await w.clock.settle()
@@ -2120,7 +2124,8 @@ test('a sandboxed launch holds on its bearer, with no agent key', async ($, on) 
 // the session's end lets the hold go at once, on the bearer.
 test("a sandboxed launch's live view and hold ride its bearer, and its hold is let go at its end", async ($, on) => {
   const bearer = 'launch-bearer-stand-in'
-  const w = world(on, { agent: true, holdRoute: true, proofEnv: { STEERING_LAUNCH_BEARER: bearer }, holdPolls: [admitted()] })
+  const w = world(on, { agent: true, holdRoute: true, proofEnv: { STEERING_LAUNCH_BEARER_FILE: BEARER_FILE }, holdPolls: [admitted()] })
+  w.files.set(BEARER_FILE, bearer + '\n')
   w.agentKey = undefined
   await begin($)
   await w.clock.settle()
@@ -2131,6 +2136,49 @@ test("a sandboxed launch's live view and hold ride its bearer, and its hold is l
   const gone = framesFetches(w).filter(f => f.method === 'DELETE')
   expect(gone.length).toBe(1)
   expect(gone[0]?.headers.Authorization).toBe(`Bearer ${bearer}`)
+})
+
+// A bearer re-minted mid-hold (rotate, #11546): the old one's poll is refused for good, and the arm
+// is held again on the file's new bearer, with no refusal turn and no reconnect asked.
+test("a re-minted bearer's refusal arms the hold again on the new one", async ($, on) => {
+  let refuse: (p: HoldPoll) => void = () => {}
+  const refused = new Promise<HoldPoll>(resolve => { refuse = resolve })
+  const w = world(on, { agent: true, holdRoute: true, proofEnv: { STEERING_LAUNCH_BEARER_FILE: BEARER_FILE },
+    holdPolls: [admitted(), refused, admitted('h-2')] })
+  w.files.set(BEARER_FILE, 'old-bearer\n')
+  w.agentKey = undefined
+  await begin($)
+  await w.clock.settle()
+  w.files.set(BEARER_FILE, 'new-bearer\n')
+  refuse(poll(401, { refused: "the relay needs a launch's bearer: this bearer is no launch's", retry: false }))
+  await w.clock.settle()
+  await w.clock.advance(5_000)
+  const mine = framesFetches(w).filter(f => f.method !== 'DELETE')
+  expect(mine[0]?.headers.Authorization).toBe('Bearer old-bearer')
+  expect(mine.at(-1)?.headers.Authorization).toBe('Bearer new-bearer')
+  expect(w.submits).toEqual([])
+})
+
+// A launch whose bearer file cannot be read sends nothing: never a key, never a guess.
+test('a sandboxed launch whose bearer file is unread asks its agent nothing', async ($, on) => {
+  const w = world(on, { agent: true, holdRoute: true, proofEnv: { STEERING_LAUNCH_BEARER_FILE: BEARER_FILE }, holdPolls: [admitted()] })
+  w.agentKey = undefined
+  await begin($)
+  await w.clock.settle()
+  expect(framesFetches(w)).toEqual([])
+  expect(w.fetches.some(f => 'Authorization' in f.headers || 'X-Steering-Agent-Key' in f.headers)).toBe(false)
+})
+
+// A launch an agent before #11546 started holds the bearer itself, read only where no file is named.
+test("an older launch's bearer, in its environment, still holds", async ($, on) => {
+  const bearer = 'legacy-bearer'
+  const w = world(on, { agent: true, holdRoute: true, proofEnv: { STEERING_LAUNCH_BEARER: bearer }, holdPolls: [admitted()] })
+  w.agentKey = undefined
+  await begin($)
+  await w.clock.settle()
+  const mine = framesFetches(w)
+  expect(mine.length).toBeGreaterThan(0)
+  expect(mine.every(f => f.headers.Authorization === `Bearer ${bearer}`)).toBe(true)
 })
 
 test('a workspace naming an agent is held as polls: the first admits, and a waking frame points', async ($, on) => {

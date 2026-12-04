@@ -28,3 +28,17 @@ runtime id from this process — nothing to carry.
 
 It rotates only an enrolment minted for this session; name one as the argument to rotate
 another of your own.
+
+**In a sandboxed launch** there is no machine credential to enrol on. What the session holds of its
+agent's is the launch's bearer, so the same command asks the agent to re-mint that bearer. The
+request carries the bearer and the session's own token. The one before then admits nothing, and the
+session keeps working on the new one, which its clients read from the file the agent keeps it in. The
+bearer is never printed and never in the environment. The plugin's hold resumes by itself, so arm
+nothing.
+
+**For a launched session that cannot ask**, re-mint its bearer from the machine, outside any cage,
+on the agent's key:
+
+```bash
+"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/rotate.py" --launch <session>
+```

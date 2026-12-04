@@ -83,6 +83,26 @@ test('every seat tool and timer tool answers a call in its own name', async ($, 
     .toBe(Object.keys(SEAT_TOOLS).length + Object.keys(TIMER_TOOLS).length)
 })
 
+// The seat's allow carries the command byte for byte, for the session's hook to match against the
+// call (doc 212 §3): its sentence is built with the command as given, and a command is refused
+// without an allow, as an allow is without one.
+test('respond builds an allow with its command, and pairs a command with allow alone', async ($, on) => {
+  const w = world(on, { rounds: [{ lines: [], code: 0, hold: never }] })
+  await begin($)
+  await w.clock.settle()
+  const need = '07595200-1740-53dd-9fdf-b1ede1b7b027'
+  const command = "printf '%25s'  a%0A"
+  const got = await $.tool.call({ tool: 'mcp__2mw2lt__respond', session: 'teal', need, choice: 'allow', command, reason: 'the card runs it' } as never) as { deny?: unknown }
+  expect(got.deny).toBe(undefined)
+  expect(w.stdins.at(-1)).toBe(`respond: token @lease teal ${need} allow ${command} because the card runs it`)
+  const before = w.stdins.length
+  for (const args of [{ choice: 'deny', command }, { choice: 'allow' }, { choice: 'allow', command: '' }]) {
+    const refused = await $.tool.call({ tool: 'mcp__2mw2lt__respond', session: 'teal', need, reason: 'r', ...args } as never) as { deny?: unknown }
+    expect(refused.deny !== undefined).toBe(true)
+  }
+  expect(w.stdins.length).toBe(before)
+})
+
 // The coordination's correction takes a card's name, and the card client passes it through; the
 // tool's own enum and one-word value refused it, so a seat could not retitle a card it had scoped.
 test('card_reclassify renames a card, its name passed whole', async ($, on) => {

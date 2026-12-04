@@ -27,6 +27,7 @@ ROOT = Path(os.environ.get("ZCODE_PLUGIN_ROOT") or Path(__file__).resolve().pare
 sys.path.insert(0, str(ROOT / "steering"))
 sys.path.insert(0, str(ROOT / "steering" / "enroll"))
 
+import bearer_file  # noqa: E402
 import holder  # noqa: E402
 from local_workspace import workspace_root  # noqa: E402
 import zcode_binding  # noqa: E402
@@ -86,7 +87,6 @@ def psession_of(payload: dict) -> str | None:
     return env or None
 
 
-LAUNCH_BEARER = "STEERING_LAUNCH_BEARER"
 ENROL_WAIT = 20.0   # with observe's 6s, inside the SessionStart hook's own 30s
 ENROL_FAILED_MAX = 1024   # what the agent reads of it (zcode.EnrolFailedMax)
 
@@ -97,7 +97,11 @@ def enrol_launch(ws: Path, psession: str) -> str | None:
     to enrol the session the binding it just published names, and the connect that turn carries
     finds its session enrolled. None once enrolled, or for a launch with no bearer; otherwise why
     not, which the session is told."""
-    bearer = os.environ.get(LAUNCH_BEARER)
+    import bearer_file  # its agent keeps it in a file, never this environment (#11546)
+    try:
+        bearer = bearer_file.bearer()
+    except OSError as err:
+        return str(err)
     if not bearer:
         return None
     import urllib.error
@@ -148,7 +152,7 @@ def launch_failed(why: str) -> str | None:
     """Says why a sandboxed launch's hook could not have its session enrolled, in ZCode's log of the
     hook's stderr, and answers it for the session; None, saying nothing, outside such a launch, where
     a hook that answers nothing costs a pointer only."""
-    if not os.environ.get(LAUNCH_BEARER):
+    if not bearer_file.launched():
         return None
     why = "2mw2lt: this sandboxed launch's session is not enrolled: " + why
     print(why, file=sys.stderr)
@@ -201,7 +205,7 @@ def main(argv: list[str] | None = None) -> int:
         except ValueError:
             payload = None
         event = event_of(payload) if isinstance(payload, dict) else None
-        if invoked == ["SessionStart"] and event not in (None, "SessionStart") and os.environ.get(LAUNCH_BEARER):
+        if invoked == ["SessionStart"] and event not in (None, "SessionStart") and bearer_file.launched():
             say({"additionalContext": launch_failed(f"the hook was invoked for SessionStart and given a {event}")})
             return 0
         if event is None:
@@ -250,7 +254,7 @@ def main(argv: list[str] | None = None) -> int:
                 # A sandboxed launch's cage runs no ps to walk ancestors with, and a hook is a direct
                 # child of zcode-cli (measured, 4.0.0-49): its parent is the session's process, which
                 # its agent checks outside the cage is the runtime the launch registered.
-                parent = os.getppid() if os.environ.get(LAUNCH_BEARER) else None
+                parent = os.getppid() if bearer_file.launched() else None
                 zcode_binding.publish(ws, psession, str(cwd), pid=parent, proof=proof)
             except Exception as err:
                 # The observation below stands on its own.

@@ -4,12 +4,13 @@ change to the CI pool, and be told the verdict on your stream (documentation/ci/
 A merge to `main` runs the merge tier its paths select — the steering job and the Go parts one
 table names — and a push runs scope only, the queue's group standing for it; the whole suite is
 the nightly's and a release's (documentation/ci/18). A dispatch names its parts — shards, chunks,
-the conformance — and never the whole suite, so `--all` and `all` are refused. The tests your
+the conformance, serve's fence on a real systemd — and never the whole suite, so `--all` and `all`
+are refused. The tests your
 change touches you spot-run where you sit (a test file, a `-run` pattern, one guard); the pool
 takes the parts too wide for that and the guards your OS cannot run. `run --merge-scope` reads
 the branch's change from `main` with the queue's own table and dispatches exactly what its paths
-name: the step every pull request owes on its pushed head before it is marked ready or merged
-(the brain, on the owner's behalf, 2026-11-19). `status` reads a run once; `log` prints a failed
+name: a tool for a change too wide to spot-run, never a required step (the owner, 2026-12-04), and
+refused on a head without a passed 2mw2lt/review. `status` reads a run once; `log` prints a failed
 run's output, cut to one guard's when `--guard` names it. Each goes through
 `gh` on this machine's own credential.
 
@@ -100,6 +101,43 @@ def pushed_head(here: Path, on: str) -> str:
                           capture_output=True, text=True, timeout=10).stdout.strip()
 
 
+REVIEW = "2mw2lt/review"
+
+
+def review_passed(repo: str, at: str) -> str | None:
+    """None when `at` holds a passed 2mw2lt/review, as a commit status (the App's carrier) or a check
+    run, or else what it holds, in words. A merge-scope dispatch is optional, and only after
+    `ship it` (the owner, 2026-12-04): dispatched every round it took half the session pool
+    (documentation/ci/14 §7). This is a gate on the pool's load, not on authority: main
+    still merges only on the App's own check (documentation/steering/162). Only `success` passes: the
+    gate's claim is a passed review, not GitHub's looser required-check rule."""
+    try:
+        runs = gh("api", f"repos/{repo}/commits/{at}/check-runs?check_name={REVIEW.replace('/', '%2F')}&filter=latest")
+        status = gh("api", f"repos/{repo}/commits/{at}/status")
+    except subprocess.TimeoutExpired:
+        return f"GitHub did not answer for its {REVIEW} within 60 seconds"
+    held, unread = [], []
+    for name, read, rows, key, field in (("check runs", runs, "check_runs", "name", "conclusion"),
+                                          ("statuses", status, "statuses", "context", "state")):
+        if read.returncode != 0:
+            unread.append(f"its {name} ({read.stderr.strip()[:160]})")
+            continue
+        try:
+            entries = json.loads(read.stdout).get(rows) or []
+        except (ValueError, AttributeError):
+            unread.append(f"its {name} (an answer that could not be read)")
+            continue
+        for e in entries:
+            if not isinstance(e, dict) or e.get(key) != REVIEW:
+                continue
+            if e.get(field) == "success" and (key == "context" or e.get("status") == "completed"):
+                return None
+            held.append(e.get(field) or e.get("status") or "pending")
+    if unread:
+        return f"GitHub did not answer for {' or '.join(unread)}"
+    return f"its {REVIEW} is {held[0]}" if held else f"it holds no {REVIEW}"
+
+
 def merge_scope(here: Path, at: str) -> tuple[bool, str]:
     """What the merge tier runs for this head's change from `main`, as the queue's own group will
     read it: merge-scope.sh, the one table a merge group reads (documentation/ci/18 §6), run here
@@ -186,7 +224,8 @@ def parse_run(argv: list[str]) -> dict | str:
     separated by commas or `none`; the whole suite — `--all`, or `all` among the names — is the
     nightly's and a release's, never a dispatch's, whose parts it names (documentation/ci/14).
     `--merge-scope` takes no other part flag: it asks the merge tier's own table what the change
-    reads, and the dispatch is whatever that names."""
+    reads, and the dispatch is whatever that names. `--systemd` runs serve's fence on a real systemd
+    on GitHub's hosted runner, the one guard no runner of ours can run (documentation/ci/29)."""
     SCOPE_ONLY = "--merge-scope names its own parts: give it no other part flag"
     picked: dict = {}
     it = iter(argv)
@@ -201,6 +240,10 @@ def parse_run(argv: list[str]) -> dict | str:
             if picked.get("merge_scope"):
                 return SCOPE_ONLY
             picked["conformance"] = "true" if a == "--conformance" else "false"
+        elif a == "--systemd":
+            if picked.get("merge_scope"):
+                return SCOPE_ONLY
+            picked["systemd"] = "true"
         elif a in ("--shards", "--chunks") or a.startswith(("--shards=", "--chunks=")):
             if picked.get("merge_scope"):
                 return SCOPE_ONLY
@@ -216,7 +259,7 @@ def parse_run(argv: list[str]) -> dict | str:
         else:
             return f"run does not take {a}"
     if not picked:
-        return "run needs the parts your change reads: --shards, --chunks, --conformance or --merge-scope"
+        return "run needs the parts your change reads: --shards, --chunks, --conformance, --systemd or --merge-scope"
     return picked
 
 
@@ -305,6 +348,14 @@ def run(ws: Path, here: Path, repo: str, session: str, flags, picked: dict, retr
                 print("nothing this change touches runs in the merge tier; nothing to dispatch — "
                       "the queue's group still runs the checks on its commits")
                 return 0
+            held = review_passed(repo, at)
+            if held is not None:
+                print(f"not dispatched: no passed {REVIEW} is established on {at[:12]} — {held}. The merge scope is "
+                      "optional, and dispatched only after ship it, on a head holding a passed review (documentation/ci/14 §7). It runs "
+                      f"once a round passes this head, or once `gate.py <session> carry <pr>` carries a pass "
+                      "to it. Until then, spot-run what you touch or name its parts with --shards/--chunks",
+                      file=sys.stderr)
+                return 1
             picked = {"shards": "merge" if steering else "none",
                       "chunks": "merge" if merge_parts else "none",
                       "conformance": "false"}
@@ -327,8 +378,12 @@ def run(ws: Path, here: Path, repo: str, session: str, flags, picked: dict, retr
             named.append("conformance")
         else:
             inputs["conformance"] = "false"
-        if picked.get("shards", "none") == "none" and picked.get("chunks", "none") == "none" and picked.get("conformance", "false") != "true":
-            print("nothing is selected: no shard, no chunk and no conformance", file=sys.stderr)
+        if picked.get("systemd") == "true":
+            inputs["systemd"] = "true"
+            named.append("serve's fence on a real systemd")
+        if picked.get("shards", "none") == "none" and picked.get("chunks", "none") == "none" \
+                and picked.get("conformance", "false") != "true" and picked.get("systemd") != "true":
+            print("nothing is selected: no shard, no chunk, no conformance and no systemd", file=sys.stderr)
             return 1
         try:
             session, token = speaking_as(ws, session, flags)

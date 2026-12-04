@@ -41,7 +41,9 @@ test('every debug line is kept by the agent, keyed by the session and its harnes
 // minted for this launch, as its hold does, and never send a key beside it.
 test('a sandboxed launch keeps its lines on its bearer, with no agent key', async ($, on) => {
   const bearer = 'launch-bearer-stand-in'
-  const w = world(on, { agent: true, proofEnv: { STEERING_LAUNCH_BEARER: bearer }, rounds: [{ lines: [line('f1', 'say', true)], code: 0, hold: never }] })
+  const file = '/agent/launch-frames/0123/bearer'   // its agent keeps it there, never the environment (#11546)
+  const w = world(on, { agent: true, proofEnv: { STEERING_LAUNCH_BEARER_FILE: file }, rounds: [{ lines: [line('f1', 'say', true)], code: 0, hold: never }] })
+  w.files.set(file, bearer + '\n')
   w.agentKey = undefined
   await begin($)
   await w.clock.settle()

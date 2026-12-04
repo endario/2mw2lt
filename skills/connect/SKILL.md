@@ -133,7 +133,7 @@ product's, so no brief repeats them (#9153). Every session, however started, wor
 - announce on the first branch claim: `verb.py announce <session> as <account> on <branch> doing "<work>"`;
 - open the work's pull request as a draft and keep it draft through every gate round;
 - mark it ready only after the reviewer's `ship it`;
-- run only the tests your change touches, by name (`go test -run 'TestA|TestB' ./pkg/`, one test file, one guard), never a whole package, a shard or the suite; push and dispatch anything wider with `ci.py run`, and keep working while it runs; before you mark it ready or merge it, dispatch `ci.py run --merge-scope` on your pushed head and have it pass;
+- run only the tests your change touches, by name (`go test -run 'TestA|TestB' ./pkg/`, one test file, one guard), never a whole package, a shard or the suite: those spot-runs and a passed review are the merge gate; when a change is too wide to spot-run, push and dispatch its named parts with `ci.py run`, and keep working while it runs;
 - never deploy and never query production;
 - synthetic load (CPU hogs to reproduce a load-failing test) is made only by `load.py run --cpus <n> --seconds <s> -- <command>`: bounded, its pids recorded, killed by pid and verified gone when the command ends; never hogs of your own started in the background, and never killed by pattern;
 - push the repository direct when the plugin's public mirror refuses;
@@ -380,22 +380,23 @@ workflow is what defines the pool's parts.** The pool is the only place for a gu
 run: the native Mac shard (`--shards mac`) from Linux, the Linux machine tests (the conformance)
 from a Mac. The whole suite
 is the nightly's and a release's — `--all` and `all` are refused, and the nightly covers the rest.
-A failure only a loaded run shows is a defect in that guard, to fix: every guard passes under load.
+A guard that fails reruns once, wherever it runs, and a pass there is a recorded flake; a guard that fails twice, a loaded run's included, is a defect in that guard, to fix.
 
 ```bash
-"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/ci.py" <session> run --merge-scope  # what your paths name; the step before ready or merge
+"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/ci.py" <session> run --merge-scope  # what your paths name: optional, after ship it
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/ci.py" <session> run --shards rest1,mac  # the parts your change reads; --conformance from a Mac
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/ci.py" <session> status <run>
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/ci.py" <session> log <run> [--guard <label>]
 ```
 
-`run` refuses a head you have not pushed, and an omitted part runs none of it. `run --merge-scope`
-is the one command the standing rules require of every pull request: it reads your branch's change
-from `main` with the merge queue's own table (`merge-scope.sh`) and dispatches exactly the merge
-tier its paths name — the steering merge shard, the Go merge chunk narrowed to its parts — so what
-a session's dispatch runs is what its entry's group will run. Before you mark the pull request
-ready or merge it, that dispatch must have passed on your pushed head (a change the tier never
-reads names nothing, and needs no dispatch). Its verdict arrives
+`run` refuses a head you have not pushed, and an omitted part runs none of it. The merge gate is
+a passed review and your spot-runs of the tests your change touches, by name (the owner,
+2026-12-04); no dispatch is required. A dispatch is a tool for a change too wide to spot-run.
+`run --merge-scope` reads your branch's change from `main` with the merge queue's own table
+(`merge-scope.sh`) and dispatches exactly the merge tier its paths name — the steering merge shard,
+the Go merge chunk narrowed to its parts. Reach for it after `ship it`: on a head
+without a passed `2mw2lt/review` it is refused, naming what would let it run (a round passing that
+head, or `gate.py <session> carry <pr>`). A change the tier never reads names nothing. Its verdict arrives
 on your stream from `wait <id>`:
 `passed on <head>`, `failed on <head>: <jobs>: <guards>`, or why it judged nothing; a job no runner
 has taken in 15 minutes is told once, and you decide whether to keep waiting or

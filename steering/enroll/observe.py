@@ -30,6 +30,7 @@ HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 import holder  # noqa: E402
 import hooks  # noqa: E402
+import bearer_file  # noqa: E402
 import local_workspace  # noqa: E402
 import readout  # noqa: E402
 import runtime_id  # noqa: E402
@@ -284,7 +285,7 @@ def main() -> int:
         pass  # no runtime: admitted, unattributed
     # A sandboxed launch's cage is denied the spool (#10265): its observation goes to its agent on
     # the launch's bearer, which spools it once it is this launch's own, and never to the door.
-    launch = bool(os.environ.get("STEERING_LAUNCH_BEARER"))
+    launch = bearer_file.launched()
     path = None
     if not launch:
         try:

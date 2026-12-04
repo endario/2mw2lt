@@ -19,6 +19,7 @@ import time
 from pathlib import Path
 
 import atomic_file  # noqa: E402  # steering/ is on the path of every importer
+import bearer_file  # noqa: E402
 
 # The claim cadence (holder.FRESH_S): a binding older than this names a process whose session
 # had no hook fire for that long — gone, or close enough that guessing by it is wrong.
@@ -174,7 +175,7 @@ def _zcode_pid(chain=None, entry: str | None = None) -> int:
     `ZCODE_APP_CLI_ENTRY` the runtime exports); the first such ancestor from this process
     upward is the session's own zcode process.
     """
-    if chain is None and os.environ.get("STEERING_LAUNCH_BEARER"):
+    if chain is None and bearer_file.launched():
         # A sandboxed launch's cage runs no ps: its agent says which process it placed.
         from local_workspace import launch_process
         try:

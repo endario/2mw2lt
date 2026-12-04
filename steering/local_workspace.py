@@ -506,8 +506,10 @@ def agent_key(anchor, port) -> str | None:
 def agent_auth(anchor, port) -> dict:
     """What admits this session to its agent's loopback routes: a sandboxed launch's bearer, which
     its cage holds in place of the agent's key it is denied (#10265), else the agent's key, empty
-    where none is held. The agent holds a launch's bearer to that launch's own session."""
-    bearer = os.environ.get("STEERING_LAUNCH_BEARER", "")
+    where none is held. The agent holds a launch's bearer to that launch's own session, and keeps
+    it in a file read here at each request (bearer_file, #11546)."""
+    import bearer_file
+    bearer = bearer_file.bearer()
     if bearer:
         return {"Authorization": f"Bearer {bearer}"}
     return {KEY_HEADER: agent_key(anchor, port) or ""}
@@ -538,7 +540,8 @@ def launch_process(timeout: float = 5.0) -> dict:
     import json
     import urllib.error
     import urllib.request
-    bearer = os.environ.get("STEERING_LAUNCH_BEARER")
+    import bearer_file
+    bearer = bearer_file.bearer()
     if not bearer:
         raise OSError("this session is no sandboxed launch, so no agent placed it")
     port = agent_port(Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()), timeout=timeout)

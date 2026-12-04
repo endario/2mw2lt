@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 
 import atomic_file
+import bearer_file
 
 NODE_FILE = Path(os.environ.get("STEERING_NODE_FILE", str(Path.home() / ".steering" / "node-id")))
 
@@ -459,7 +460,7 @@ def derive(provider: str = "claude", pid: int | None = None, timeout: float = 1.
     incarnation, or None when its start time cannot be read — an observation then carries no
     runtime id. `session` names the session too, for a harness whose one process serves many
     (`proc.DeriveSession`, its Go twin)."""
-    if os.environ.get("STEERING_LAUNCH_BEARER"):
+    if bearer_file.launched():
         return _placed_runtime(provider, pid, timeout)
     pid = hook_parent(timeout) if pid is None else pid
     try:

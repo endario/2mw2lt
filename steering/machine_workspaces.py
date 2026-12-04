@@ -4,6 +4,7 @@ migration and read by the agent while it runs."""
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import fcntl
 import json
 import os
@@ -15,6 +16,12 @@ from typing import Callable
 import spool
 
 
+# The check that fences a root holding, lying inside, or naming under another spelling, another
+# registered root (stage 2 design S7): neither runs a brain, takes a launch or serves a hold until the
+# nesting is gone. The agent's registry.RootNested.
+ROOT_NESTED = "root-nested"
+
+
 @dataclass(frozen=True)
 class Entry:
     root: Path
@@ -22,6 +29,9 @@ class Entry:
     capability_file: Path | None = None
     port: int | None = None
     gh_account: str | None = None
+    # Set by `entries` alone: the other registered roots this one holds, lies inside or is under
+    # another spelling.
+    nested: tuple[Path, ...] = ()
 
 
 def directory(home: Path) -> Path:
@@ -69,7 +79,57 @@ def entries(where: Path, log: Callable[[str], None] = print) -> dict[Path, Entry
             log(f"workspaces: {name} not served: {', '.join(clash)} names the same root or door")
             continue
         out[e.root] = e
+    # Among every entry that parses, served or not: a root left out for a clash still holds its
+    # workspace's tokens.
+    nests = nesting([e.root for e in found.values()])
+    for root, e in out.items():
+        if others := nests.get(root):
+            out[root] = dataclasses.replace(e, nested=tuple(others))
+            log(f"workspaces: {root} fenced {ROOT_NESTED}: it nests with {', '.join(map(str, others))}, "
+                "which this machine also serves")
     return out
+
+
+def holds(outer: Path, inner: Path) -> bool:
+    """Whether `inner` lies strictly inside `outer`, judged by the filesystem: each ancestor of
+    `inner`'s resolved path is compared with `outer` by identity, so neither a link nor a case the
+    volume ignores hides it. A path that is not there holds nothing to reach, and nests with none."""
+    try:
+        ost, ireal = os.stat(outer), inner.resolve()
+        if os.path.samestat(ost, os.stat(ireal)):
+            return False
+    except OSError:
+        return False
+    for parent in ireal.parents:
+        try:
+            if os.path.samestat(ost, os.stat(parent)):
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def same(a: Path, b: Path) -> bool:
+    """Whether `a` and `b` are one directory, judged by the filesystem: through a link, or in a case the
+    volume ignores. A path that is not there is no directory."""
+    try:
+        return os.path.samestat(os.stat(a), os.stat(b))
+    except OSError:
+        return False
+
+
+def nesting(roots: list[Path]) -> dict[Path, list[Path]]:
+    """For each of `roots` that holds, lies inside or is the same directory as another of them, those
+    others, sorted (`holds`, `same`). One directory registered under two spellings is fenced as a
+    nesting: `entries` finds a clash only in an identical spelling. The agent's registry.Nesting."""
+    out: dict[Path, set[Path]] = {}
+    unique = sorted(set(roots))
+    for outer in unique:
+        for inner in unique:
+            if outer != inner and (holds(outer, inner) or same(outer, inner)):
+                out.setdefault(outer, set()).add(inner)
+                out.setdefault(inner, set()).add(outer)
+    return {root: sorted(others) for root, others in out.items()}
 
 
 @contextlib.contextmanager

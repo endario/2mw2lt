@@ -1023,6 +1023,34 @@ def served_elsewhere(where: Path, repo: str, mine: Path) -> list[tuple[str, Path
     return others
 
 
+def refuse_nested(root: Path, repo: str) -> None:
+    """Refuse a root inside, holding, or naming under another spelling, another workspace's root on this
+    machine (stage 2 design S7): the outer workspace's brain and workers would read the inner one's
+    `.env` and tokens. Left alone are only the entries this install's registry write replaces: one
+    naming this root as it resolves, and one of the same repository keyed by the workspace this checkout
+    is bound to, which `move_served_root` re-points. An entry under another authority stays, so it is
+    refused here, before any sign-in."""
+    bound = checkout_binding.id_at(root)
+    moving = {old.resolve() for key, old in served_elsewhere(machine_workspaces.directory(Path.home()), repo, root)
+              if bound is not None and key == bound}
+    for key, entry in registered():
+        other = entry.root
+        if other.resolve() == root.resolve() or other.resolve() in moving:
+            continue
+        # bound: the origin lookup install makes for its own root, here only to name the other
+        named = f"workspace {key}" + (f" ({slug})" if (slug := origin_slug(other, timeout=5)) else "")
+        if machine_workspaces.same(root, other):
+            raise Stop(f"{root} is {other} under another spelling, which 2mw2lt serves for {named}: one folder "
+                       f"cannot be two workspaces' roots; remove that registration, "
+                       f"{machine_workspaces.directory(Path.home()) / (key + '.json')}, first")
+        if machine_workspaces.holds(root, other):
+            raise Stop(f"{root} holds {other}, which 2mw2lt serves for {named}: a workspace's folder cannot hold "
+                       f"another's; move that checkout out of the folder, or run install.py uninstall in {other} first")
+        if machine_workspaces.holds(other, root):
+            raise Stop(f"{root} lies inside {other}, which 2mw2lt serves for {named}: a workspace's root cannot lie "
+                       f"inside another's; move this checkout out of {other}, or run install.py uninstall in {other} first")
+
+
 def move_served_root(root: Path, repo: str, chosen: bool) -> None:
     """Say every served root this install moves, and refuse one with sessions live in it unless the
     person chose the move (#10535): a re-point strands each session in the old checkout — the agent
@@ -1300,9 +1328,18 @@ def wire(root: Path, door: str, authority: str, codex: bool = False) -> None:
         hooks.hooks_install(root, local=False, workspace_id=authority)
 
 
-def github_account(root: Path, repo: str, chosen: str | None = None) -> str:
+def github_account(root: Path, repo: str, chosen: str | None = None, optional: bool = False) -> str | None:
+    """The login a workspace pins. `optional` is install's: a machine gh is signed in to no account
+    on, with none named, pins none, since a machine that only judges reviews clones with the App's
+    tokens."""
     try:
         names, refused = ghauth.readable_accounts(repo)
+    except ghauth.NoLogin as e:
+        if not optional or chosen is not None:
+            raise Stop(str(e)) from None
+        say("github", "gh is signed in to no account, so none is pinned: reviews clone with the App's "
+                      "tokens; for sessions, run `gh auth login`, then install again")
+        return None
     except ghauth.NoIdentity as e:
         raise Stop(str(e)) from None
     if not names and refused:
@@ -1676,8 +1713,9 @@ def install(root: Path | None, codex: bool = False, team: str | None = None,
         service_plugin(Path.home())
     repo = repository(root)
     say("repository", repo)
+    refuse_nested(root, repo)
     move_served_root(root, repo, move_root)
-    name = None if machine is not None else github_account(root, repo, gh_account)
+    name = None if machine is not None else github_account(root, repo, gh_account, optional=True)
     # The approval page shows a service user as one (device-code.ts SERVICE_MARK), so its approver
     # knows a lent machine is asking, not a person's own login.
     label = f"{socket.gethostname().split('.')[0]} as {getpass.getuser()}" + (" (service user)" if machine is not None else "")
