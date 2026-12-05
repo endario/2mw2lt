@@ -156,15 +156,28 @@ def resolve(ws: Path, cwd: str | None = None, at: float | None = None, entry: st
     if not isinstance(binding, dict) or not isinstance(binding.get("psession"), str):
         raise Refused(f"the binding for zcode pid {pid} is unreadable; run the session's hooks")
     named = binding.get("cwd")
-    mine = os.path.realpath(str(cwd if cwd is not None else os.getcwd()))
-    if not isinstance(named, str) or os.path.realpath(named) != mine:
+    mine = os.path.realpath(str(ws))
+    reader = os.path.realpath(str(cwd if cwd is not None else os.getcwd()))
+    if not isinstance(named, str) or _workspace(named) != mine:
         raise Refused(f"the binding for zcode pid {pid} names another workspace ({named!r}, "
-                      f"this reader is in {mine!r}); a reused pid, or another session's file")
+                      f"this reader serves {mine!r}); a reused pid, or another session's file")
     then = binding.get("at")
     if not isinstance(then, (int, float)) or (at if at is not None else time.time()) - then > BINDING_FRESH:
         raise Refused(f"the binding for zcode pid {pid} is stale; its session had no hook fire "
                       f"for over {BINDING_FRESH} s")
     return binding
+
+
+def _workspace(path: str) -> str:
+    """The workspace `path` belongs to, as Go's binding reader compares it; the path itself where
+    no git lookup answers, which keeps the seam's fixtures and a malformed binding honest."""
+    try:
+        from local_workspace import common_root, placed_served
+        # bound: the workspace lookup reads a few files, and the hook that reads the binding has its own budget
+        root = common_root(Path(path), timeout=2.0)
+        return os.path.realpath(str(placed_served(root) or root))
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return os.path.realpath(path)
 
 
 def _zcode_pid(chain=None, entry: str | None = None) -> int:

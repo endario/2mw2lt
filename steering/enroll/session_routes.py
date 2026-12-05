@@ -133,6 +133,9 @@ def session_headers(token: str) -> dict[str, str]:
     if bearer:
         # The agent adds the machine's credential, to this session's own requests alone.
         return {SESSION_CARRIER: token, "Authorization": f"Bearer {bearer}", "User-Agent": door.USER_AGENT}
+    # A relay sends to its agent's own door whatever is named here; the direct carrier would
+    # send this token wherever STEERING_DOOR points.
+    door.recorded_override()
     return {SESSION_CARRIER: token, MACHINE_CARRIER: _machine_token(), "User-Agent": door.USER_AGENT}
 
 

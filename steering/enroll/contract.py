@@ -4283,6 +4283,7 @@ GateRun = typing.TypedDict("GateRun", {
     "outcome": "str | None",
     "lost_why": "typing.NotRequired[str | None]",
     "machine": "str | None",
+    "host": "typing.NotRequired[str]",
     "cli": "str | None",
     "phase": "str | None",
     "started_at": "str | None",
@@ -5003,6 +5004,7 @@ WaitingLaunch = typing.TypedDict("WaitingLaunch", {
     "card": "str | None",
     "reason": "str",
     "machine": "str | None",
+    "host": "typing.NotRequired[str]",
     "account": "typing.NotRequired[LaunchAccount | None]",
     "since": "str",
     "recheck_at": "str | None",
@@ -5025,6 +5027,7 @@ WaitingWorkspace = typing.TypedDict("WaitingWorkspace", {
 # accounts for, which are never named.
 WaitingHost = typing.TypedDict("WaitingHost", {
     "machine": "str",
+    "host": "typing.NotRequired[str]",
     "reason": "str",
     "limit": "int | None",
     "used": "int | None",
@@ -6325,6 +6328,7 @@ PlacementRead = typing.TypedDict("PlacementRead", {
 # passed it over, empty when it was ranked.
 PlacementCandidate = typing.TypedDict("PlacementCandidate", {
     "machine": "str",
+    "host": "typing.NotRequired[str]",
     "vendor": "str",
     "account": "typing.NotRequired[str]",
     "chosen": "bool",
@@ -6415,6 +6419,7 @@ PlacementTerms = typing.TypedDict("PlacementTerms", {
 # entries the launcher's absence filtered: what the entry's own machine could have said.
 PlacementFiltered = typing.TypedDict("PlacementFiltered", {
     "machine": "str",
+    "host": "typing.NotRequired[str]",
     "vendor": "str",
     "account": "typing.NotRequired[str]",
     "reason": "str",
@@ -6528,6 +6533,11 @@ PoolBox = typing.TypedDict("PoolBox", {
     "set_by": "str",
     "set_at": "str",
     "linked_after_seconds": "typing.NotRequired[int | None]",
+    "counted_since": "str",
+    "counted_to": "str",
+    "awake_seconds": "int",
+    "unread_seconds": "int",
+    "judging_seconds": "int",
 })
 
 # PoolBoxList is never null: an empty pool answers an empty list.

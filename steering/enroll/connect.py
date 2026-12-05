@@ -288,6 +288,10 @@ def provider_session(flags: dict[str, str]) -> str:
     A launch's linked job and thread are two names for that same session."""
     provider = flags.get("--provider")
     named = flags.get("--provider-session")
+    if why := harness_mod.zcode_binding_refusal():
+        # The binding may be the one that says which session this is, so no flag or other
+        # harness's claim stands over it.
+        raise Refused(f"this zcode session names no session: {why}")
     try:
         own = harness_of(provider).whoami()[0]
     except Unclaimed:

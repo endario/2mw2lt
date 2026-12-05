@@ -330,17 +330,10 @@ def anchored(workspace: Path | None):
 LOOKUP_BUDGET = 2.5
 
 
-def configured_door() -> str:
-    """`STEERING_DOOR` from the environment, else from the workspace's `.env` — the hooks run
-    with the harness's environment, which does not read that file. Under `ANCHOR`, that
-    workspace's `.env` alone."""
-    anchored = ANCHOR.get()
-    base = "" if anchored is not None else os.environ.get("STEERING_DOOR", "").strip()
-    if base:
-        return base
+def _workspace_env(anchor: Path) -> tuple[Path, str]:
+    """The workspace anchor belongs to and its `.env`'s text, or a refusal to fall back."""
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
     from local_workspace import workspace_root  # noqa: E402
-    anchor = anchored or Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
     # Absence and failure are kept apart (#370): a workspace that names no door falls back
     # to the loopback daemon, but a lookup that could not be made refuses, because the
     # fallback would file this workspace's sessions in the primary authority's ledger. A
@@ -360,11 +353,30 @@ def configured_door() -> str:
         text = ""
     except OSError as e:
         raise SystemExit(f"door: could not read {ws / '.env'} ({e.strerror or e}); refusing to fall back to the loopback daemon")
+    return ws, text
+
+
+def _env_door(text: str) -> str:
     for line in text.splitlines():
         k, _, v = line.strip().partition("=")
         value = v.strip().strip('"').strip("'")
         if k == "STEERING_DOOR" and value:
             return value
+    return ""
+
+
+def configured_door() -> str:
+    """`STEERING_DOOR` from the environment, else from the workspace's `.env` — the hooks run
+    with the harness's environment, which does not read that file. Under `ANCHOR`, that
+    workspace's `.env` alone."""
+    anchored = ANCHOR.get()
+    base = "" if anchored is not None else os.environ.get("STEERING_DOOR", "").strip()
+    if base:
+        return base
+    anchor = anchored or Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
+    ws, text = _workspace_env(anchor)
+    if recorded := _env_door(text):
+        return recorded
     if anchored is not None and "STEERING_PORT" not in os.environ:
         # Under ANCHOR the caller serves `ws` in-process — an agent enrolling a worker it
         # launched, or forwarding a brain's words. The agent drops STEERING_PORT from its own
@@ -375,6 +387,34 @@ def configured_door() -> str:
                          f"set here; refusing to fall back to the loopback daemon — name the "
                          f"workspace's door in {ws / '.env'} (STEERING_DOOR=…)")
     return ""
+
+
+def recorded_override() -> None:
+    """Refuse a `STEERING_DOOR` override that is not the door the workspace records.
+
+    A direct session request carries that session's token, minted at the recorded door; an
+    environment override may name another authority, but never receive it. Under `ANCHOR` the
+    override is already no authority's answer: the anchored workspace's record is the door.
+    """
+    if ANCHOR.get() is not None:
+        return
+    override = os.environ.get("STEERING_DOOR", "").strip()
+    if not override:
+        return
+    anchor = Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
+    try:
+        ws, text = _workspace_env(anchor)
+    except SystemExit as e:
+        raise InvalidDoor(f"door-override: {e}") from None
+    recorded = _env_door(text)
+    if not recorded:
+        raise InvalidDoor(f"door-override: no recorded door shows this enrolment belongs to {override}")
+    try:
+        recorded_authority, override_authority = authority(recorded), authority(override)
+    except InvalidDoor as e:
+        raise InvalidDoor(f"door-override: {e}") from None
+    if recorded_authority != override_authority:
+        raise InvalidDoor(f"door-override: STEERING_DOOR names {override}, and the workspace at {ws} is enrolled at {recorded}")
 
 
 class InvalidDoor(SystemExit):
@@ -411,6 +451,17 @@ def split(url: str) -> tuple[str, str | None]:
         return url.rstrip("/"), None
     root = url.rstrip("/")[:m.start("path")] + (m["prefix"] or "")
     return root, _workspace(m)
+
+
+def authority(url: str) -> str:
+    """One door however its scheme and host are spelled, as `recorded_override` compares two."""
+    spelled = url.rstrip("/")
+    m = _match(spelled)
+    workspace = _workspace(m) if m else None
+    if not m or workspace is None:
+        raise InvalidDoor(f"STEERING_DOOR {spelled}: {GRAMMAR}")
+    root, _ = split(spelled)
+    return root.lower() + "/" + workspace
 
 
 def door_url() -> str:

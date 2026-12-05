@@ -453,15 +453,32 @@ def _zcode_binding() -> dict | None:
     The runtime exports `ZCODE_APP_CLI_ENTRY` to its tool children (measured 2026-10-14), so its
     absence says this is no zcode session without walking a process chain."""
     global zcode_unbound
+    zcode_unbound = None
     if not os.environ.get("ZCODE_APP_CLI_ENTRY"):
         return None
     import zcode_binding
     from local_workspace import workspace_root
     try:
         return zcode_binding.resolve(workspace_root(Path.cwd(), timeout=2.0), cwd=os.getcwd())
+    except subprocess.TimeoutExpired as why:
+        zcode_unbound = (f"its workspace lookup took longer than {why.timeout:g}s; the machine is busy, "
+                         "so run it again")
+        return None
+    except subprocess.CalledProcessError as why:
+        zcode_unbound = ("its workspace lookup failed outside a readable checkout; run the session's hooks "
+                         "from the workspace they serve")
+        return None
     except (zcode_binding.Refused, OSError, RuntimeError) as why:
         zcode_unbound = str(why)
         return None
+
+
+def zcode_binding_refusal() -> str | None:
+    """Why this zcode tool child's binding cannot be read, or None outside one or when it can."""
+    if not os.environ.get("ZCODE_APP_CLI_ENTRY"):
+        return None
+    _zcode_binding()
+    return zcode_unbound
 
 
 def _hook_session() -> str | None:
@@ -995,13 +1012,15 @@ def identify() -> Harness:
     """The one harness that says this process is one of its sessions. Two at once are refused, and
     so is a process none answers for, which is never read as any one harness's."""
     found = here()
+    if zcode_unbound:
+        # The binding may be the one that says which session this is, so no other harness's
+        # claim stands over it.
+        raise NotIdentified(f"this zcode session names no session: {zcode_unbound}")
     if len(found) > 1:
         raise NotIdentified("more than one harness says this is its session ("
                             + ", ".join(h.provider for h in found) + ")")
     if not found and launch_unplaced:
         raise NotIdentified(f"this sandboxed launch's harness is unknown: {launch_unplaced}")
-    if not found and zcode_unbound:
-        raise NotIdentified(f"this zcode session names no session: {zcode_unbound}")
     if not found:
         raise Unclaimed(f"process {os.getpid()} ({Path(sys.argv[0]).name or sys.executable}) is no "
                         f"registered harness's session: none of {', '.join(PROVIDERS)} says so")

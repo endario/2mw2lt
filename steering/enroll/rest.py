@@ -103,6 +103,9 @@ def exchange(root: str, workspace: str, enrolment: str) -> tuple[str, float]:
     door is served from for this session's enrolment and its machine's credential. The console
     takes only its own origin as the resource, so the credentials never go to a door the client
     names."""
+    # The exchange itself sends the enrolment and machine credential, so it is a direct session
+    # request: an override door is admitted only when it is the workspace's recorded authority.
+    door.recorded_override()
     parts = urllib.parse.urlsplit(root)
     origin = urllib.parse.urlunsplit((parts.scheme, parts.netloc, "", "", ""))
     form = urllib.parse.urlencode({
