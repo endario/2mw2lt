@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""`lease.py [--provider <harness> --provider-session <id>] say [--retry=<id>]` (a verb line on stdin)
-or `lease.py [...] post <path>` (a JSON body on stdin): a lease verb as the seat's holder.
+"""`lease.py [--provider <harness> --provider-session <id>] say [--retry=<id>]` (a verb line on stdin),
+`lease.py [...] post <path>` (a JSON body on stdin) or `lease.py [...] pool-box enter|remove <machine id>`
+(entering reads the InstaBox key from stdin): a lease verb as the seat's holder.
 
 The seat is the holding session's own enrolment, so no model's context, transcript or command line
 carries a lease (#4551, step 2), and `card.py --lease` sends on it too. Go decides at each verb
@@ -19,6 +20,7 @@ from urllib.parse import unquote  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from secret_input import read_secret  # noqa: E402
 
 PLACEHOLDER = "@lease"
 NONE = "refused: this session holds no enrolment here; /2mw2lt:connect first"
@@ -67,7 +69,7 @@ _LAUNCH = re.compile(r"^launch:\s*token\s+@lease(?:\s+(?P<harness>[a-z][a-z0-9-]
                      # A floor names the least rarity its model may have, in place of the model (#6499).
                      r"(?:\s+model\s+(?P<model>\S{1,128})|\s+floor\s+(?P<floor>uncommon|rare|epic|legendary))?"
                      r"(?:\s+thinking\s+(?P<thinking>[a-z]{1,32}))?(?:\s+effort\s+(?P<effort>low|medium|high|xhigh|max))?"
-                     r"(?:\s+(?P<window>window))?(?:\s+card\s+(?P<card>[0-9a-f]{1,24})"
+                     r"(?:\s+(?P<fast>fast))?(?:\s+(?P<window>window))?(?:\s+card\s+(?P<card>[0-9a-f]{1,24})"
                      # Or the card by the issue it resolves, which the seat holds as a number.
                      r"|\s+resolves\s+(?P<repo>[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100})#(?P<issue>[1-9][0-9]{0,9}))?"
                      r"(?:\s+notify\s+(?P<notify>[A-Za-z0-9][A-Za-z0-9._-]{0,119}))?"
@@ -307,7 +309,7 @@ def _go_launch(rec: dict, line: str, key: str) -> tuple[int, str, bool]:
     import session_routes
     m = _LAUNCH.match(line)
     if not m:
-        return 2, refusal.use("launch", "malformed launch: its clauses go in the order on, vendor, account, model or floor, thinking, effort, window, card or resolves, notify, harness; on Go, `on` names a machine as /sessions lists it in `machine`, a registration as /machines lists it, or the machine's name"), False
+        return 2, refusal.use("launch", "malformed launch: its clauses go in the order on, vendor, account, model or floor, thinking, effort, fast, window, card or resolves, notify, harness; on Go, `on` names a machine as /sessions lists it in `machine`, a registration as /machines lists it, or the machine's name"), False
     if m["harness"] and m["named_harness"] and m["harness"] != m["named_harness"]:
         return 2, refusal.use("launch", "a launch names its harness once: bare before its clauses, or as `harness <harness>` after them"), False
     harness = m["named_harness"] or m["harness"]
@@ -332,6 +334,8 @@ def _go_launch(rec: dict, line: str, key: str) -> tuple[int, str, bool]:
         if harness == "claude-brain":
             return 2, refusal.use("launch", "a seat brain is briefed by its host, not by a launch"), False
         body["brief"] = brief
+    if m["fast"]:
+        body["fast"] = True
     if m["window"]:
         body["window"] = True
     if m["card"]:
@@ -792,6 +796,35 @@ def go_read(rec: dict, body: bytes) -> tuple[int, str]:
     return 0, "read: frames"
 
 
+_BOX = re.compile(r"m_[a-z0-9]{8,64}")
+
+
+def go_pool_box(rec: dict, verb: str, machine: str, secret: str | None, key: str) -> tuple[int, str]:
+    """The holder enters a review box with its InstaBox key, or removes one, on the owner's behalf
+    (doc 220 §3.3): (exit code, answer). Nothing said here carries the key."""
+    import refusal
+    import session_routes
+    if not _BOX.fullmatch(machine):
+        return 2, "refused: a review box is named by its InstaBox machine id, m_ and 8 to 64 letters or digits"
+    if verb == "enter" and not secret:
+        return 2, "refused: pool-box enter reads the InstaBox key from stdin, and none arrived"
+    try:
+        answer = session_routes.seat_pool_box(rec["session"], rec["token"], machine, secret, key)
+    except session_routes.NotSeated as why:
+        return 1, GO_NOT_SEATED.format(why=why)
+    except session_routes.Unsent as e:
+        return 1, refusal.retry(str(e))
+    except session_routes.Refused as e:
+        if (stale := session_routes.unrepairable(e, rec["session"])) is not None:
+            return 1, stale
+        if e.code in SEAT_LOST:
+            return 1, GO_NOT_SEATED.format(why=e)
+        return 1, f"refused: {e}" if session_routes.settled(e) else refusal.retry(str(e))
+    if verb == "remove":
+        return 0, f"removed: review box {machine}"
+    return 0, f"entered: review box {machine}, revision {answer['revision']}"
+
+
 def go_post(rec: dict, target: str, body: bytes, occurrence: str | None = None) -> tuple[int, str]:
     """A lease post: (exit code, answer). Handing the seat on and handing it back are the holder's
     own seat commands at the generation it holds, and so is a raise; a reply is `go_reply`'s."""
@@ -981,6 +1014,16 @@ def main(argv: list[str]) -> int:
         code, said = go_post(rec, rest[1], sys.stdin.buffer.read(), retry)
         print(said)
         return code
+    if rest[:1] == ["pool-box"] and len(rest) == 3 and rest[1] in ("enter", "remove"):
+        if rec is None:
+            print(NONE)
+            return 1
+        secret = read_secret("InstaBox key: ") if rest[1] == "enter" else None
+        key = retry or door.occurrence()
+        print(f"id {key}", file=sys.stderr)
+        code, said = go_pool_box(rec, rest[1], rest[2], secret, key)
+        print(said)
+        return code
     # A timer verb is the same client the enrolment runs (timer.py), on the lease's own enrolment:
     # every mutation is the seat's, at the generation it holds; a read is the workspace's.
     if rest[:1] == ["timer"] and len(rest) > 1:
@@ -992,7 +1035,7 @@ def main(argv: list[str]) -> int:
         if sub[0] not in timer.READS and "--seat" not in sub:
             sub.append("--seat")
         return timer.run(rec["session"], rec["token"], sub, retry, rec["ws"])
-    return error("lease", "say [--retry=<id>], post <path>, or post /steering/brain/reply [--retry=<id>]")
+    return error("lease", "say [--retry=<id>], post <path>, post /steering/brain/reply [--retry=<id>], or pool-box enter|remove <machine id> [--retry=<id>]")
 
 
 if __name__ == "__main__":

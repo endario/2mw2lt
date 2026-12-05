@@ -4846,6 +4846,7 @@ LaunchBody = typing.TypedDict("LaunchBody", {
     "thinking": "typing.NotRequired[str]",
     "effort": "typing.NotRequired[str]",
     "window": "typing.NotRequired[bool]",
+    "fast": "typing.NotRequired[bool]",
     "reason": "str",
     "brief": "typing.NotRequired[str]",
     "card": "typing.NotRequired[str]",
@@ -6498,6 +6499,12 @@ PlacementAsk = typing.TypedDict("PlacementAsk", {
 # PoolBoxBody is write-only. Its key is never part of an answer or event.
 PoolBoxBody = typing.TypedDict("PoolBoxBody", {
     "key": "str",
+    "generation": "typing.NotRequired[int]",
+})
+
+# PoolBoxRemovalBody is a removal's body, which the owner's browser may leave empty.
+PoolBoxRemovalBody = typing.TypedDict("PoolBoxRemovalBody", {
+    "generation": "typing.NotRequired[int]",
 })
 
 # PoolBox is a review box's entry in the workspace's pool, without its key (doc 220 §3.3).

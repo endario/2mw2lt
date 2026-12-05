@@ -31,8 +31,8 @@ _RAW_FORMS = {
     "ack": ["ack: <ulid> token <t>"],
     "say": ["say: <session> [to <target>] token <t> <text>"],
     "note": ["note: token <lease token> <text>"],
-    "launch": ["launch: token <lease token> [on <node>] [vendor <vendor>] floor <rarity> [thinking <level>] [effort <level>] [window] [card <card>|resolves <owner>/<name>#<n>] [notify <session>] [harness <harness>] because <reason> [<newline> brief: [checkpoint <checkpoint id>] <directive>]",
-               "launch: token <lease token> [<harness>] [on <node>] [vendor <vendor>] [account <n>] model <model> [thinking <level>] [effort <level>] [window] [card <card>|resolves <owner>/<name>#<n>] [notify <session>] because <reason> [<newline> brief: [checkpoint <checkpoint id>] <directive>]"],
+    "launch": ["launch: token <lease token> [on <node>] [vendor <vendor>] floor <rarity> [thinking <level>] [effort <level>] [fast] [window] [card <card>|resolves <owner>/<name>#<n>] [notify <session>] [harness <harness>] because <reason> [<newline> brief: [checkpoint <checkpoint id>] <directive>]",
+               "launch: token <lease token> [<harness>] [on <node>] [vendor <vendor>] [account <n>] model <model> [thinking <level>] [effort <level>] [fast] [window] [card <card>|resolves <owner>/<name>#<n>] [notify <session>] because <reason> [<newline> brief: [checkpoint <checkpoint id>] <directive>]"],
     "withdraw": ["withdraw: token <lease token> <launch id>"],
     "cancel": ["cancel: token <lease token> <action id>"],
     "relay": ["relay: token <lease token> to <session>[@<epoch>] [checkpoint <checkpoint id>] <text>"],
@@ -140,7 +140,7 @@ VERBS = {
 
 # Runnable entrypoints own client syntax once; wire forms reference these by script and topic.
 _SPEAKER_USAGE = "[--provider <harness>] [--provider-session <id>]"
-_COMMISSION_USAGE = "[--floor uncommon|rare|epic|legendary --why <reason>] [--exclude <vendors>] [--judge <vendor>[/<model>][@<effort>]] [--effort <effort>] [--final] [--retry=<id>]"
+_COMMISSION_USAGE = "[--floor uncommon|rare|epic|legendary --why <reason>] [--exclude <vendors>] [--judge <vendor>[/<model>][@<effort>]] [--effort <effort>] [--fast] [--final] [--retry=<id>]"
 TOOLS = {
     "ack": {"verb": "ack", "forms": [
         {"topic": "send", "usage": "<session> <directive id>", "example": "ack violet 1b6f6a8e-3c1d-4f7e-9a2b-5d4c3b2a1f00"},
@@ -251,6 +251,7 @@ TOOLS = {
     "lease": {"forms": [
         {"topic": "say", "usage": "say " + _SPEAKER_USAGE + " [--retry=<id>]", "example": "lease say < line.txt"},
         {"topic": "post", "usage": "post <path> " + _SPEAKER_USAGE + " [--retry=<id>, a reply only]", "example": "lease post /steering/brain/reply < body.json"},
+        {"topic": "pool-box", "usage": "pool-box enter|remove <machine id> " + _SPEAKER_USAGE + " [--retry=<id>], entering reads the InstaBox key from stdin", "example": "lease pool-box enter m_agq62qx3l4lnhwmsefuqjixeme < key.txt"},
     ]},
     "seat_section": {"bare": False, "forms": [
         {"topic": None, "usage": "[--holds] " + _SPEAKER_USAGE, "example": "seat_section --provider claude --provider-session 9a77"},

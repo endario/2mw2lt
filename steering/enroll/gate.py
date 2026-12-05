@@ -42,17 +42,21 @@ RUNGS = ("uncommon", "rare", "epic", "legendary")
 
 def gate_flags(argv: list[str]) -> tuple[list[str], str] | None:
     """The arguments without `--floor`, `--why`, `--exclude`, `--judge`, `--effort`, `--final` and
-    `--resolution`, `--without-recorded`, and
+    `--fast`, `--resolution`, `--without-recorded`, and
     what they add to a commission's line (doc 127): the least rarity the round's judge may have and why
     it was asked for (#6499), vendors that wrote the branch though no session held it (doc 161 §6), a
     judge the owner or the brain asked for (5907 slice-2 D3), the effort the round runs at in place of
-    its floor's (#7851), a round declared final, a round on the resolution alone (#8286), and a round without the
+    its floor's (#7851), a fast-lane request, a round declared final, a round on the resolution alone (#8286), and a round without the
     workspace's recorded data (#10514; one scope, so not with `--resolution`). A floor needs its reason, and a reason its floor;
     an effort is named once, by `--effort` or a pin's `@effort`, or both agree."""
-    rest, floor, why, exclude, judge, effort, final, resolution, recorded = [], "", "", "", "", "", "", "", ""
+    rest, floor, why, exclude, judge, effort, final, resolution, recorded, fast = [], "", "", "", "", "", "", "", "", ""
     it = iter(argv)
     for a in it:
-        if a == "--resolution":
+        if a == "--fast":
+            if fast:
+                return None
+            fast = " fast"
+        elif a == "--resolution":
             if resolution:
                 return None
             resolution = " resolution"
@@ -99,7 +103,7 @@ def gate_flags(argv: list[str]) -> tuple[list[str], str] | None:
     pinned = (parse_judge(judge[len(" judge "):]) or {}).get("effort") if judge else None
     if effort and pinned and pinned != effort[len(" effort "):]:
         return None
-    return rest, floor + why + exclude + judge + effort + final + resolution + recorded
+    return rest, floor + why + exclude + judge + effort + final + resolution + recorded + fast
 
 
 # A judge pin is `<vendor>[/<model>][@<effort>]`: no empty field, no whitespace, nothing past the
@@ -233,10 +237,11 @@ def go_gate(ws: Path, session: str, flags, kind: str, what: str, extra: str, ret
     final = " final" in rest
     resolution = " resolution" in rest
     recorded = " without-recorded" in rest
-    for piece in (" final" if final else "", " resolution" if resolution else "", " without-recorded" if recorded else ""):
+    fast = " fast" in rest
+    for piece in (" final" if final else "", " resolution" if resolution else "", " without-recorded" if recorded else "", " fast" if fast else ""):
         rest = rest.replace(piece, "", 1)
     if rest.strip():
-        print(f"a {kind} on a Go workspace takes --floor, --why, --judge, --effort, --final, --resolution and --without-recorded only, so far", file=sys.stderr)
+        print(f"a {kind} on a Go workspace takes --floor, --why, --judge, --effort, --fast, --final, --resolution and --without-recorded only, so far", file=sys.stderr)
         return 1
     if (resolution or recorded) and kind != "review":
         print(f"{'--resolution' if resolution else '--without-recorded'} is a review's: a critique reads its whole design", file=sys.stderr)
@@ -289,6 +294,8 @@ def go_gate(ws: Path, session: str, flags, kind: str, what: str, extra: str, ret
         body["judge"] = {**body.get("judge", {}), "effort": effort[1]}
     if final:
         body["final"] = True
+    if fast:
+        body["fast"] = True
     this = retry_id or occurrence()
     print(f"id {this}", file=sys.stderr)
     uncertain, lever, request_ended = False, "", False

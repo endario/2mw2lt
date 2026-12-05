@@ -1812,6 +1812,19 @@ The machine takes the request on its next census and keeps its own refusals: one
 listed, with `disposal refused:` and why beside the reason, and is tried again each census.
 `sandbox_disposing` names the ones asked and still held.
 
+Enter a review box into the pool, or take one out, on the owner's behalf. Entering
+reads the box's InstaBox key from stdin: pipe it from where it is kept, and never put it in an
+argument, a file you write or anything you say.
+
+```bash
+"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/lease.py" pool-box enter <machine id> < <key file>
+"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/lease.py" pool-box remove <machine id>
+```
+
+A seat in a sandboxed launch can send these; its agent's relay still refuses most of its other lease
+verbs (#11679). The box's machine must already be admitted in this workspace, and the provider checks the key before
+it is kept. `rest.py /pool-boxes` lists the entries.
+
 ## Read the settings
 
 Read a setting through the API, never over ssh or from a host's files. There are three places:

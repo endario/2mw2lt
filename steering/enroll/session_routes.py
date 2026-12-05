@@ -601,6 +601,16 @@ def timer_answer(session: str, token: str, body: dict, key: str, seat: bool = Fa
     return post(f"/sessions/{session}/timers/answers", body, key, SESSION_CARRIER, token)
 
 
+def seat_pool_box(session: str, token: str, machine: str, secret: str | None, key: str) -> dict:
+    """The holder enters the review box `machine` with its provider key `secret`
+    (`PUT /pool-boxes/{machine}`), or with none removes it, at the generation it holds (doc 220
+    §3.3). The secret goes in the body alone. Raises `NotSeated`, `Refused` or `Unsent`."""
+    body: dict = {"generation": seat_generation(session, token)}
+    if secret is not None:
+        body["key"] = secret
+    return post(f"/pool-boxes/{machine}", body, key, SESSION_CARRIER, token, method="DELETE" if secret is None else "PUT")
+
+
 def seat_acquire(session: str, token: str, vacancy_generation: int) -> dict:
     """The session takes the seat while it is vacant, naming the vacancy it saw
     (go-unit9-authority-wire-design.md). Raises `Refused` or `Unsent`."""
