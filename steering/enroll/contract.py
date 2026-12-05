@@ -6527,6 +6527,7 @@ PoolBox = typing.TypedDict("PoolBox", {
     "revision": "int",
     "set_by": "str",
     "set_at": "str",
+    "linked_after_seconds": "typing.NotRequired[int | None]",
 })
 
 # PoolBoxList is never null: an empty pool answers an empty list.
