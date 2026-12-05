@@ -149,9 +149,25 @@ def targets(command: str, cwd: Path, env: dict[str, str]) -> list[tuple[str, Pat
 
 
 
+def _scratchpad(path: str) -> Path:
+    """The scratchpad the payload names, as a root. Only the platform's own temp aliases are
+    followed: any other link, which a session could make, redirects nothing, because delete targets
+    are resolved and the root then never holds them."""
+    path = str(Path(path))  # keeps `..`, which collapsed across a link would name another directory
+    for alias in ("/tmp", "/var"):
+        if path.startswith(alias + "/"):
+            return Path(os.path.realpath(alias) + path[len(alias):])
+    return Path(path)
+
+
 def roots(payload: dict, cwd: Path) -> list[Path]:
     """The worktree holding the command's directory, and this Claude session's scratch."""
     allowed = []
+    # Claude does not always put the scratchpad under the session's task directory (#11454), so
+    # it is read from the payload, never rebuilt.
+    named = payload.get("scratchpad_dir")
+    if isinstance(named, str) and os.path.isabs(named):
+        allowed.append(_scratchpad(named))
     try:
         top = subprocess.run(["git", "-C", str(cwd), "rev-parse", "--show-toplevel"],
                              capture_output=True, text=True, timeout=2).stdout.strip()

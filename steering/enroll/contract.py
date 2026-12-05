@@ -5007,6 +5007,7 @@ WaitingLaunch = typing.TypedDict("WaitingLaunch", {
     "since": "str",
     "recheck_at": "str | None",
     "place": "int",
+    "priority": "str",
     "decided_at": "str | None",
     "hosts": "list[WaitingHost] | None",
 })
@@ -5325,6 +5326,7 @@ FleetMachine = typing.TypedDict("FleetMachine", {
     "state": "MachineState",
     "registration_states": "typing.NotRequired[dict[str, MachineState]]",
     "mine": "bool",
+    "pool_box": "typing.NotRequired[bool]",
     "pool_write_unproven": "typing.NotRequired[bool]",
     "linked_at": "str | None",
     "sandbox": "typing.NotRequired[MachineSandbox | None]",
@@ -5336,7 +5338,7 @@ FleetMachine = typing.TypedDict("FleetMachine", {
 # MachineState is a machine's liveness as coordination reads it from what its agent already sends
 # — its uplink, its renewals and its reports (doc 195 §1). Liveness is online while a sign of it is
 # younger than the uplink's freshness and a credential of it stands, offline once none is, and
-# expired once no credential stands. The fleet reads a review box the pool suspended as asleep in
+# expired once no credential stands. The fleet reads a suspended review box as asleep in
 # place of offline or expired while its credential may still renew (doc 220 §3.3). Since is its
 # newest sign where it is not online, nil where it is or has none.
 MachineState = typing.TypedDict("MachineState", {
@@ -6335,6 +6337,10 @@ PlacementCandidate = typing.TypedDict("PlacementCandidate", {
     "order": "typing.NotRequired[float | None]",
     "passed": "typing.NotRequired[str]",
     "model": "typing.NotRequired[str]",
+    "fast": "typing.NotRequired[bool]",
+    "fast_model": "typing.NotRequired[str]",
+    "fast_eligible": "typing.NotRequired[bool]",
+    "fast_kept_by": "typing.NotRequired[str]",
     "above": "typing.NotRequired[int]",
     "rung": "typing.NotRequired[str]",
     "harness": "typing.NotRequired[str]",
@@ -6351,6 +6357,7 @@ PlacementCandidate = typing.TypedDict("PlacementCandidate", {
     "binding": "typing.NotRequired[str]",
     "peak": "typing.NotRequired[PlacementPeak | None]",
     "peak_exception": "typing.NotRequired[str]",
+    "frozen": "typing.NotRequired[bool]",
 })
 
 # PlacementWaste is the largest-window capacity fact a placement candidate was ranked by.
@@ -6494,6 +6501,7 @@ PlacementAsk = typing.TypedDict("PlacementAsk", {
     "pr": "typing.NotRequired[int | None]",
     "branch": "typing.NotRequired[str | None]",
     "round": "typing.NotRequired[int | None]",
+    "fast": "typing.NotRequired[bool]",
 })
 
 # PoolBoxBody is write-only. Its key is never part of an answer or event.

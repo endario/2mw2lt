@@ -170,6 +170,12 @@ hear first — see [Read the blocked-on line, the ledger and escalations](#read-
   onto it is admitted without a handover checkpoint, the dead engagement is ended `dead`, and its
   unpushed work is rescued to a `wip/` branch before anything else touches the card. Launch the
   successor (`card` names it) on a live machine from its branch and latest checkpoint, or retire it.
+- **`card-forfeited`**: a retire the platform asked on its own (a withdrawn authorization, a
+  departure, a machine taken back, a detach's teardown) ended a session that had not said done for
+  its card, and the card is live with no executor. `cards` names them, `reason` is why the retire
+  was asked, and `rescued` the `wip/` branches its work went to. Nobody else will place it: relaunch
+  it from its branch or rescued branch on an account the door admits, or take it back. A withdrawal's
+  reason names the rule; `more` counts cards beyond those named.
 - **`session-quiet`**: a worker holding a card ended its turn without saying done 20 minutes ago,
   with nothing it waits on open, and has written nothing since. Drive it, or keep it with what it
   waits on.
@@ -1583,9 +1589,15 @@ correction too, and the row folds once each is settled.
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/card.py" --lease reclassify <card> name "<new name>" "<why>"
 # the whole anchor set the card declares, replacing what it declared before
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/card.py" --lease reanchor <card> resolves:<n> advances:<n> "<why>"
+# a card the owner is waiting on, or one that can wait: high, normal or low
+"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/card.py" --lease reclassify <card> priority high "<why>"
 # a card the keeper retired that is still real work
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/card.py" --lease reclassify <card> state live "<why>"
 ```
+
+**Priority is the platform's ordering, not a lane for speed.** Set `high` on a card the owner waits
+on or that blocks others, and `low` on work that can wait; normal is the default. It
+raises or lowers the card's launches and reviews in the waiting order. It moves no model, effort or `fast`: say those in the launch.
 
 The keeper retires a card whose every branch is gone unmerged, with no open pull request and no
 live executor, once it has been idle for 14 days. `state live` undoes only that retirement. Your

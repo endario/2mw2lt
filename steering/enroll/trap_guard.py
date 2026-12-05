@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Refuse three shell commands that each caused an incident (#4551, step 4).
+"""Refuse the shell commands that each caused an incident (#4551, step 4).
 
 A PreToolUse hook on the shell tool, for Claude Code, Codex and Devin alike, beside `delete_guard.py`; both
 read a command through `shell_words.py`. Each rule matches one shape at the command's own position
 and names where it is written: `pkill -f` by a pattern that names neither the worktree nor a
-temporary directory, starting `2mw2lt-follow`, and an auto-merge (`gh pr merge -R <repo> --auto`).
+temporary directory, starting `2mw2lt-follow`, an auto or admin merge of a pull request, and a merge
+sent through `gh api`.
 A command it cannot read, and its own failure, let the call through: these stop a reflex, they are
 not a control.
 
@@ -28,6 +29,7 @@ import re
 import shlex
 import subprocess
 import tempfile
+from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import app_hook  # noqa: E402
@@ -43,6 +45,13 @@ AUTO = ("refused: an auto-merge (the gate skill: \"Not --auto\"). Merge with `ga
         "--head <sha>` once the head holds 2mw2lt/review.")
 ADMIN = ("refused: an admin merge bypasses main's ruleset, which admits only a head holding "
          "2mw2lt/review. Merge with `gate.py <session> merge <n> --head <sha>`.")
+
+API = ("refused: a merge sent to GitHub's API goes around main's merge queue. Merge with "
+       "`gate.py <session> merge <n> --head <sha>`.")
+# The whole route, so another that ends alike is not it; `$REPO` may stand for the owner and name.
+PULL_MERGE = re.compile(r"/*(?:api/v3/)?repos/(?:[^/]+/[^/]+|\$[^/]+)/pulls/[^/]+/merge/*")
+API_VALUED = {"-X", "--method", "-F", "--field", "-f", "--raw-field", "-H", "--header", "-q", "--jq", "-t",
+              "--template", "-p", "--preview", "--cache", "--hostname", "--input"}
 
 FOLLOW_UNITS = ("2mw2lt-follow", "2mw2lt-follow.service", "2mw2lt-follow.timer")
 STARTS = {"start", "restart", "enable", "reenable", "try-restart", "reload-or-restart", "try-reload-or-restart"}
@@ -94,11 +103,43 @@ def _systemctl(args: list[str], _env: Known, _ground: list[str]) -> str | None:
     return FOLLOW if any(fnmatch.fnmatchcase(name, u) for u in units for name in FOLLOW_UNITS) else None
 
 
-def _gh(args: list[str], _env: Known, _ground: list[str]) -> str | None:
+def _gh_api(args: list[str], env: Known) -> str | None:
+    """A merge spelt as the API call itself, which the pull request merge rule does not see."""
+    method, endpoint, i = "", None, 0
+    while i < len(args):
+        word = args[i]
+        i += 1
+        if word.startswith("--"):
+            flag, joined, value = word.partition("=")
+        elif word.startswith("-") and len(word) > 1:
+            # Short flags cluster: `-i` is a switch, and the first that takes a value takes the rest.
+            letters = word[1:].lstrip("i")
+            flag, value = "-" + letters[:1], letters[1:].lstrip("=")
+            joined = value
+        else:
+            endpoint = endpoint or word
+            continue
+        if flag in API_VALUED:
+            if not joined:
+                value, i = "".join(args[i:i + 1]), i + 1
+            if flag in ("-X", "--method"):
+                method = value
+    # A word only the shell could finish is judged as typed.
+    method, endpoint = (assigned(word, env) or word for word in (method, endpoint or ""))
+    try:
+        path = urlsplit(endpoint).path
+    except ValueError:  # not a URL: no merge here, and the segments after it are still judged
+        return None
+    return API if method.upper() == "PUT" and PULL_MERGE.fullmatch(path) else None
+
+
+def _gh(args: list[str], env: Known, _ground: list[str]) -> str | None:
     # gh's own options may come before its command: `gh -R o/r pr merge`.
     i = 0
     while i < len(args) and args[i].startswith("-"):
         i += 2 if args[i] in ("-R", "--repo", "--hostname") else 1
+    if args[i:i + 1] == ["api"]:
+        return _gh_api(args[i + 1:], env)
     if args[i:i + 2] != ["pr", "merge"]:
         return None
     if any(a == "--auto" or a.startswith("--auto=") for a in args[i:]):

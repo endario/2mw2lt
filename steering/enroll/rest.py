@@ -8,8 +8,8 @@ machine credential on Go's paired session carriers. It stays out of the process 
 sends the seat holder's own enrolment, which Go judges at each call. With nothing on stdin, this
 session's own enrolment token goes, found as `say.py` finds it (#3551). `--post` sends the path a POST with no body, or with `--json`'s body and
 `--key` as its `Idempotency-Key`, as a room's messages take (doc 156). `--put` sends `--json`'s body under
-`--key`, as appointing a goal's steward takes (doc 198). `--delete` sends a DELETE with no
-body under `--key`, as closing an understudy cast takes. `--root` sends the path under the door's root
+`--key`, as appointing a goal's steward takes (doc 198). `--delete` sends a DELETE with `{}` as
+its JSON body under `--key`, as closing an understudy cast takes: the door reads every session write as one JSON object. `--root` sends the path under the door's root
 `/api/v1` rather than the workspace's, as a team's or a host's settings are, naming the workspace on
 the `X-Steering-Workspace` header, since the path names none. `--delegated` exchanges the enrolment the
 call would carry, the seat's with `--lease`, and its machine's credential at the console for the seat's delegated bearer (7601-seat-settings
@@ -161,7 +161,7 @@ def fetch(url: str, token: str | None, method: str = "GET", body: bytes | None =
     if workspace:
         headers[WORKSPACE_HEADER] = workspace
     req = urllib.request.Request(url, headers=headers, method=method,
-                                 data=(body if body is not None else b"") if method in ("POST", "PUT") else None)
+                                 data=(body if body is not None else b"") if method in ("POST", "PUT", "DELETE") else None)
     if (launch := door.launch_bearer()) and not bearer:
         # A sandboxed launch's session reaches its door through its agent alone (#10265): a door
         # request goes to the relay, and one anywhere else is refused before it is built.
@@ -267,7 +267,9 @@ def main(argv: list[str], stdin) -> int:
             json.loads(valued["--json"])
         except ValueError:
             return error("rest", "--json requires valid JSON")
-    body = valued["--json"].encode() if "--json" in valued else None
+    # The door reads every session write as one JSON object under application/json, a DELETE
+    # included: with no body it is refused (#11679).
+    body = valued["--json"].encode() if "--json" in valued else b"{}" if method == "DELETE" else None
     base = door.door_url()
     root, workspace = door.split(base)
     if workspace is None:

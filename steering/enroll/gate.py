@@ -15,7 +15,6 @@ import os
 import re
 import subprocess
 import time
-from urllib.parse import quote, unquote
 
 sleep = time.sleep
 
@@ -40,70 +39,80 @@ MADE = re.compile(r"^(?:commit(?: \((?:amend|merge)\))?:|cherry-pick:|revert:|"
 RUNGS = ("uncommon", "rare", "epic", "legendary")
 
 
-def gate_flags(argv: list[str]) -> tuple[list[str], str] | None:
+def gate_flags(argv: list[str]) -> tuple[list[str], dict] | None:
     """The arguments without `--floor`, `--why`, `--exclude`, `--judge`, `--effort`, `--final` and
-    `--fast`, `--resolution`, `--without-recorded`, and
-    what they add to a commission's line (doc 127): the least rarity the round's judge may have and why
-    it was asked for (#6499), vendors that wrote the branch though no session held it (doc 161 §6), a
-    judge the owner or the brain asked for (5907 slice-2 D3), the effort the round runs at in place of
-    its floor's (#7851), a fast-lane request, a round declared final, a round on the resolution alone (#8286), and a round without the
-    workspace's recorded data (#10514; one scope, so not with `--resolution`). A floor needs its reason, and a reason its floor;
-    an effort is named once, by `--effort` or a pin's `@effort`, or both agree."""
-    rest, floor, why, exclude, judge, effort, final, resolution, recorded, fast = [], "", "", "", "", "", "", "", "", ""
+    `--fast`, `--resolution`, `--without-recorded`, and the commission fields they parse to (doc 127): the least
+    rarity the round's judge may have and why it was asked for (#6499), vendors that wrote the branch
+    though no session held it (doc 161 §6), a judge the owner or the brain asked for, repeated as a
+    provider/model allowlist (5907 slice-2 D3), the effort the round runs at in place of its floor's
+    (#7851), a fast-lane request, a round declared final, a round on the resolution alone (#8286), and a
+    round without the workspace's recorded data (#10514; one scope, so not with `--resolution`). A floor
+    needs its reason, and a reason its floor; an effort is named once, by `--effort` or a pin's `@effort`,
+    or both agree. The flags stay structured here: a one-word reason can be a flag's own name without
+    eating the flag."""
+    rest, judge = [], []
+    commission = {"floor": "", "why": "", "exclude": "", "effort": "", "fast": False,
+                  "final": False, "resolution": False, "without-recorded": False}
     it = iter(argv)
     for a in it:
         if a == "--fast":
-            if fast:
+            if commission["fast"]:
                 return None
-            fast = " fast"
+            commission["fast"] = True
         elif a == "--resolution":
-            if resolution:
+            if commission["resolution"]:
                 return None
-            resolution = " resolution"
+            commission["resolution"] = True
         elif a == "--without-recorded":
-            if recorded:
+            if commission["without-recorded"]:
                 return None
-            recorded = " without-recorded"
+            commission["without-recorded"] = True
         elif a == "--final":
-            if final:
+            if commission["final"]:
                 return None
-            final = " final"
+            commission["final"] = True
         elif a == "--floor" or a.startswith("--floor="):
             named = a.split("=", 1)[1] if "=" in a else next(it, "")
-            if named not in RUNGS or floor:
+            if named not in RUNGS or commission["floor"]:
                 return None
-            floor = f" floor {named}"
+            commission["floor"] = named
         elif a == "--why" or a.startswith("--why="):
             said = a.split("=", 1)[1] if "=" in a else next(it, "")
-            if not said.strip() or said.startswith("--") or len(said) > 500 or why:
+            if not said.strip() or said.startswith("--") or len(said) > 500 or commission["why"]:
                 return None
-            why = f" why {quote(said, safe='')}"
+            commission["why"] = said
         elif a == "--exclude" or a.startswith("--exclude="):
             named = a.split("=", 1)[1] if "=" in a else next(it, "")
-            if not named or named.startswith("-") or re.search(r"\s", named) or exclude:
+            if not named or named.startswith("-") or re.search(r"\s", named) or commission["exclude"]:
                 return None
             import gate_grammar
             if any(vendor not in gate_grammar.REVIEWERS for vendor in named.split(",")):
                 return None
-            exclude = f" exclude {named}"
+            commission["exclude"] = named
         elif a == "--judge" or a.startswith("--judge="):
             named = a.split("=", 1)[1] if "=" in a else next(it, "")
-            if judge or parse_judge(named) is None:
+            if parse_judge(named) is None:
                 return None
-            judge = f" judge {named}"
+            judge.append(named)
         elif a == "--effort" or a.startswith("--effort="):
             named = a.split("=", 1)[1] if "=" in a else next(it, "")
-            if effort or not re.fullmatch(r"[a-z]{1,32}", named):
+            if commission["effort"] or not re.fullmatch(r"[a-z]{1,32}", named):
                 return None
-            effort = f" effort {named}"
+            commission["effort"] = named
         else:
             rest.append(a)
-    if bool(floor) != bool(why) or resolution and recorded:
+    if bool(commission["floor"]) != bool(commission["why"]) or commission["resolution"] and commission["without-recorded"]:
         return None
-    pinned = (parse_judge(judge[len(" judge "):]) or {}).get("effort") if judge else None
-    if effort and pinned and pinned != effort[len(" effort "):]:
-        return None
-    return rest, floor + why + exclude + judge + effort + final + resolution + recorded + fast
+    pins = [parse_judge(spec) or {} for spec in judge]
+    if len(pins) > 1:
+        keys = [(pin.get("vendor"), pin.get("model")) for pin in pins]
+        if any(not pin.get("vendor") or not pin.get("model") for pin in pins) or len(set(keys)) != len(keys):
+            return None
+    if commission["effort"]:
+        if any(pin.get("effort") and pin["effort"] != commission["effort"] for pin in pins):
+            return None
+    commission["judges"] = judge
+    return rest, {k: v for k, v in commission.items() if v}
 
 
 # A judge pin is `<vendor>[/<model>][@<effort>]`: no empty field, no whitespace, nothing past the
@@ -193,7 +202,7 @@ def _settled_refusal(e) -> str:
     return refusal.refuse(str(e), send="/2mw2lt:gate")
 
 
-def go_gate(ws: Path, session: str, flags, kind: str, what: str, extra: str, retry_id: str | None) -> int:
+def go_gate(ws: Path, session: str, flags, kind: str, what: str, extra: dict, retry_id: str | None) -> int:
     """The gate verbs on Go: a review or a critique is `POST /gates`, a withdrawal
     `POST /gates/<id>/cancellation`, each on the session's own carrier."""
     import refusal
@@ -225,24 +234,15 @@ def go_gate(ws: Path, session: str, flags, kind: str, what: str, extra: str, ret
         return go_carry(ws, session, flags, int(what.lstrip("#")), retry_id)
     if kind in ("status", "pr"):
         return go_read(ws, session, flags, kind, what)
-    floor = re.search(r" floor (\S+)", extra)
-    why = re.search(r" why (\S+)", extra)
-    judge = re.search(r" judge (\S+)", extra)
-    effort = re.search(r" effort (\S+)", extra)
-    # The valued flags come out first: a `--why` value is free text, and `final`, `resolution` or
-    # `without-recorded` in it is a reason, not a flag.
-    rest = extra
-    for piece in (floor[0] if floor else "", why[0] if why else "", f" judge {judge[1]}" if judge else "", effort[0] if effort else ""):
-        rest = rest.replace(piece, "", 1)
-    final = " final" in rest
-    resolution = " resolution" in rest
-    recorded = " without-recorded" in rest
-    fast = " fast" in rest
-    for piece in (" final" if final else "", " resolution" if resolution else "", " without-recorded" if recorded else "", " fast" if fast else ""):
-        rest = rest.replace(piece, "", 1)
-    if rest.strip():
-        print(f"a {kind} on a Go workspace takes --floor, --why, --judge, --effort, --fast, --final, --resolution and --without-recorded only, so far", file=sys.stderr)
+    fast = bool(extra.get("fast"))
+    if extra.get("exclude"):
+        print("--exclude is not served on a Go workspace yet", file=sys.stderr)
         return 1
+    floor, why, effort = extra.get("floor", ""), extra.get("why", ""), extra.get("effort", "")
+    judge_specs = extra.get("judges", [])
+    final = bool(extra.get("final"))
+    resolution = bool(extra.get("resolution"))
+    recorded = bool(extra.get("without-recorded"))
     if (resolution or recorded) and kind != "review":
         print(f"{'--resolution' if resolution else '--without-recorded'} is a review's: a critique reads its whole design", file=sys.stderr)
         return 1
@@ -287,11 +287,18 @@ def go_gate(ws: Path, session: str, flags, kind: str, what: str, extra: str, ret
             # proves nothing of history, so no replay evidence travels.
             body["scope"] = "without-recorded"
     if floor:
-        body["floor"], body["why"] = floor[1], unquote(why[1])
-    if judge:
-        body["judge"] = parse_judge(judge[1])
+        body["floor"], body["why"] = floor, why
+    pins = [parse_judge(spec) for spec in judge_specs]
     if effort:
-        body["judge"] = {**body.get("judge", {}), "effort": effort[1]}
+        for pinned in pins:
+            if not pinned.get("effort"):
+                pinned["effort"] = effort
+    if len(pins) == 1:
+        body["judge"] = pins[0]
+    elif pins:
+        body["judges"] = pins
+    elif effort:
+        body["judge"] = {"effort": effort}
     if final:
         body["final"] = True
     if fast:
@@ -484,7 +491,7 @@ def gate_read(r: dict) -> str:
     return "\n".join(lines)
 
 
-def merge(session: str, argv: list[str], flags, extra: str, retry_id: str | None) -> int:
+def merge(session: str, argv: list[str], flags, extra: dict, retry_id: str | None) -> int:
     """`merge <pr> [--head <sha>]`: use the workspace's effective landing policy.
     A local required check yet to report is waited for as a `wait`, not a poll (#4203)."""
     import datetime

@@ -140,7 +140,7 @@ VERBS = {
 
 # Runnable entrypoints own client syntax once; wire forms reference these by script and topic.
 _SPEAKER_USAGE = "[--provider <harness>] [--provider-session <id>]"
-_COMMISSION_USAGE = "[--floor uncommon|rare|epic|legendary --why <reason>] [--exclude <vendors>] [--judge <vendor>[/<model>][@<effort>]] [--effort <effort>] [--fast] [--final] [--retry=<id>]"
+_COMMISSION_USAGE = "[--floor uncommon|rare|epic|legendary --why <reason>] [--exclude <vendors>] [--judge <vendor>[/<model>][@<effort>] | --judge <vendor>/<model>[@<effort>]...] [--effort <effort>] [--fast] [--final] [--retry=<id>]"
 TOOLS = {
     "ack": {"verb": "ack", "forms": [
         {"topic": "send", "usage": "<session> <directive id>", "example": "ack violet 1b6f6a8e-3c1d-4f7e-9a2b-5d4c3b2a1f00"},

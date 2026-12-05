@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""`disconnect.py [--handover <checkpoint id>] [<session>]`: end this session's enrollment and forget
-its token. The handover is the exit checkpoint's id (doc 154 §4), recorded on the detach (doc 123);
+"""`disconnect.py [--handover <checkpoint id>] [<session>]`: end this session's enrollment. The handover is the exit checkpoint's id (doc 154 §4), recorded on the detach (doc 123);
 its note's URL is still taken until every client names an id."""
 from __future__ import annotations
 
+import errno
 import sys
 from pathlib import Path
 
@@ -62,10 +62,18 @@ def main(argv: list[str]) -> int:
               "the brain ends another session with `retire:`", file=sys.stderr); return 1
     import session_routes  # noqa: E402
     answer = session_routes.detach(session, known[session]["token"], handover=handover or "")
-    if answer.startswith("detached:"):
-        token_path(ws, session).unlink(missing_ok=True)  # the token died with the epoch
+    failed = not answer.startswith("detached:")
+    if not failed:
+        try:
+            token_path(ws, session).unlink(missing_ok=True)  # the token died with the epoch
+        except OSError as why:
+            # A caged session reads its record and may not remove it; anything else is a failure.
+            caged = why.errno in (errno.EPERM, errno.EACCES, errno.EROFS, errno.EBUSY)
+            failed = not caged
+            print(f"{session}: its record stays, since " + ("this session may not remove it" if caged else
+                  "removing it failed") + f": {why.strerror}", file=sys.stderr)
     print(f"{session}: {answer}")
-    return 0 if answer.startswith("detached:") else 1
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

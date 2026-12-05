@@ -22,7 +22,7 @@ UNCREATED = datetime.timedelta(minutes=15)
 
 READ = """query($owner:String!,$name:String!,$n:Int!){repository(owner:$owner,name:$name){
  defaultBranchRef{name}
- pullRequest(number:$n){id state isDraft createdAt headRefOid
+ pullRequest(number:$n){id state isDraft createdAt headRefOid isMergeQueueEnabled
   timelineItems(last:1,itemTypes:[HEAD_REF_FORCE_PUSHED_EVENT]){nodes{... on HeadRefForcePushedEvent{createdAt}}} baseRefName mergeCommit{oid}
   mergeQueueEntry{position}
   baseRef{rules(first:50){nodes{type parameters{
@@ -142,7 +142,10 @@ def check_state(contexts: list[dict], name: str, app: int | None) -> str | None:
 
 
 def queued(repo: dict) -> bool:
-    return any(r["type"] == "MERGE_QUEUE" for r in repo["pullRequest"]["baseRef"]["rules"]["nodes"])
+    """Whether the pull request's base merges through a queue. GitHub is asked that as well as the
+    base's rules: a direct merge by a caller the queue's ruleset lets bypass it lands unjudged."""
+    pull = repo["pullRequest"]
+    return bool(pull.get("isMergeQueueEnabled")) or any(r["type"] == "MERGE_QUEUE" for r in pull["baseRef"]["rules"]["nodes"])
 
 
 def merge(slug: str, n: int, expected: str | None, *, say: Callable[[str], None] = print,
