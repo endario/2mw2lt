@@ -29,7 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import app_hook  # noqa: E402
 from shell_words import (ASSIGNMENT, SHELLS, Unresolvable, assigned as _assigned,  # noqa: E402
                          command_name as _command_name, expand as _expand, segments as _segments,
-                         heredocs, shell_script as _shell_script)
+                         heredocs, readings, shell_script as _shell_script)
 
 GLOB = re.compile(r"[*?[]")
 
@@ -200,6 +200,14 @@ def verdict(payload: dict, env: dict[str, str] | None = None) -> str | None:
         return None
     cwd = Path(payload.get("cwd") or os.getcwd())
     env = os.environ.copy() if env is None else env
+    for reading in readings(command):
+        if why := _judge(reading, payload, cwd, env):
+            return why
+    return None
+
+
+def _judge(command: str, payload: dict, cwd: Path, env: dict[str, str]) -> str | None:
+    """The verdict on one reading of the command."""
     try:
         found = targets(command, cwd, env)
     except Unresolvable as error:

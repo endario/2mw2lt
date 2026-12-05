@@ -5385,6 +5385,7 @@ MachinePlacement = typing.TypedDict("MachinePlacement", {
     "id": "str",
     "machine": "str",
     "name": "str | None",
+    "pool_box": "typing.NotRequired[bool]",
     "state": "str",
     "basis": "str",
     "check": "typing.NotRequired[str]",
@@ -5406,6 +5407,7 @@ MachinePlacementCandidate = typing.TypedDict("MachinePlacementCandidate", {
     "name": "str | None",
     "state": "MachineState",
     "basis": "str",
+    "pool_box": "typing.NotRequired[bool]",
 })
 
 # MachinePlacements is GET /machine-placements: the workspace's recent placements, newest first,
@@ -6517,8 +6519,10 @@ PoolBoxRemovalBody = typing.TypedDict("PoolBoxRemovalBody", {
 
 # PoolBox is a review box's entry in the workspace's pool, without its key (doc 220 §3.3).
 PoolBox = typing.TypedDict("PoolBox", {
+    "provider": "str",
     "machine_id": "str",
     "hardware": "str",
+    "host": "str",
     "hint": "str",
     "revision": "int",
     "set_by": "str",

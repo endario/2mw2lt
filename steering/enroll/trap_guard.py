@@ -34,7 +34,7 @@ from urllib.parse import urlsplit
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import app_hook  # noqa: E402
 from shell_words import (ASSIGNMENT, SHELLS, Unresolvable, assigned, command_name, expand, heredocs,  # noqa: E402
-                         segments, shell_script)
+                         readings, segments, shell_script)
 
 PKILL = ("refused: `pkill -f` by a pattern that names neither this worktree nor a temporary directory can "
          "kill another checkout's process (doc 08, \"Never pkill -f by module path\"). Kill the pid you "
@@ -282,10 +282,13 @@ def verdict(payload: dict, env: dict | None = None) -> str | None:
         command = shlex.join(str(part) for part in command)
     if not isinstance(command, str):
         return None
-    try:
-        return refusal(command, Known(os.environ if env is None else env), ground(payload.get("cwd")))
-    except (ValueError, Unresolvable):
-        return None
+    for reading in readings(command):
+        try:
+            if why := refusal(reading, Known(os.environ if env is None else env), ground(payload.get("cwd"))):
+                return why
+        except (ValueError, Unresolvable):
+            pass
+    return None
 
 
 def merge_grant(payload, repo: str) -> dict | None:

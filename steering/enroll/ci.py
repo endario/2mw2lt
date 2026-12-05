@@ -3,7 +3,7 @@ change to the CI pool, and be told the verdict on your stream (documentation/ci/
 
 A merge to `main` runs the merge tier its paths select — the steering job and the Go parts one
 table names — and a push runs scope only, the queue's group standing for it; the whole suite is
-the nightly's and a release's (documentation/ci/18). A dispatch names its parts — shards, chunks,
+the full run's, and a release's tier is nearly all of it (documentation/ci/18, 31). A dispatch names its parts — shards, chunks,
 the conformance, serve's fence on a real systemd — and never the whole suite, so `--all` and `all`
 are refused. The tests your
 change touches you spot-run where you sit (a test file, a `-run` pattern, one guard); the pool
@@ -231,7 +231,7 @@ def parse_run(argv: list[str]) -> dict | str:
     it = iter(argv)
     for a in it:
         if a == "--all":
-            return "the whole suite is the nightly's and a release's: name the parts your change reads"
+            return "the whole suite is the full run's: name the parts your change reads"
         elif a == "--merge-scope":
             if picked:
                 return SCOPE_ONLY

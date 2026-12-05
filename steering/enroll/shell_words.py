@@ -17,6 +17,16 @@ class Unresolvable(Exception):
     pass
 
 
+COMMENT_LINE = re.compile(r"^[ \t]*#.*", re.M)
+
+
+def readings(command: str) -> list[str]:
+    """The command as written and, where it has whole comment lines, with them emptied. A guard
+    refuses on either: as written, a comment takes every later line with it from the lexer."""
+    bare = COMMENT_LINE.sub("", command)
+    return [command] if bare == command else [command, bare]
+
+
 def segments(command: str) -> list[list[str]]:
     lexer = shlex.shlex(command.replace("\n", " ; "), posix=True, punctuation_chars=True)
     lexer.whitespace_split = True
