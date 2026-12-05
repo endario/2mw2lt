@@ -3283,6 +3283,101 @@ CIRunnerAnswer = typing.TypedDict("CIRunnerAnswer", {
     "jit_config": "str",
 })
 
+# CIRunners is a workspace's own CI fleet as coordination knows it (documentation/ci/runners-desk/
+# design.md §6): each pool and runner, what it runs now and what waits for it, the queued jobs no pool
+# takes, and every source the answer rests on with when it was heard. Since is the oldest kept run's
+# receipt time, absent while none is kept.
+CIRunners = typing.TypedDict("CIRunners", {
+    "pools": "list[CIPoolDTO] | None",
+    "unmatched": "list[CIQueuedDTO] | None",
+    "since": "typing.NotRequired[str | None]",
+    "sources": "list[CISourceDTO] | None",
+})
+
+# CIPoolDTO is one pool: registered runners closed under having taken jobs of a shared label set,
+# a hosted runs-on image, or a workspace's scale set for one class. Labels are lower case, the union
+# of what its runners were asked for (registered), the image label (hosted) or the set's own (scale
+# set), without self-hosted.
+CIPoolDTO = typing.TypedDict("CIPoolDTO", {
+    "key": "str",
+    "kind": "typing.Literal[\"registered\", \"hosted\", \"scale-set\"]",
+    "class": "typing.NotRequired[str]",
+    "labels": "list[str] | None",
+    "capacity": "CICapacityDTO",
+    "runners": "list[CIRunnerDTO] | None",
+    "queue": "list[CIQueuedDTO] | None",
+    "serves": "list[CIServesDTO] | None",
+})
+
+# CICapacityDTO is a pool's runners busy of those seen, and for a scale set the slots its lent hosts
+# would admit now (placed plus admissible).
+CICapacityDTO = typing.TypedDict("CICapacityDTO", {
+    "busy": "int",
+    "seen": "int",
+    "slots": "typing.NotRequired[int | None]",
+})
+
+# CIRunnerDTO is one runner, or for a scale set one runner coordination placed on a lent host.
+# Presence is busy (a job row runs on it), idle (a registered runner with no running job: Last says
+# since when), or a placed runner's state as coordination's ledger holds it — starting, ready or busy.
+# Host is the machine's name where coordination knows it.
+CIRunnerDTO = typing.TypedDict("CIRunnerDTO", {
+    "name": "str",
+    "host": "typing.NotRequired[str]",
+    "presence": "typing.Literal[\"busy\", \"idle\", \"ready\", \"starting\"]",
+    "now": "typing.NotRequired[CIJobDTO | None]",
+    "last": "typing.NotRequired[CIJobDTO | None]",
+})
+
+# CIJobDTO is one job and the run it belongs to: the workflow and job's names, the job's page, the
+# run's pull request (zero when it names none) or branch, and its times and conclusion.
+CIJobDTO = typing.TypedDict("CIJobDTO", {
+    "job": "int",
+    "run": "int",
+    "attempt": "int",
+    "workflow": "str",
+    "name": "str",
+    "url": "str",
+    "event": "str",
+    "branch": "str",
+    "pull": "typing.NotRequired[int]",
+    "started_at": "typing.NotRequired[str | None]",
+    "completed_at": "typing.NotRequired[str | None]",
+    "conclusion": "typing.NotRequired[str]",
+})
+
+# CIQueuedDTO is a job waiting for a runner: what it asked for (lower case) and since when.
+CIQueuedDTO = typing.TypedDict("CIQueuedDTO", {
+    "job": "int",
+    "run": "int",
+    "workflow": "str",
+    "name": "str",
+    "url": "str",
+    "branch": "str",
+    "pull": "typing.NotRequired[int]",
+    "labels": "list[str] | None",
+    "queued_at": "str",
+})
+
+# CIServesDTO is a workflow's job a pool completed in the last seven days, and how often.
+CIServesDTO = typing.TypedDict("CIServesDTO", {
+    "workflow": "str",
+    "name": "str",
+    "count": "int",
+})
+
+# CISourceDTO is one source the answer rests on — jobs (the runs read from GitHub) or scale-set —
+# when it was last heard, and when its last read failed, the check that refused it, such as
+# jobs-github-<status>, jobs-paced or jobs-truncated. ResumeAt is when a paced read is next let
+# through, while the failure is jobs-paced.
+CISourceDTO = typing.TypedDict("CISourceDTO", {
+    "name": "str",
+    "kind": "typing.Literal[\"jobs\", \"scale-set\"]",
+    "heard_at": "typing.NotRequired[str | None]",
+    "failure": "typing.NotRequired[str]",
+    "resume_at": "typing.NotRequired[str | None]",
+})
+
 # CollaboratorSelf is a collaborator's own reach in one workspace: who it is shown as, and what its
 # live grants there open.
 CollaboratorSelf = typing.TypedDict("CollaboratorSelf", {
@@ -5229,6 +5324,7 @@ FleetMachine = typing.TypedDict("FleetMachine", {
     "state": "MachineState",
     "registration_states": "typing.NotRequired[dict[str, MachineState]]",
     "mine": "bool",
+    "pool_write_unproven": "typing.NotRequired[bool]",
     "linked_at": "str | None",
     "sandbox": "typing.NotRequired[MachineSandbox | None]",
     "sandbox_disposing": "typing.NotRequired[list[str] | None]",
@@ -5239,8 +5335,9 @@ FleetMachine = typing.TypedDict("FleetMachine", {
 # MachineState is a machine's liveness as coordination reads it from what its agent already sends
 # — its uplink, its renewals and its reports (doc 195 §1). Liveness is online while a sign of it is
 # younger than the uplink's freshness and a credential of it stands, offline once none is, and
-# expired once no credential stands. Since is its newest sign where it is not online, nil where it
-# is or has none.
+# expired once no credential stands. The fleet reads a review box the pool suspended as asleep in
+# place of offline or expired while its credential may still renew (doc 220 §3.3). Since is its
+# newest sign where it is not online, nil where it is or has none.
 MachineState = typing.TypedDict("MachineState", {
     "liveness": "str",
     "since": "str | None",
@@ -5903,6 +6000,28 @@ MachineRevocation = typing.TypedDict("MachineRevocation", {
     "status": "str",
 })
 
+# ObservationBatchBody is POST /{team}/{workspace}/steering/observe/batch: one to sixteen of a session's
+# spooled observations of one incarnation that names its runtime, oldest first, each the body of the
+# single observe route (#11575).
+ObservationBatchBody = typing.TypedDict("ObservationBatchBody", {
+    "observations": "list[typing.Any] | None",
+})
+
+# ObservationBatchAnswer is a result for each observation of the batch, in its order.
+ObservationBatchAnswer = typing.TypedDict("ObservationBatchAnswer", {
+    "results": "list[ObservationResult] | None",
+})
+
+# ObservationResult is what the single observe route answers one observation: Status, the Release the
+# door runs and, for an event that accepts one, the Notice its session is told; or Refused, the check
+# that quarantines it, which no retry of it changes.
+ObservationResult = typing.TypedDict("ObservationResult", {
+    "status": "typing.NotRequired[str]",
+    "release": "typing.NotRequired[str]",
+    "notice": "typing.NotRequired[str]",
+    "refused": "typing.NotRequired[str]",
+})
+
 # OwnershipOffers is the open offers of one kind a person is party to (#8430): those offered to
 # them, less any they declined, and those they made, which never show a decline.
 OwnershipOffers = typing.TypedDict("OwnershipOffers", {
@@ -6374,6 +6493,30 @@ PlacementAsk = typing.TypedDict("PlacementAsk", {
     "pr": "typing.NotRequired[int | None]",
     "branch": "typing.NotRequired[str | None]",
     "round": "typing.NotRequired[int | None]",
+})
+
+# PoolBoxBody is write-only. Its key is never part of an answer or event.
+PoolBoxBody = typing.TypedDict("PoolBoxBody", {
+    "key": "str",
+})
+
+# PoolBox is a review box's entry in the workspace's pool, without its key (doc 220 §3.3).
+PoolBox = typing.TypedDict("PoolBox", {
+    "machine_id": "str",
+    "hardware": "str",
+    "hint": "str",
+    "revision": "int",
+    "set_by": "str",
+    "set_at": "str",
+})
+
+# PoolBoxList is never null: an empty pool answers an empty list.
+PoolBoxList = typing.TypedDict("PoolBoxList", {
+    "boxes": "list[PoolBox]",
+})
+
+PoolBoxRemoval = typing.TypedDict("PoolBoxRemoval", {
+    "removed": "bool",
 })
 
 # Problem is every refusal's body (RFC 9457), on every route. Code names the check that refused,
@@ -7622,6 +7765,7 @@ StampsFrame = typing.TypedDict("StampsFrame", {
     "timers": "str",
     "bodies": "str",
     "foreman": "str",
+    "ci-runners": "str",
 })
 
 # Snapshot is the workspace's state and the cursor that resumes after it, read in one transaction.
@@ -9491,6 +9635,7 @@ ROUTES = frozenset({
     "PUT /{team}/{workspace}/api/v1/charter",
     "POST /{team}/{workspace}/api/v1/checkpoints",
     "GET /{team}/{workspace}/api/v1/checkpoints/{checkpoint}",
+    "GET /{team}/{workspace}/api/v1/ci/runners",
     "GET /{team}/{workspace}/api/v1/collaborator",
     "GET /{team}/{workspace}/api/v1/collaborators/{collaborator}/wakes",
     "POST /{team}/{workspace}/api/v1/collaborators/{collaborator}/wakes",
@@ -9588,6 +9733,9 @@ ROUTES = frozenset({
     "POST /{team}/{workspace}/api/v1/platform/ladder",
     "GET /{team}/{workspace}/api/v1/platform/models",
     "POST /{team}/{workspace}/api/v1/platform/models",
+    "GET /{team}/{workspace}/api/v1/pool-boxes",
+    "DELETE /{team}/{workspace}/api/v1/pool-boxes/{machine}",
+    "PUT /{team}/{workspace}/api/v1/pool-boxes/{machine}",
     "POST /{team}/{workspace}/api/v1/providers/models",
     "GET /{team}/{workspace}/api/v1/push/key",
     "POST /{team}/{workspace}/api/v1/push/key",
@@ -9742,6 +9890,7 @@ ROUTES = frozenset({
     "GET /{team}/{workspace}/steering/authorities",
     "POST /{team}/{workspace}/steering/door",
     "POST /{team}/{workspace}/steering/observe",
+    "POST /{team}/{workspace}/steering/observe/batch",
 })
 
 PAGINATION = {
