@@ -9,8 +9,10 @@ are refused. The tests your
 change touches you spot-run where you sit (a test file, a `-run` pattern, one guard); the pool
 takes the parts too wide for that and the guards your OS cannot run. `run --merge-scope` reads
 the branch's change from `main` with the queue's own table and dispatches exactly what its paths
-name: a tool for a change too wide to spot-run, never a required step (the owner, 2026-12-04), and
-refused on a head without a passed 2mw2lt/review. `status` reads a run once; `log` prints a failed
+name, the merge tier's parts only, and refused on a head without a passed 2mw2lt/review. Once per passed head,
+after `ship it` and never per round, the session dispatches the named parts that hold the
+guards its changed paths read, and that run passes before ready or merge (the owner, 2026-12-06;
+documentation/ci/14 §7). `status` reads a run once; `log` prints a failed
 run's output, cut to one guard's when `--guard` names it. Each goes through
 `gh` on this machine's own credential.
 
@@ -106,8 +108,8 @@ REVIEW = "2mw2lt/review"
 
 def review_passed(repo: str, at: str) -> str | None:
     """None when `at` holds a passed 2mw2lt/review, as a commit status (the App's carrier) or a check
-    run, or else what it holds, in words. A merge-scope dispatch is optional, and only after
-    `ship it` (the owner, 2026-12-04): dispatched every round it took half the session pool
+    run, or else what it holds, in words. A merge-scope dispatch is made only after
+    `ship it` (the owner, 2026-12-04, 2026-12-06): dispatched every round it took half the session pool
     (documentation/ci/14 §7). This is a gate on the pool's load, not on authority: main
     still merges only on the App's own check (documentation/steering/162). Only `success` passes: the
     gate's claim is a passed review, not GitHub's looser required-check rule."""
@@ -351,9 +353,9 @@ def run(ws: Path, here: Path, repo: str, session: str, flags, picked: dict, retr
             held = review_passed(repo, at)
             if held is not None:
                 print(f"not dispatched: no passed {REVIEW} is established on {at[:12]} — {held}. The merge scope is "
-                      "optional, and dispatched only after ship it, on a head holding a passed review (documentation/ci/14 §7). It runs "
+                      "dispatched only after ship it, on a head holding a passed review (documentation/ci/14 §7). It runs "
                       f"once a round passes this head, or once `gate.py <session> carry <pr>` carries a pass "
-                      "to it. Until then, spot-run what you touch or name its parts with --shards/--chunks",
+                      "to it. Until then, spot-run what you touch",
                       file=sys.stderr)
                 return 1
             picked = {"shards": "merge" if steering else "none",

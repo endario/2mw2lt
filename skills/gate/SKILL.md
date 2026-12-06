@@ -194,14 +194,20 @@ ended and was published (#1986):
 Opening your card's draft pull request, and editing or commenting on your own, is the owner's
 standing authorization: no one is asked (connect's "Gate your work" has its scope). Keep the pull
 request a draft through every round. Before each round and before merging, spot-run
-the tests your change touches, by name, chosen with judgment. Only when a change is too wide to
+the tests your change touches, by name, chosen with judgment. When a change is too wide to
 spot-run, dispatch the parts that read it on the CI pool with
 [connect's `ci.py`](../connect/SKILL.md#gate-your-work) — a dispatch names its parts and never the
 whole suite, which is the nightly's and a release's, and the brain fixes forward what they turn red. A guard that fails is run once more, wherever it runs: a pass on the
 rerun passes and the flake is recorded; one that fails twice is a defect to fix, never a flake to report past. Mark it ready only after
-`ship it`, then merge it: a passed review and your spot-runs of the tests your change touches are the
-merge gate (the owner, 2026-12-04). No dispatch is required; `ci.py run --merge-scope` stays a tool
-for a change too wide to spot-run, after `ship it` (it is refused on a head without a passed review). What spot-runs miss can land on `main`; the nightly or the release finds it, and the brain fixes it forward.
+`ship it` and the dispatch below, then merge it. Once per passed head, after `ship it` and never per round, dispatch the
+named parts that hold the guards your changed paths read (`ci.py <session> run --shards … --chunks …`);
+that run passes before the pull request is marked ready or merged (the owner, 2026-12-06).
+`--merge-scope` names the merge tier's parts and is refused on a head without a passed review, but its
+nightly-only guards are not in it, so name the parts from your change. A change no guard reads
+owes no dispatch, and a pool that cannot take it now is said in your report,
+the pull request then merging on your spot-runs. A passed review, your spot-runs and that run are the
+merge gate; what they miss can land on `main`, which the nightly or the release finds, and the brain
+fixes it forward.
 
 For GitHub state reads and waiting, follow
 [connect's interim GitHub rule](../connect/SKILL.md#interim-github-rule).

@@ -63,7 +63,7 @@ STANDING_RULES = """standing rules — every session, however started, works thi
 - announce on the first branch claim: verb.py announce <session> as <account> on <branch> doing "<work>"
 - open the work's pull request as a draft and keep it draft through every gate round
 - mark it ready only after the reviewer's ship it
-- run only the tests your change touches, by name (go test -run 'TestA|TestB' ./pkg/, one test file, one guard), never a whole package, a shard or the suite: those spot-runs and a passed review are the merge gate; when a change is too wide to spot-run, push and dispatch its named parts with ci.py run, and keep working while it runs
+- run only the tests your change touches, by name (go test -run 'TestA|TestB' ./pkg/, one test file, one guard), never a whole package, a shard or the suite where you sit; once per passed head, after ship it and never per round, dispatch with ci.py run --shards … --chunks … the named parts that hold the guards your changed paths read, and have that run pass before the pull request is marked ready or merged, keeping on with the work while it runs (a change no guard reads owes none; if the pool cannot take it now, say so and merge on your spot-runs)
 - never deploy and never query production
 - synthetic load (CPU hogs to reproduce a load-failing test) is made only by load.py run --cpus <n> --seconds <s> -- <command>: bounded, its pids recorded, killed by pid and verified gone when the command ends; never hogs of your own started in the background, and never killed by pattern
 - push the repository direct when the plugin's public mirror refuses
