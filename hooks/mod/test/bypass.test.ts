@@ -48,7 +48,8 @@ test('a frames call answered past the plugin lets the stream go, and tells the s
   await w.clock.settle()
   expect(w.submits).toEqual([POINTER, bypassTurn('s1', FRAME_PATH, ['f1'])])
   expect(w.submits[1]).toContain(FRAME_PATH)       // what the plugin was handed is read from its recording
-  expect(says(w).map(argv => argv.slice(2))).toEqual([['--provider', 'claude', '--provider-session', 'ps-1', 's1', bypassSay('s1', 1)]])
+  // --ask: the brain is owed a turn for a session that cannot read its frames.
+  expect(says(w).map(argv => argv.slice(2))).toEqual([['--provider', 'claude', '--provider-session', 'ps-1', '--ask', 's1', bypassSay('s1', 1)]])
   expect(claimed(w)).toMatchObject({ state: 'stopped', arm: true })
   await w.clock.advance(300_000)
   expect(w.spawns.length).toBe(1)                  // let go, and not held again by the plugin

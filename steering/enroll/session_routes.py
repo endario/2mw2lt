@@ -1336,6 +1336,14 @@ def seat_withdraw(session: str, token: str, launch: str, key: str) -> str:
     return f"withdrawn: {answer.get('id', launch)}"
 
 
+def gate_cancel(session: str, token: str, gate: str, key: str, reason: str | None = None) -> dict:
+    """Withdraw a gate commission (`POST /gates/{gate}/cancellation`): the session's own, or one its
+    card's departed commissioner left, with no body; with `reason`, any of the workspace's as the
+    seat, at the generation this session holds (#11925). Raises `NotSeated`, `Refused` or `Unsent`."""
+    body = {} if reason is None else {"generation": seat_generation(session, token), "reason": reason}
+    return write(f"/gates/{gate}/cancellation", body, key, SESSION_CARRIER, token)
+
+
 def seat_cancel(session: str, token: str, action: str, key: str) -> str:
     """The holder withdraws an action still only offered (`POST /actions/{action}/cancel`), keyed by
     the line's own key. Raises `NotSeated`, `Refused` or `Unsent`."""
@@ -1682,13 +1690,19 @@ def roster(session: str, token: str, include_gone: bool) -> str:
 def say(session: str, token: str, occurrence: str, text: str, to: str | None = None, *, inform: bool = False) -> str:
     """The session's say on Go (go-session-say-design.md): to `to`, or to the brain when none is
     named. The occurrence makes a resend the same say. The answer names what happened to the
-    words: handed to a stream that stood, or spooled for the session's next hold (#5674). Raises
-    `Refused` or `Unsent`."""
+    words: handed to a stream that stood, or spooled for the session's next hold (#5674). An
+    inform's says it starts no turn, or a speaker waits on a reply nothing woke the brain for.
+    Raises `Refused` or `Unsent`."""
     body = {"occurrence": occurrence, "text": text, **({"to": to} if to else {}),
             **({"inform": True} if inform else {})}
     answer = write(f"/sessions/{session}/says", body, _own_key("say", session, occurrence), SESSION_CARRIER, token)
     if answer.get("state") == "unheard":
         return f"nobody holds the seat; kept on the brain's Needs You as unheard:{answer.get('id')}"
+    if inform:
+        read = ("it starts no turn, and is read with their next waking frame" if answer.get("held")
+                else "it starts no turn; queued until they hold, and read with their next waking frame")
+        return (f"informed {answer.get('to')}@{answer.get('epoch')} as {answer.get('id')}: {read}"
+                + ("" if to else "; a question, blocker or decision the brain owes is said with --ask"))
     if answer.get("held"):
         return f"delivered to {answer.get('to')}@{answer.get('epoch')} as {answer.get('id')}: their stream holds"
     return f"queued for {answer.get('to')}@{answer.get('epoch')} as {answer.get('id')}: queued until they hold"

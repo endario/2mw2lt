@@ -55,6 +55,7 @@ _RAW_FORMS = {
     "roster": ["roster: token <lease token> [with gone]"],
     "gate": ["gate: review <repo> <branch> pr <n> [head <sha>] [tier <tier>] [harness <harness>] [exclude <vendor>[,<vendor>]] [final] token <t>", "gate: critic <repo> <branch> doc <path> [head <sha>] [tier <tier>] [harness <harness>] [exclude <vendor>[,<vendor>]] [final] token <t>", "gate: status <commission> token <t>", "gate: cancel <commission> token <t>", "gate: pr <n> token <t>", "gate: carry <n> head <sha> [equivalent] token <t>"],
     "floor": ["floor: token <lease token> review <repo> pr <n> <rung> <reason>", "floor: token <lease token> critic <repo> branch <branch> <rung> <reason>"],
+    "gate-cancel": ["gate-cancel: token <lease token> <commission id> because <reason>"],
     "lift": ["lift: token <lease token> review <repo> pr <n> <reason>", "lift: token <lease token> critic <repo> branch <branch> <reason>", "lift: token <lease token> bench <vendor> <model> <reason>"],
     "authorship": ["authorship: token <lease token> establish <session> epoch <n> model <model> because <evidence>", "authorship: token <lease token> abandon <session> epoch <n> because <reason>"],
     "dispose": ["dispose: token <lease token> <item id> <reason>"],
@@ -68,7 +69,7 @@ _RAW_FORMS = {
 
 _AUDIENCE = {
     **{verb: "session" for verb in ("announce", "blocked", "wait", "done", "recommend", "ask", "claim", "taking", "declare", "checkpoint", "holds", "enroll", "bind", "ack", "say", "detach", "gate")},
-    **{verb: "seat" for verb in ("note", "launch", "withdraw", "relay", "retire", "card", "effort", "wake", "control", "rehome", "park", "interrupt", "respond", "cancel", "keep", "unkeep", "peak-override", "peak-override-end", "answer", "regroup", "intervened", "roster", "lift", "floor", "authorship", "dispose", "promote", "out-of-band", "backlog")},
+    **{verb: "seat" for verb in ("note", "launch", "withdraw", "relay", "retire", "card", "effort", "wake", "control", "rehome", "park", "interrupt", "respond", "cancel", "keep", "unkeep", "peak-override", "peak-override-end", "answer", "regroup", "intervened", "roster", "lift", "floor", "gate-cancel", "authorship", "dispose", "promote", "out-of-band", "backlog")},
     "rebind": "operator",
     "supersede": "operator",
 }
@@ -119,6 +120,7 @@ _EXAMPLES = {
     "roster": ["roster: token <lease token> with gone"],
     "gate": ["gate: review endario/repo feat/help pr 1 token <t>", "gate: critic endario/repo feat/help doc documentation/plan.md token <t>", "gate: status 010101010101010101010101 token <t>", "gate: cancel 010101010101010101010101 token <t>", "gate: pr 1 token <t>", "gate: carry 1 head abababababababababababababababababababab token <t>"],
     "floor": ["floor: token <lease token> review endario/repo pr 1 uncommon a docs-only change", "floor: token <lease token> critic endario/repo branch feat/help epic it moves a trust boundary"],
+    "gate-cancel": ["gate-cancel: token <lease token> 00000000-0000-4000-8000-000000000001 because its commissioner left mid-round"],
     "lift": ["lift: token <lease token> review endario/repo pr 1 needs another round", "lift: token <lease token> critic endario/repo branch feat/help needs another round", "lift: token <lease token> bench anthropic opus-5.5 retry it"],
     "authorship": ["authorship: token <lease token> establish violet epoch 1 model opus-5.5 because its transcript names the model", "authorship: token <lease token> abandon violet epoch 1 because no transcript or launch record names its model"],
     "dispose": ["dispose: token <lease token> 010101010101010101010101 handled"],
@@ -202,7 +204,7 @@ TOOLS = {
         {"topic": "review", "usage": _SPEAKER_USAGE + " " + _COMMISSION_USAGE + " [--resolution | --without-recorded] <session> review <pr>", "example": "gate violet review 1"},
         {"topic": "critic", "usage": _SPEAKER_USAGE + " " + _COMMISSION_USAGE + " <session> critic <doc>", "example": "gate violet critic documentation/plan.md"},
         {"topic": "status", "usage": _SPEAKER_USAGE + " <session> status <commission>", "example": "gate violet status 010101010101010101010101"},
-        {"topic": "cancel", "usage": _SPEAKER_USAGE + " <session> cancel <commission>", "example": "gate violet cancel 010101010101010101010101"},
+        {"topic": "cancel", "usage": _SPEAKER_USAGE + " <session> cancel <commission> [--seat <reason>]", "example": "gate violet cancel 010101010101010101010101"},
         {"topic": "pr", "usage": _SPEAKER_USAGE + " <session> pr <pr>", "example": "gate violet pr 1"},
         {"topic": "carry", "usage": _SPEAKER_USAGE + " <session> carry <pr> [--retry=<id>]", "example": "gate violet carry 1"},
         {"topic": "merge", "usage": _SPEAKER_USAGE + " <session> merge <pr> [--head <sha>] [--retry=<id>]", "example": "gate violet merge 1"},
@@ -238,6 +240,7 @@ TOOLS = {
         {"topic": "install", "usage": "[workspace] [invite-code] [--codex] [--team <id>] [--gh-account <login>] [--login <login>]", "example": "install . 2MW-7KQ4-XN2D-9HTB-M3PC"},
         {"topic": "--machine-only", "usage": "--machine-only <owner>/<repo> [invite-code] [--team <id>] [--login <login>]", "example": "install --machine-only example-org/example-repo"},
         {"topic": "lanes", "usage": "lanes [workspace] [--merge] [--gh-account <login>]", "example": "install lanes . --merge"},
+        {"topic": "desk", "usage": "desk [workspace]", "example": "install desk ."},
         {"topic": "uninstall", "usage": "uninstall [workspace] [--machine]", "example": "install uninstall ."},
         {"topic": "create", "usage": "create <team>/<workspace>", "example": "install create example-org/example-repo"},
         {"topic": "delete", "usage": "delete <team>[/<workspace>]", "example": "install delete example-org/example-repo"},
@@ -261,7 +264,9 @@ TOOLS = {
         {"topic": "--launch", "usage": "--launch <session>", "example": "rotate --launch amber"},
     ]},
     "say": {"verb": "say", "forms": [
-        {"topic": None, "usage": "[--inform] [--to <peer>] " + _SPEAKER_USAGE + " <session> <text|-> [--retry=<id>]", "example": "say --to amber violet please-review"},
+        {"topic": None, "usage": "[--ask | --inform] [--to <peer>] " + _SPEAKER_USAGE + " <session> <text|-> [--retry=<id>]", "example": "say --to amber violet please-review"},
+        {"topic": "--ask", "usage": "--ask " + _SPEAKER_USAGE + " <session> <text|-> [--retry=<id>]", "example": "say --ask violet which branch do I take"},
+        {"topic": "--inform", "usage": "--inform [--to <peer>] " + _SPEAKER_USAGE + " <session> <text|-> [--retry=<id>]", "example": "say --inform violet the pull request is open"},
     ]},
     "taking": {"verb": "taking", "forms": [
         {"topic": "issue", "usage": _SPEAKER_USAGE + " <session> <issue>|<owner>/<name>#<issue>", "example": "taking violet 3384"},

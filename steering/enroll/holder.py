@@ -7,6 +7,7 @@ session keeps today's recipe (#3872 D2). Nothing in the daemon reads it.
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
 from pathlib import Path
@@ -14,6 +15,14 @@ from pathlib import Path
 FRESH_S = 180
 
 SAFE = re.compile(r"[A-Za-z0-9_-]{1,128}")
+
+# Whether a session's process keeps the typed 2mw2lt tools it registered when it loaded the plugin,
+# until the session is resumed or restarted (#11894). In Claude Code a session has gone on answering
+# with an old pack's tools after an update, until it was resumed or restarted (the seat, 2026-12-06).
+# ZCode restarts a running session's plugin server when the plugin updates. The rest ship no module
+# and no server — hooks and skills — so they register none, and write no claim.
+KEEPS_LOADED_TOOLS = {"claude": True, "codex": False, "opencode": False, "zcode": False,
+                      "devin": False, "antigravity": False}
 
 
 def claim_path(ws: Path, psession: str) -> Path:
@@ -157,20 +166,56 @@ def describe(ws: Path, psession: str) -> str | None:
     return said(hold) if hold is not None else unstarted(ws, psession)
 
 
+def registered(ws: Path, psession: str) -> str | None:
+    """The version of the pack the session's module registered from, as its fresh claim names it
+    (#11894); None without a fresh claim that names one."""
+    if not fresh(ws, psession):
+        return None
+    try:
+        version = json.loads(claim_path(ws, psession).read_text()).get("module")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return version if isinstance(version, str) and version else None
+
+
+def stale(ws: Path, psession: str, provider: str | None) -> str:
+    """Why a session's typed 2mw2lt tools are not the installed plugin's, or "" (#11894).
+
+    A process registers a plugin's tools when it loads it, and a session begun before an update
+    has gone on answering with the older tools, however current the scripts its pinned skill text
+    is forwarded to (#7185), until the session is resumed or restarted. The claim's `module` is
+    the version the session's own module registered from. It is behind when the newest complete install the harness records
+    is newer than it and no recorded complete install still names it: a pack another scope holds
+    is the one that process means to run, and a resumed session loads it again. A run that pins
+    its install, an unreadable record and a harness that reloads its tools say nothing."""
+    if not KEEPS_LOADED_TOOLS.get(provider or "") or os.environ.get("STEERING_PLUGIN_PIN"):
+        return ""
+    import current
+    loaded, installed = registered(ws, psession), current.installed()
+    if not loaded or not installed or loaded in installed or not current.newer(installed[0], loaded):
+        return ""
+    return (f"; this session's module registered from {loaded} while {installed[0]} is installed, so its "
+            f"typed 2mw2lt tools stay {loaded}'s until the session is resumed or restarted; until then "
+            f"the Python clients under steering/enroll (verb.py, say.py, lease.py, checkpoint.py, "
+            f"timer.py) take the installed plugin's code")
+
+
 def note(ws: Path, psession: str | None, provider: str | None = None,
          plugin_root: Path = Path(__file__).resolve().parent.parent.parent) -> str:
     """What the `plugin:` line adds about the plugin's module: with a fresh holder claim the model
     arms no hold of its own (#3872 D2). Without one, a Claude session of a plugin that ships a
     module says so, because a process fetched its plugins when it started and never loads a module
-    that arrived after (#4551)."""
+    that arrived after (#4551). With one from a pack older than the installed plugin, that is said
+    first: the line names the scripts' version, which is not the session's tools'."""
     if not psession:
         return ""
     if fresh(ws, psession) and not holds(ws, psession):
         # The module let the stream go because the frames tool went unanswered past it (#11390): its
         # claim stays fresh, and the session holds its own stream.
-        return f"; the plugin cannot read this session's frames here ({(state(ws, psession) or {}).get('refusal')}), so arm a hold"
+        return (f"{stale(ws, psession, provider)}; the plugin cannot read this session's frames here "
+                f"({(state(ws, psession) or {}).get('refusal')}), so arm a hold")
     if fresh(ws, psession):
-        return "; the plugin holds this session's stream, so arm no hold" + (
+        return f"{stale(ws, psession, provider)}; the plugin holds this session's stream, so arm no hold" + (
             "; read frames with the plugin's frames tool" if provider == "zcode" else "")
     if provider == "zcode":
         return ("; the plugin's frames server holds no stream here yet (it starts with the "

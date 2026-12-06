@@ -84,6 +84,10 @@ _BRIEF_CHECKPOINT = re.compile(r"^checkpoint\s+(?P<checkpoint>[0-9a-fA-F]{8}-[0-
                                r"(?:\s+(?P<brief>.*))?$", re.S)
 _WITHDRAW = re.compile(r"^withdraw:\s*token\s+@lease\s+(?P<launch>[0-9a-f-]{36})\s*$")
 _CANCEL = re.compile(r"^cancel:\s*token\s+@lease\s+(?P<action>[0-9a-f-]{36})\s*$")
+# `gate-cancel:` of any gate round in the workspace, whoever commissioned it, with the reason the
+# round keeps (#11925).
+_GATE_CANCEL = re.compile(r"^gate-cancel:\s*token\s+@lease\s+(?P<gate>[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})"
+                          r"\s+because\s+(?P<reason>\S.*?)\s*$", re.S)
 _BACKLOG = re.compile(r"^backlog:\s*token\s+@lease\s*$")
 _ROSTER = re.compile(r"^roster:\s*token\s+@lease(?P<gone>\s+with\s+gone)?\s*$")
 # The seat's machine actions on Go, each naming the session it acts on.
@@ -145,7 +149,7 @@ _REGROUP_USAGE = "regroup: token @lease because <why reconsider now>"
 _INTERVENED = re.compile(r"^intervened:\s*token\s+@lease\s+(?P<card>[0-9a-f]{1,24})\s+(?P<cause>\S+)\s+(?P<why>\S.*?)\s*$", re.S)
 _INTERVENED_CAUSES = ("unheard", "stalled", "dead", "conflict", "queue-red", "ceiling", "stale-card", "release-red", "other")
 # Every lease verb `go_say` sends to Go, so a refusal of another names what this client takes.
-GO_VERBS = tuple(sorted({"authorship", "backlog", "cancel", "dispose", "floor", "intervened", "launch", "lift", "out-of-band", "promote", "relay", "roster",
+GO_VERBS = tuple(sorted({"authorship", "backlog", "cancel", "dispose", "floor", "gate-cancel", "intervened", "launch", "lift", "out-of-band", "promote", "relay", "roster",
                          "withdraw", "answer", "regroup", *_ACTION, *_KEEP_USAGE, *_PEAK}))
 # The paths `go_post` takes: each is the seat's own command, translated to the route Go serves.
 POST_TARGETS = ("/steering/seat/read", "/steering/brain/reply", "/steering/brain/attach",
@@ -188,6 +192,8 @@ def go_say(rec: dict, line: str, key: str) -> tuple[int, str, bool]:
         return _go_withdraw(rec, line, key)
     if verb == "cancel":
         return _go_cancel(rec, line, key)
+    if verb == "gate-cancel":
+        return _go_gate_cancel(rec, line, key)
     if verb in _ACTION:
         return _go_action(rec, verb, line, key)
     if verb in _KEEP_USAGE:
@@ -414,6 +420,36 @@ def _go_cancel(rec: dict, line: str, key: str) -> tuple[int, str, bool]:
             return 1, refusal.answered("cancel", e), False
         return 1, refusal.retry(str(e)), True
     return 0, said, False
+
+
+def _go_gate_cancel(rec: dict, line: str, key: str) -> tuple[int, str, bool]:
+    """`gate-cancel:` on Go: the seat withdraws a gate round in its workspace whoever commissioned it,
+    with the reason the round keeps (#11925). A running round is asked to stop. `key` is the line's
+    occurrence, so a resend under `--retry` is answered from the first."""
+    import refusal
+    import session_routes
+    m = _GATE_CANCEL.match(line)
+    if not m:
+        return 2, refusal.use("gate-cancel", "malformed gate-cancel: gate-cancel: token @lease <commission id> because <reason>"), False
+    gate = m["gate"].lower()
+    try:
+        answer = session_routes.gate_cancel(rec["session"], rec["token"], gate, key, " ".join(m["reason"].split()))
+    except session_routes.NotSeated as why:
+        return 1, GO_NOT_SEATED.format(why=why), False
+    except session_routes.Unsent as e:
+        return 1, refusal.retry(str(e)), True
+    except session_routes.Refused as e:
+        if (stale := session_routes.unrepairable(e, rec["session"])) is not None:
+            return 1, stale, False
+        if e.code in SEAT_LOST:
+            return 1, GO_NOT_SEATED.format(why=e), False
+        if session_routes.settled(e):
+            return 1, refusal.answered("gate-cancel", e), False
+        return 1, refusal.retry(str(e)), True
+    where = {"queue": "the queue", "run": "its run, which is asked to stop", "await": "its wait for its head"}.get(answer.get("from"))
+    if not where:
+        return 1, refusal.retry(f"Go answered the cancellation of {gate} without saying what it withdrew"), True
+    return 0, f"cancelled: {gate}, withdrawn from {where}", False
 
 
 def _go_action(rec: dict, verb: str, line: str, key: str) -> tuple[int, str, bool]:

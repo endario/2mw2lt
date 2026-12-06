@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
-"""`say.py [--inform] [--to <session>] [--provider <harness>] [--provider-session <id>] <session> <text|->`:
+"""`say.py [--ask | --inform] [--to <session>] [--provider <harness>] [--provider-session <id>] <session> <text|->`:
 say something on this session's own enrollment token — to the session `--to` names, or to whoever
 holds the steering role. From another machine the untargeted form reaches the seated session, or
 the brain's Needs You when nobody holds the seat, never the resident brain (#3381). A name the
-workspace minted for another session is refused (#1077)."""
+workspace minted for another session is refused (#1077).
+
+To the brain a say only informs: it starts no turn, and is read with the brain's next waking
+frame. A question, blocker or decision the brain owes is said with `--ask`, which starts one. To a
+peer the two stand the other way round: a say starts its turn, and `--inform` is an FYI that
+waits for its next."""
 from __future__ import annotations
 
 import sys
@@ -84,11 +89,13 @@ def main(argv: list[str]) -> int:
     if help_requested("say", argv):
         print(script_help("say", topic=argv[0] if len(argv) == 2 else None))
         return 0
-    parsed = speaker_flags(argv, also=("--to",), switches=("--inform",))
+    parsed = speaker_flags(argv, also=("--to",), switches=("--ask", "--inform"))
     if parsed is None:
         return error("say", "malformed speaker flags")
     flags, args = parsed
     target = flags.get("--to")
+    if "--ask" in flags and "--inform" in flags:
+        return error("say", "a say is one or the other: --ask starts a turn, --inform does not")
     # The flag is its own word wherever it stands: speech is arbitrary prose, and a flag the
     # scan missed would ride in the text as words under a fresh id — the delivery the retry
     # exists to prevent. One that is not an occurrence is refused, never swallowed.
@@ -134,7 +141,12 @@ def main(argv: list[str]) -> int:
         return 1
     this = retry_id or occurrence()
     print(f"id {this}", file=sys.stderr)
-    return _on_go(session, token, this, text, target, inform="--inform" in flags)
+    # To the brain a say informs by default (the owner, 2026-12-06): a report starts no turn, and
+    # is read with the next frame that does; a question, blocker or decision the brain owes is
+    # --ask. To a peer the default is the act, and --inform the FYI. The default is the client's,
+    # so no session has to read a skill to be given it.
+    inform = "--inform" in flags or ("--ask" not in flags and target is None)
+    return _on_go(session, token, this, text, target, inform=inform)
 
 
 if __name__ == "__main__":

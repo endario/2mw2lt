@@ -172,7 +172,10 @@ export function world(on: On, { version = '2.1.290', rounds = [] as Round[], rec
   on('turn.complete', async ($, e) => ({ text: e.answer ?? e.text }))
   on('fs.read', async ($, e) => {
     if (e.path.endsWith('/.claude-plugin/plugin.json')) {
-      w.root = e.path.slice(0, -'/.claude-plugin/plugin.json'.length)
+      // The first manifest read is the pack the session loaded (session.start); any other pack's —
+      // an installed one's among them — a test names in `files`.
+      if (!w.root) w.root = e.path.slice(0, -'/.claude-plugin/plugin.json'.length)
+      if (w.files.has(e.path)) return { value: w.files.get(e.path)! }
       return { value: '{"version":"0.8.99"}' }
     }
     if (e.path === FRAME_PATH) { if (w.readGate) await w.readGate; return { value: ranged(w.recording, e) } }

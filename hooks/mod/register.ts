@@ -1,6 +1,6 @@
 import type { Register, EngineInterface, Timer, HookStream, ProcessSpawnChunk, ProcessSpawnResult } from 'claude-code'
-import { lines, atLeast, pick, invokes, lifecycle, tokensOf, due, owed, pointing, quiet, framesEntry, obsoleteSeatRefusal, nextSeat, asksSeat, seatCall, seatSchema, resendId, entryRefusal, checkpointCall, CHECKPOINT_ENTRY, CHECKPOINT_TOOL, refusalTurn, bypassTurn, bypassSay, BYPASS_WHY, classicHold, unansweredFrames, framesCalls, capBulletin, moduleLine, sectionRevision, READ_KEPT, POINTER, CHECKPOINT, SEAT_SECTION, BULLETIN_SECTION, SEAT_TOOLS, TIMER_TOOLS, timerCall, timerSchema, TIMER_ENTRY } from './frames'
-import type { Line, SeatCall } from './frames'
+import { lines, atLeast, pick, invokes, lifecycle, tokensOf, due, owed, pointing, quiet, framesEntry, obsoleteSeatRefusal, nextSeat, asksSeat, seatCall, seatSchema, resendId, entryRefusal, checkpointCall, FRAMES_TOOL, CHECKPOINT_ENTRY, CHECKPOINT_TOOL, refusalTurn, bypassTurn, bypassSay, BYPASS_WHY, classicHold, unansweredFrames, framesCalls, capBulletin, moduleLine, sectionRevision, READ_KEPT, installs, behind, packsDiff, staleTurn, POINTER, CHECKPOINT, SEAT_SECTION, BULLETIN_SECTION, SEAT_TOOLS, TIMER_TOOLS, timerCall, timerSchema, TIMER_ENTRY } from './frames'
+import type { Install, Line, SeatCall } from './frames'
 import * as surface from './surface'
 import type { CommandReceipt } from './types'
 
@@ -126,11 +126,14 @@ async function append($: EngineInterface, text: string, act?: string): Promise<s
   }
 }
 
-async function moduleVersion($: EngineInterface): Promise<string> {
+const versionOf = (manifest: string) => {
   try {
-    const manifest = JSON.parse(String(await $.fs.read(`${$.plugin.root}/.claude-plugin/plugin.json`)))
-    return typeof manifest.version === 'string' ? manifest.version : ''
+    const doc = JSON.parse(manifest) as { version?: unknown }
+    return typeof doc.version === 'string' ? doc.version : ''
   } catch { return '' }
+}
+async function moduleVersion($: EngineInterface): Promise<string> {
+  try { return versionOf(String(await $.fs.read(`${$.plugin.root}/.claude-plugin/plugin.json`))) } catch { return '' }
 }
 
 // Every child runs as this session: a process resumed from inside another session's environment
@@ -1502,9 +1505,79 @@ async function fallBack($: EngineInterface, session: string, missed: string[]) {
   await claim($, true).catch(() => undefined)
   await tell($, bypassTurn(session, recording, pending))
   const ps = await $.session.id()
-  const said = await runOwn($, [await py($), script($, 'say.py'), '--provider', 'claude', '--provider-session', ps, session, bypassSay(session, pending.length)])
+  // --ask: a session that cannot read its frames is a blocker the brain owes a turn for, and a
+  // say to the brain starts none by default.
+  const said = await runOwn($, [await py($), script($, 'say.py'), '--provider', 'claude', '--provider-session', ps, '--ask', session, bypassSay(session, pending.length)])
     .catch(err => ({ exitCode: -1, stdout: '', stderr: String(err) }))
   if (said.exitCode !== 0) debug($, `2mw2lt: the seat was not told of the unread stream: ${said.stderr.trim()}`)
+}
+
+// The pack this process registered its tools from, against the installed one (#11894). A harness
+// loads a plugin's module when the process starts: a release that lands while a long-lived session
+// runs has left its tools at the version they began on, and the session went on not knowing
+// (the seat, 2026-12-06: its `respond` tool offered deny, esc and answer, where the installed
+// pack's allowed). Asked at each turn's start, since a session can outlive more than one release
+// (one did that day, 0.9.108 to 0.9.110): what is kept is what each recorded install was found to
+// be. The two packs' tools are read again each turn, and a read that fails is not kept: a pack
+// caught before its frames.ts is unpacked is asked again next turn, not said unreadable for the
+// process's life.
+let staleTold = ''
+let behindKnown = ''
+const installFacts = new Map<string, { complete: boolean; version?: string }>()
+// What a pack must carry to be run at all, as the stable launcher requires of one.
+const REQUIRED = ['steering/enroll/observe.py', 'steering/enroll/readout.py']
+
+// A complete install whose version was read is kept as it was found, being no less complete after.
+// An incomplete one, and a complete one caught before its manifest or with it half-written, are
+// asked again: kept versionless they would say nothing for the process's life, and an update writes
+// its record before it unpacks.
+async function facts($: EngineInterface, path: string): Promise<{ complete: boolean; version?: string }> {
+  const known = installFacts.get(path)
+  if (known?.complete) return known
+  let complete = true
+  for (const file of REQUIRED) {
+    // One byte of each: a read answers a file and refuses all the rest.
+    try { await $.fs.read(`${path}/${file}`, { as: 'bytes', offset: 0, length: 1 }) } catch { complete = false; break }
+  }
+  const manifest = complete ? await $.fs.read(`${path}/.claude-plugin/plugin.json`).then(String, () => '') : ''
+  const found = { complete, version: versionOf(manifest) || undefined }
+  if (complete && found.version !== undefined) installFacts.set(path, found)
+  return found
+}
+
+// The installed pack this process's is behind, read as the stable launcher reads it
+// (steering/enroll/launch.py): the record under the configuration directory the environment names,
+// else `.claude` under the home. A run that says which install it means keeps it, as current.py
+// does; a record that cannot be read says nothing.
+async function stale($: EngineInterface): Promise<Install | undefined> {
+  if (!version || !$.plugin.root || await $.env.get('STEERING_PLUGIN_PIN')) return undefined
+  const home = await $.env.get('HOME')
+  const config = await $.env.get('CLAUDE_CONFIG_DIR') || (home ? `${home}/.claude` : '')
+  if (!config) return undefined
+  let recorded: Install[]
+  try { recorded = installs(JSON.parse(String(await $.fs.read(`${config}/plugins/installed_plugins.json`)))) } catch { return undefined }
+  if (!recorded.length) return undefined
+  const known = new Map<string, { complete: boolean; version?: string }>()
+  for (const i of recorded) known.set(i.path, await facts($, i.path))
+  const found = behind(version, $.plugin.root, recorded, path => known.get(path)!)
+  if (!found) return undefined
+  const said = `${found.version} at ${found.path}`
+  if (said !== behindKnown) {
+    behindKnown = said
+    debug($, `2mw2lt: this process's tools are from plugin ${version}; ${found.version} is installed at ${found.path}`)
+  }
+  return found
+}
+
+// Told once a turn, at its start and before its first request: a tool the model is about to call is
+// then known to be the old pack's, beside what to run instead.
+async function tellStale($: EngineInterface, turn: string) {
+  const installed = await stale($)
+  if (!installed || staleTold === turn) return
+  staleTold = turn
+  const text = (path: string) => $.fs.read(`${path}/hooks/mod/frames.ts`).then(String, () => undefined)
+  const [mine, theirs] = await Promise.all([text($.plugin.root), text(installed.path)])
+  await append($, staleTurn(version, installed, mine !== undefined && theirs !== undefined ? packsDiff(mine, theirs) : undefined))
 }
 
 export const register: Register = on => {
@@ -1527,11 +1600,7 @@ export const register: Register = on => {
         }).catch(() => undefined)
       })
     }
-    await $.tool.register({
-      name: 'frames',
-      description: 'Read the frames waiting for this session, each with its daemon-written from: line. Reading is the acknowledgement: what it returns is acknowledged, so a frame that needs nothing gets no reply and no further call.',
-      inputSchema: { type: 'object', properties: {}, additionalProperties: false },
-    })
+    await $.tool.register({ name: 'frames', ...FRAMES_TOOL })
     await $.tool.register({ name: 'checkpoint', ...CHECKPOINT_TOOL })
     for (const name of Object.keys(SEAT_TOOLS)) {
       await $.tool.register({ name, description: SEAT_TOOLS[name]!.description, inputSchema: seatSchema(name) })
@@ -1732,6 +1801,7 @@ export const register: Register = on => {
       void tellTurn($)
     }
     if (e.agentId === undefined) await tellBulletins($).catch(err => debug($, `2mw2lt: the bulletin turn broke: ${String(err)}`))
+    if (e.agentId === undefined) await tellStale($, e.turnId).catch(err => debug($, `2mw2lt: the installed plugin could not be read: ${String(err)}`))
     return next(e)
   })
 

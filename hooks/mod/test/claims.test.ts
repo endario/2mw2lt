@@ -28,6 +28,7 @@ const SEAT_ARGS: Record<string, Record<string, unknown>> = {
   keep: { session: 's-1', reason: 'work is expected in its territory' },
   unkeep: { session: 's-1' },
   series_floor: { kind: 'review', repo: 'example-org/example-repo', pr: 12, floor: 'uncommon', reason: 'a docs-only change' },
+  gate_cancel: { gate: '1b6f6a8e-3c1d-4f7e-9a2b-5d4c3b2a1f00', reason: 'its commissioner left mid-round' },
   card_reclassify: { card: '01CARD', field: 'priority', value: 'high', why: 'the seat moved it' },
   card_retire: { card: '01CARD', why: 'duplicate of 01OTHER' },
   card_scope: { name: 'The work', track: 'rt' },
@@ -101,6 +102,17 @@ test('respond builds an allow with its command, and pairs a command with allow a
     expect(refused.deny !== undefined).toBe(true)
   }
   expect(w.stdins.length).toBe(before)
+})
+
+// The seat's cancellation reaches lease.py as its own verb, the reason whole after `because` (#11925).
+test('gate_cancel sends the seat\'s gate-cancel line with its reason', async ($, on) => {
+  const w = world(on, { rounds: [{ lines: [], code: 0, hold: never }] })
+  await begin($)
+  await w.clock.settle()
+  const gate = '1b6f6a8e-3c1d-4f7e-9a2b-5d4c3b2a1f00'
+  const got = await $.tool.call({ tool: 'mcp__2mw2lt__gate_cancel', gate, reason: 'its commissioner left mid-round' } as never) as { deny?: unknown }
+  expect(got.deny).toBe(undefined)
+  expect(w.stdins.at(-1)).toBe(`gate-cancel: token @lease ${gate} because its commissioner left mid-round`)
 })
 
 // The coordination's correction takes a card's name, and the card client passes it through; the

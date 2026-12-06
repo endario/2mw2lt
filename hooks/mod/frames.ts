@@ -102,6 +102,206 @@ export function atLeast(version: string, floor: readonly number[] = FLOOR): bool
   return true
 }
 
+// A version as dotted numbers, or null where it is not one: nothing is told against such a version,
+// as current.py's `newer` reads none.
+export function keyed(version: string): number[] | null {
+  const parts = version.split('.')
+  return parts.length && parts.every(p => /^\d+$/.test(p)) ? parts.map(Number) : null
+}
+
+// Whether `a` is newer than `b`: the same judgment current.py's `newer` makes.
+export function newer(a: string, b: string): boolean {
+  const x = keyed(a), y = keyed(b)
+  if (!x || !y) return false
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    const have = x[i] ?? 0, want = y[i] ?? 0
+    if (have !== want) return have > want
+  }
+  return false
+}
+
+// ---------------------------------------------------------------------------
+// The installed plugin, against the one this process registered its tools from. A harness loads a
+// plugin's module when the process starts and registers its tools then; a release that lands
+// while a long-lived session runs has left them at the version they began on, and nothing said so
+// (#11894). What is installed is read as the stable launcher reads it (steering/enroll/launch.py):
+// the newest complete install the harness records.
+
+// The id the harness records this plugin under.
+export const PLUGIN_ID = '2mw2lt@2mw2lt'
+export type Install = { path: string; version: string }
+
+const bare = (path: string) => path.replace(/\/+$/, '')
+const nameOf = (path: string) => bare(path).slice(bare(path).lastIndexOf('/') + 1)
+const parentOf = (path: string) => bare(path).slice(0, bare(path).lastIndexOf('/'))
+// How the launcher orders recorded installs: by the version each directory names, a part that is
+// not a number sorting first.
+const byDirectory = (a: Install, b: Install) => {
+  const parts = (path: string) => nameOf(path).split('.').map(p => /^\d+$/.test(p) ? Number(p) : -1)
+  const x = parts(a.path), y = parts(b.path)
+  for (let i = 0; i < Math.max(x.length, y.length); i++) if (x[i] !== y[i]) return (y[i] ?? 0) - (x[i] ?? 0)
+  return 0
+}
+
+// The installs the harness records for this plugin, newest first. Claude Code's record maps the id
+// to its entries; ZCode's lists them, each with an `id`. An entry naming no install path is no
+// install, and a record of another shape names none.
+export function installs(doc: unknown): Install[] {
+  const plugins = (doc as { plugins?: unknown } | null)?.plugins
+  const entries = Array.isArray(plugins)
+    ? plugins.filter(e => (e as { id?: unknown } | null)?.id === PLUGIN_ID)
+    : plugins && typeof plugins === 'object' ? (plugins as Record<string, unknown>)[PLUGIN_ID] : undefined
+  if (!Array.isArray(entries)) return []
+  const found: Install[] = []
+  for (const entry of entries as { installPath?: unknown }[]) {
+    if (typeof entry?.installPath === 'string' && entry.installPath) found.push({ path: bare(entry.installPath), version: '' })
+  }
+  return found.sort(byDirectory)
+}
+
+// The install this process's pack is behind, if any: the newest complete recorded one whose
+// manifest names a version newer than `loaded`. Nothing where the pack is still one a complete
+// record names — another scope records it, and that scope's sessions load it again — and nothing
+// where it is no recorded install's sibling: a checkout a session was started on is not moved by
+// an install, and resuming it would load the same files.
+export function behind(loaded: string, root: string, recorded: readonly Install[],
+                       facts: (path: string) => { complete: boolean; version?: string }): Install | undefined {
+  if (!loaded) return undefined
+  const complete = recorded.filter(i => facts(i.path).complete)
+  const newest = complete[0]
+  if (!newest) return undefined
+  const version = facts(newest.path).version
+  if (!version || !newer(version, loaded)) return undefined
+  const pack = bare(root)
+  if (complete.some(i => i.path === pack)) return undefined
+  if (!complete.some(i => parentOf(i.path) === parentOf(pack))) return undefined
+  return { path: newest.path, version }
+}
+
+// ---------------------------------------------------------------------------
+// Which tools differ between two packs. The engine lets a hooks module import only its own files,
+// so the installed pack's definitions cannot be loaded as code; read as the text of its frames.ts,
+// they still say which tools' own definitions differ. Every tool this pack registers is stated in
+// that one file (a pack from before this change states its frames tool in register.ts, so nothing
+// is claimed of that tool for it), each as its own text: a change made through a helper or a
+// constant that entries share differs in no entry, and is not claimed.
+
+export type ToolDiff = { changed: string[]; added: string[]; gone: string[]; alike?: boolean }
+type Table = { whole: string; entries: Map<string, string> | undefined }
+export type PackTools = { frames?: string; checkpoint?: string; seat?: Table; timer?: Table }
+const TOOL_PREFIX = 'mcp__2mw2lt__'
+
+// A const's object literal as the source wrote it: from its export line to the `}` that ends it at
+// the margin, or the export line alone where it is written on one line. Nothing where there is none.
+function blockOf(source: string, name: string): string | undefined {
+  const lines = source.split('\n')
+  const at = lines.findIndex(l => new RegExp(`^export const ${name}\\b`).test(l))
+  if (at < 0) return undefined
+  if (!lines[at]!.endsWith('{')) return lines[at]
+  const end = lines.findIndex((l, i) => i > at && l.startsWith('}'))
+  return end < 0 ? undefined : lines.slice(at, end + 1).join('\n')
+}
+
+// A table's entries by key: one begins at each line of the table's first indent that is `<key>: {`
+// and nothing else, and runs to the next. Nothing where the table is not written so, and the whole
+// table is compared in its place.
+function entriesOf(whole: string): Map<string, string> | undefined {
+  const lines = whole.split('\n').slice(1, -1)
+  const unit = lines.find(l => l.trim() !== '')?.match(/^\s*/)?.[0]
+  if (!unit) return undefined
+  const out = new Map<string, string>()
+  let key: string | undefined
+  const held: string[] = []
+  const start = (l: string) => {
+    const rest = l.startsWith(unit) && !l.startsWith(`${unit} `) && !l.startsWith(`${unit}\t`) ? l.slice(unit.length) : ''
+    const m = /^(\S.*):\s*\{\s*$/.exec(rest)
+    if (!m) return undefined
+    return m[1]!.replace(/^(['"])(.*)\1$/, '$2')
+  }
+  for (const l of lines) {
+    const began = start(l)
+    if (began !== undefined) {
+      if (key !== undefined) out.set(key, held.join('\n'))
+      key = began
+      held.length = 0
+    }
+    if (key !== undefined) held.push(l)
+  }
+  if (key !== undefined) out.set(key, held.join('\n'))
+  return out.size ? out : undefined
+}
+
+const tableOf = (source: string, name: string): Table | undefined => {
+  const whole = blockOf(source, name)
+  return whole === undefined ? undefined : { whole, entries: entriesOf(whole) }
+}
+
+// The tools a pack's frames.ts states: each tool's own definition, as the source wrote it.
+export function packTools(source: string): PackTools {
+  return { frames: blockOf(source, 'FRAMES_TOOL'), checkpoint: blockOf(source, 'CHECKPOINT_TOOL'),
+           seat: tableOf(source, 'SEAT_TOOLS'), timer: tableOf(source, 'TIMER_TOOLS') }
+}
+
+// Which tools differ between the pack this process loaded (`mine`) and the installed one
+// (`theirs`), by the names the model calls them. Only what both packs state in the same place is
+// compared: a tool one pack's file does not hold where the other's does was moved, not added or
+// gone, and is not claimed. A table that does not split into entries on both sides is compared
+// whole, under its own name. Nothing read answers undefined.
+export function toolDiff(mine: PackTools, theirs: PackTools): ToolDiff | undefined {
+  const out: ToolDiff = { changed: [], added: [], gone: [] }
+  let read = 0
+  const both = (name: string, a: string | undefined, b: string | undefined) => {
+    if (a === undefined || b === undefined) return
+    read++
+    if (a !== b) out.changed.push(name)
+  }
+  both(`${TOOL_PREFIX}frames`, mine.frames, theirs.frames)
+  both(`${TOOL_PREFIX}checkpoint`, mine.checkpoint, theirs.checkpoint)
+  for (const [table, label] of [['seat', "the seat's tools"], ['timer', "the timer's tools"]] as const) {
+    const a = mine[table], b = theirs[table]
+    if (!a || !b) continue
+    if (!a.entries || !b.entries) { both(label, a.whole, b.whole); continue }
+    for (const name of new Set([...a.entries.keys(), ...b.entries.keys()])) {
+      const x = a.entries.get(name), y = b.entries.get(name)
+      if (x === undefined) { read++; out.added.push(TOOL_PREFIX + name) }
+      else if (y === undefined) { read++; out.gone.push(TOOL_PREFIX + name) }
+      else both(TOOL_PREFIX + name, x, y)
+    }
+  }
+  return read ? out : undefined
+}
+
+// What differs between two packs' frames.ts as written: the tools whose own definitions differ,
+// and `alike` when the two files are the same text, in which case no definition stated there does.
+// Nothing read answers undefined.
+export function packsDiff(mine: string, theirs: string): ToolDiff | undefined {
+  const tools = toolDiff(packTools(mine), packTools(theirs))
+  return tools === undefined ? undefined : { ...tools, alike: mine === theirs }
+}
+
+// What a session whose typed tools predate the installed plugin is told, once a turn for as long as
+// it runs. The clients are named rather than a skill: a skill's text is the loaded pack's too, so
+// the installed pack's skills directory is where their current words are.
+export function staleTurn(loaded: string, installed: Install, tools: ToolDiff | undefined): string {
+  const file = `${installed.path}/hooks/mod/frames.ts`
+  const list = (xs: readonly string[]) => xs.join(', ')
+  const differing = tools === undefined
+    ? `Which of them differ could not be read from ${file}.`
+    : tools.alike
+      ? `The installed pack's frames.ts, where this pack states its tools, is the same text as the loaded one's, so no definition stated there differs.`
+      : !tools.changed.length && !tools.added.length && !tools.gone.length
+        ? `No one tool's own definition differs, though the installed pack's frames.ts does: each entry is compared as its own text, so a change made through a helper or a constant that entries share shows in none. Read ${file} before trusting a schema.`
+        : `Tools ${[tools.changed.length ? `whose own definitions differ: ${list(tools.changed)}` : '',
+                            tools.added.length ? `new in ${installed.version}: ${list(tools.added)}` : '',
+                            tools.gone.length ? `gone since ${loaded}: ${list(tools.gone)}` : ''].filter(Boolean).join('; ')}. `
+          + `Their current definitions are in ${file}.`
+  return `2mw2lt: this session's typed 2mw2lt tools are from plugin ${loaded}, and ${installed.version} is installed. `
+    + `Claude Code registers a plugin's tools when a process loads it, so they stay ${loaded}'s until the session loads its plugins again: resume or restart it. `
+    + `Until then, run the current verbs through the Python clients in Bash (verb.py, say.py, lease.py, checkpoint.py and timer.py under steering/enroll), `
+    + `which take the installed plugin's code; their current words are in ${installed.path}/skills. `
+    + differing
+}
+
 // The recording holds `data: {json}` lines. Every frame carries the daemon's `id`, which hold.py
 // prints; return the pending ones verbatim and in order, with each envelope's ulid for ack.py and
 // each say's id for hold.py --read-say, which settles it as this tool returns it (#7136). A
@@ -344,6 +544,12 @@ export const SEAT_TOOLS: Record<string, SeatTool> = {
     refuse: a => a.kind === 'review' ? (a.pr === undefined ? 'a review series names its pr' : null) : (a.branch === undefined ? 'a critique series names its branch' : null),
     build: a => ({ client: 'say', stdin: `floor: token @lease ${str(a, 'kind')} ${str(a, 'repo')} ${a.kind === 'review' ? `pr ${str(a, 'pr')}` : `branch ${str(a, 'branch')}`} ${str(a, 'floor')} ${str(a, 'reason')}` }),
   },
+  gate_cancel: {
+    description: 'Seat only: cancel a gate round in your workspace, whoever commissioned it, while it is queued, awaiting its head or running, with a reason the round keeps. A card\'s executor withdraws a round its departed commissioner left with gate.py cancel, without you.',
+    fields: { gate: word('The commission\'s id.'), reason: { type: 'string', description: 'Why the round is cancelled.', max: 177 } },
+    required: ['gate', 'reason'],
+    build: a => ({ client: 'say', stdin: `gate-cancel: token @lease ${str(a, 'gate')} because ${str(a, 'reason')}` }),
+  },
   card_reclassify: {
     description: 'Seat only: correct a card\'s name, track, significance, state, priority or major mark.',
     fields: { card: word('The card.'), field: { type: 'string', description: 'What to correct.', enum: ['name', 'track', 'significance', 'state', 'priority', 'major'] },
@@ -460,6 +666,13 @@ export function entryRefusal(agentId: string | undefined, origin: string, tool: 
   if (check.decision === 'allow') return null
   return `refused: ${check.reason ?? `this session's permission settings ${check.decision === 'ask' ? 'ask before' : 'deny'} ${tool}`}. `
     + `The plugin cannot show the permission dialog; run the same verb through ${entry.client} in Bash, where it applies.`
+}
+
+// The `frames` tool as this pack registers it, stated with the others so one file says every tool a
+// pack registers (#11894).
+export const FRAMES_TOOL = {
+  description: 'Read the frames waiting for this session, each with its daemon-written from: line. Reading is the acknowledgement: what it returns is acknowledged, so a frame that needs nothing gets no reply and no further call.',
+  inputSchema: { type: 'object', properties: {}, additionalProperties: false },
 }
 
 // The checkpoint tool (#6324): checkpoint.py's arguments, the text for its stdin and the lessons

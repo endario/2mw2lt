@@ -7,6 +7,10 @@ resolution for every script a session runs directly: an entry script invoked fro
 versioned cache path hands its turn to the same script in the newest complete install, argv,
 stdin and exit code kept. Nothing forwards from a checkout or the launcher's own resolved path,
 and only a strictly newer version is taken, so no two installs hand the turn to each other.
+
+The install taken is the harness's own. A harness keeps `plugins/cache` under its configuration
+directory, so the cache a script was invoked from says which harness's record to read (#11894
+found a ZCode session's scripts judged by Claude Code's installs): never another harness's.
 """
 from __future__ import annotations
 
@@ -48,6 +52,16 @@ def _complete(pack: Path) -> bool:
     return all((pack / e).is_file() for e in _REQUIRED)
 
 
+def _entries(doc: object) -> list[dict]:
+    """This plugin's entries in an install record, whichever harness wrote it: Claude Code maps
+    the plugin's id to its entries, and ZCode lists its entries, each with its id."""
+    plugins = doc.get("plugins") if isinstance(doc, dict) else None
+    if isinstance(plugins, list):
+        return [row for row in plugins if isinstance(row, dict) and row.get("id") == _PLUGIN]
+    rows = plugins.get(_PLUGIN) if isinstance(plugins, dict) else None
+    return [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
+
+
 def _current(config: Path) -> Path | None:
     """The launcher's own rule (launch.py): the newest complete install the harness records, else
     the highest complete version in the cache."""
@@ -56,7 +70,7 @@ def _current(config: Path) -> Path | None:
         doc = json.loads((config / "plugins" / "installed_plugins.json").read_text())
     except (OSError, ValueError):
         doc = {}
-    for entry in (doc.get("plugins") or {}).get(_PLUGIN) or []:
+    for entry in _entries(doc):
         if isinstance(p := entry.get("installPath"), str) and p:
             found.append(Path(p))
     found = [p for p in found if p.is_dir() and _complete(p)]
@@ -73,6 +87,27 @@ def _current(config: Path) -> Path | None:
     return None
 
 
+def installed() -> list[str]:
+    """The versions of the complete installs the harness records for this plugin, newest first by
+    the cache pack's name (#11894): what a session's own module is judged against, since a pack
+    another scope still holds is one a resumed session loads again. A record that cannot be read
+    names none.
+
+    Read from the configuration directory `CLAUDE_CONFIG_DIR` names, or the home's Claude Code one,
+    and not from the cache a script was invoked from, as `take()` reads: its one caller asks it of a
+    Claude Code session alone (holder.KEEPS_LOADED_TOOLS). A harness added there would need this to
+    ask that session's own cache."""
+    try:
+        doc = json.loads((_config_dir() / "plugins" / "installed_plugins.json").read_text())
+    except (OSError, ValueError):
+        return []
+    found = []
+    for entry in _entries(doc):
+        if isinstance(p := entry.get("installPath"), str) and p and _complete(Path(p)):
+            found.append(Path(p).name)
+    return sorted(found, key=_key, reverse=True)
+
+
 def _cache_pack(path: Path) -> Path | None:
     """The versioned cache pack a running script sits in — plugins/cache/2mw2lt/2mw2lt/<version> —
     or None: a checkout, a workspace launcher's resolved pack without a version name, or anything
@@ -84,9 +119,17 @@ def _cache_pack(path: Path) -> Path | None:
     return None
 
 
+def _owner_of(pack: Path) -> Path | None:
+    """The configuration directory whose `plugins` holds a versioned cache pack, or None where no
+    one does: the harness that keeps that cache, asked of the pack's own place and not of a name."""
+    plugins = pack.parents[3] if len(pack.parents) > 3 else None
+    return plugins.parent if plugins is not None and plugins.name == "plugins" else None
+
+
 def take() -> None:
-    """Hand the running entry script to the current install, when that is a newer versioned cache
-    pack holding the same script. Called at door's import, before any script's own work."""
+    """Hand the running entry script to the current install of the harness whose cache it was
+    invoked from, when that is a newer versioned cache pack holding the same script. Called at
+    door's import, before any script's own work."""
     if os.environ.get("STEERING_PLUGIN_PIN"):
         return  # a run that says which install it means keeps it
     try:
@@ -96,7 +139,9 @@ def take() -> None:
     pack = _cache_pack(mine)
     if pack is None:
         return
-    current = _current(_config_dir())
+    # The harness that keeps this cache keeps the record of its installs. A cache under no
+    # configuration directory's `plugins` names no harness, and is judged as it was.
+    current = _current(_owner_of(pack) or _config_dir())
     if current is None or not current.is_dir() or current == pack:
         return
     if not _cache_pack(current) or _key(current.name) <= _key(pack.name) or not _complete(current):

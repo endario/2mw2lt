@@ -174,12 +174,15 @@ instruction to commission another round solely for the update.
 When the answer is lost, the carry says it may have landed: send the same command again with the
 `--retry=<id>` it printed, and the door answers from its record rather than carrying twice.
 
-Discovered the artifact a round is running against is wrong before it answers? Withdraw it —
-this succeeds only while the run is still out, refused as too late otherwise:
+Discovered the artifact a round is running against is wrong before it answers? Withdraw it:
 
 ```bash
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/gate.py" <your session> cancel <commission id>
 ```
+
+The same line withdraws a round its commissioner left behind, when that session has gone and you
+now execute the card it was commissioned for (#11925). While that session is still enrolled you are
+refused `gate-commissioner-present`: ask it instead.
 
 Whether a pull request was ever gated, by any session on this workspace, and where each review
 ended and was published (#1986):

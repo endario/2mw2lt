@@ -278,21 +278,27 @@ accepted and left inert.
 **Try the brain first.** `say` reaches the brain or a peer; `ask` reaches the owner.
 `recommend` is a proposal the brain triages, not speech and not proof the owner was asked.
 
-To say something — a question, an answer, anything that should not wait for the next standup:
+To the brain a say is a report: it starts no turn, and the brain reads it with the next frame
+that does. **When the brain owes you something — an answer to a question, a way past a blocker, a
+decision — say it with `--ask`**, which starts its turn. To a peer the default is the other way
+round: a say starts its turn, and `--inform` is an FYI that waits for its next waking read.
 
 ```bash
-# to the brain, from any machine, without knowing who holds it
+# a report to the brain, from any machine, without knowing who holds it
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/say.py" <your session> "<what you want to say>"
+
+# a question, blocker or decision the brain owes you
+"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/say.py" --ask <your session> "<what you need>"
 
 # to another session, by the name the registry shows
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/say.py" --to <their session> <your session> "<text>"
 ```
 
-For a peer's FYI that needs no new turn, add `--inform` immediately after `say.py`: it waits
-for the recipient's next waking read.
+Put `--ask` or `--inform` immediately after `say.py`.
 
-Both go on your own enrollment token, and your name travels with the words. **To reach the brain,
-leave `--to` out**: you need no name. The answer names what happened to the words. `delivered to
+All go on your own enrollment token, and your name travels with the words. **To reach the brain,
+leave `--to` out**: you need no name. The answer names what happened to the words. A report
+answers `informed <holder>@<epoch> as <id>: it starts no turn…`. An `--ask` answers `delivered to
 <holder>@<epoch> as <id>: their stream holds` means the seated session's stream stood and the words
 went down it at once; `queued for <holder>@<epoch> as <id>: queued until they hold` means the seat
 is held but its stream is down, and the words reach it on its next hold. When nobody holds the seat the answer is `nobody holds the seat; kept on the brain's Needs You as unheard:<id>`: the

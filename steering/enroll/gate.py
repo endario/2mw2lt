@@ -138,6 +138,14 @@ def main(argv: list[str]) -> int:
     if help_requested("gate", argv):
         print(script_help("gate", topic=argv[0] if len(argv) == 2 else None))
         return 0
+    # The seat's withdrawal of a round it did not commission names its reason (#11925), taken before
+    # any flag is read so that its words are never read as one.
+    seat = None
+    if "--seat" in argv:
+        at = argv.index("--seat")
+        if argv.count("--seat") > 1 or at + 1 >= len(argv) or not argv[at + 1].strip():
+            return error("gate", "--seat takes the reason the seat withdraws the round for")
+        seat, argv = argv[at + 1].strip(), argv[:at] + argv[at + 2:]
     try:
         argv, retry_id = retry_args(argv)
     except ValueError as why:
@@ -150,7 +158,10 @@ def main(argv: list[str]) -> int:
         return error("gate", "malformed gate flags")
     argv, extra = split
     parsed = speaker_flags(argv)
-    if parsed and len(parsed[1]) > 1 and parsed[1][1] == "merge":
+    action = parsed[1][1] if parsed and len(parsed[1]) > 1 else None
+    if seat is not None and action != "cancel":
+        return error("gate", "--seat is gate cancel's alone")
+    if action == "merge":
         return merge(parsed[1][0], parsed[1][2:], parsed[0], extra, retry_id)
     if parsed is None or len(parsed[1]) != 3 or parsed[1][1] not in ("review", "critic", "status", "cancel", "pr", "carry"):
         return error("gate", "gate requires a supported action and its argument")
@@ -169,7 +180,7 @@ def main(argv: list[str]) -> int:
     if kind in ("status", "cancel") and not re.fullmatch(r"[0-9A-Za-z]{8,40}|[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", what):
         return error("gate", f"gate {kind} requires a commission id")
     ws = required_workspace_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()), timeout=2.0)
-    return go_gate(ws, session, flags, kind, what, extra, retry_id)
+    return go_gate(ws, session, flags, kind, what, extra, retry_id, seat)
 
 
 def _commission_id(detail: str) -> str | None:
@@ -202,9 +213,11 @@ def _settled_refusal(e) -> str:
     return refusal.refuse(str(e), send="/2mw2lt:gate")
 
 
-def go_gate(ws: Path, session: str, flags, kind: str, what: str, extra: dict, retry_id: str | None) -> int:
+def go_gate(ws: Path, session: str, flags, kind: str, what: str, extra: dict, retry_id: str | None,
+            seat: str | None = None) -> int:
     """The gate verbs on Go: a review or a critique is `POST /gates`, a withdrawal
-    `POST /gates/<id>/cancellation`, each on the session's own carrier."""
+    `POST /gates/<id>/cancellation`, each on the session's own carrier. A withdrawal naming `seat`
+    is the seat's, for that reason (#11925)."""
     import refusal
     import session_routes
     if kind == "cancel":
@@ -219,11 +232,13 @@ def go_gate(ws: Path, session: str, flags, kind: str, what: str, extra: dict, re
             print(str(why), file=sys.stderr)
             return 1
         try:
-            answer = session_routes.write(f"/gates/{gate}/cancellation", {}, session_routes._own_key("gate.cancel", gate),
-                                         session_routes.SESSION_CARRIER, token)
-            where = {"queue": "the queue", "run": "its run"}.get(answer.get("from"))
+            key = session_routes._own_key("gate.cancel", gate, *([seat] if seat is not None else []))
+            answer = session_routes.gate_cancel(session, token, gate, key, seat)
+            where = {"queue": "the queue", "run": "its run", "await": "its wait for its head"}.get(answer.get("from"))
             reply = (f"cancelled: {gate}, withdrawn from {where}" if where
                      else refusal.retry(f"Go answered the withdrawal of {gate} without saying what it withdrew"))
+        except session_routes.NotSeated as why:
+            reply = refusal.refuse(f"this session does not hold the seat ({why})", send="/2mw2lt:gate")
         except session_routes.Refused as e:
             reply = session_routes.unrepairable(e, session) or (refusal.refuse(str(e), send="/2mw2lt:gate") if session_routes.settled(e) else refusal.retry(str(e)))
         except session_routes.Unsent as e:

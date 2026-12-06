@@ -1674,6 +1674,15 @@ StreamGateRun = typing.TypedDict("StreamGateRun", {
     "deadline_at": "typing.NotRequired[str]",
 })
 
+# StreamGateStop asks the machine to stop the gate run it holds under ID and Run, whose commission
+# was cancelled. The run's own report then settles its offer. A machine holding no such run ignores
+# it, and the door repeats it on every stream until the offer settles.
+StreamGateStop = typing.TypedDict("StreamGateStop", {
+    "kind": "str",
+    "id": "str",
+    "run": "str",
+})
+
 # StreamModelRun is a model call offered to this machine (doc 91 §2): run Text on Model, through
 # Harness, on Account, within Timeout seconds, and answer it under ID.
 StreamModelRun = typing.TypedDict("StreamModelRun", {
@@ -3786,6 +3795,14 @@ GateCarryBody = typing.TypedDict("GateCarryBody", {
     "head": "str",
     "equivalent": "bool",
     "foreign": "typing.NotRequired[list[str] | None]",
+})
+
+# GateCancelBody is a gate cancellation's body: empty for the commissioner's own, or for the card's
+# executor's once its commissioner has left; the seat names the generation it holds and its reason,
+# which the commission keeps (#11925).
+GateCancelBody = typing.TypedDict("GateCancelBody", {
+    "generation": "typing.NotRequired[int | None]",
+    "reason": "typing.NotRequired[str]",
 })
 
 # GateCarryAnswer is the carry recorded for the head, and the proof that admitted it.
@@ -6514,6 +6531,7 @@ PlacementAsk = typing.TypedDict("PlacementAsk", {
 # PoolBoxBody is write-only. Its key is never part of an answer or event.
 PoolBoxBody = typing.TypedDict("PoolBoxBody", {
     "key": "str",
+    "purpose": "typing.NotRequired[str]",
     "generation": "typing.NotRequired[int]",
 })
 
@@ -6522,11 +6540,12 @@ PoolBoxRemovalBody = typing.TypedDict("PoolBoxRemovalBody", {
     "generation": "typing.NotRequired[int]",
 })
 
-# PoolBox is a review box's entry in the workspace's pool, without its key (doc 220 §3.3).
+# PoolBox is a box's entry in the workspace's pool, without its key (doc 220 §3.3).
 PoolBox = typing.TypedDict("PoolBox", {
     "provider": "str",
     "machine_id": "str",
     "hardware": "str",
+    "purpose": "str",
     "host": "str",
     "hint": "str",
     "revision": "int",
@@ -9980,7 +9999,7 @@ QUERY = {
     "GET /{team}/{workspace}/api/v1/timers": {"limit": None, "next": None},
     "GET /{team}/{workspace}/api/v1/timers/{timer}/firings": {"limit": None, "next": None},
     "GET /{team}/{workspace}/api/v1/work/regroups": {"state": frozenset({"pending"}), "limit": None},
-    "GET /{team}/{workspace}/steering/agent/stream": {"accepts": frozenset({"policy", "watch", "unwatch", "history", "keepalive", "ci"})},
+    "GET /{team}/{workspace}/steering/agent/stream": {"accepts": frozenset({"policy", "watch", "unwatch", "history", "keepalive", "ci", "gate-stop"})},
 }
 
 

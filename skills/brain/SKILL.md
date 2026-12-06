@@ -62,11 +62,15 @@ nothing reaches you until you take it.
 
 ## Hold the stream
 
-A say's class is `act` (the default) or `inform`. An `act` starts a turn; an `inform`
-waits to be read with the next waking frame. A peer selects `inform` with `say.py --inform`.
+A say's class is `act` or `inform`. An `act` starts a turn; an `inform` waits to be read with the
+next waking frame. A session's say to the brain is an `inform` unless it says `--ask`, which it
+uses for a question, a blocker or a decision you owe it. Your say to a session with `--to` is an
+`act` unless it says `--inform`. A frame left unread for a cadence turns the next snapshot into an
+`act` with an `act_on` line naming it.
 The Claude Code module counts pending informs in its quiet status line. Signal classes use
 `signals.<key>.class`, stamped when the say is recorded, so a
-setting change affects future notices. The snapshot, session kick and cache-warm stay `act`.
+setting change affects future notices. The session kick and cache-warm stay `act`; the snapshot is `act` only when
+something waits on the seat.
 
 Reading acknowledges the frames handed over; no reply is owed. When a turn changes nothing the
 owner knows, end with no closing text on Claude Code. Where the harness requires text, emit only
@@ -276,6 +280,13 @@ hear first — see [Read the blocked-on line, the ledger and escalations](#read-
   (`signals.machine_disk_low.*`), told again as the free share halves past that, and each day it
   stays low. It names what is free of what. Have it freed before builds there fail: a build cache
   is the usual cause.
+- **`ci-box-disk-low`**, a signal: a CI box's `/data` is still under 15 % free after its caches
+  were trimmed, so it takes no job. It names the box and its free share. The reading
+  stands until the box is taken out of the pool and entered again: free its `/data` first.
+- **`ci-box-stuck`**, a signal: a CI box's clean-up after its job has kept stopping for ten
+  minutes, so the box stays held and takes no job. It names the box and the check it last stopped on;
+  the coordination log has each try. The launcher keeps retrying, less often each time. When the
+  provider will not wake, release or suspend the box, take it out of the pool.
 - **`machine-checkout-git-accumulating`**, a signal: a served checkout has no effective git
   maintenance and its object database stands past the housekeeping bounds (`signals.machine_checkout_git_accumulating.*`).
   It names the loose objects and bytes, packs, the maintenance booleans and when they were read.
@@ -1905,7 +1916,7 @@ departure, as the design row does:
 
 | The work | Launch |
 |---|---|
-| An exceptionally groundbreaking feature, beyond anything the platform has done | Fable 5.1 (`claude-fable-5-1`) or the latest GPT Astra, and only then (owner's ruling, 2026-10-12) |
+| An exceptionally groundbreaking feature, beyond anything the platform has done | Fable 5.2 (`claude-fable-5-2`) or the latest GPT Astra, and only then (owner's ruling, 2026-10-12) |
 | Any other design, a large epic's or a demanding visual surface's included | Opus 5.5 at `high`, above epic's `medium` for the design |
 | Standard engineering, from the start or once its spec settles | Opus 5.5, at `low` where the work is simple; or an equal such as the latest GPT Sol |
 | Standard engineering that is well scoped and low-risk | Sonnet 5.5, or an equal |
@@ -2015,6 +2026,19 @@ later round above it, never below (`floor-below-seat`), and a pass below it admi
 which is how you hand the series back to its card. The typed tool `series_floor` sends the same.
 A goal's steward sets the floor of a series whose branch a card of its goal holds, within its
 ceiling (#9792): leave those to it.
+
+## Cancel a round
+
+Any gate round in the workspace, whoever commissioned it, while it is queued, awaiting its head or
+running, with a reason the round keeps (#11925). Use it for an orphaned round whose commissioner
+left and whose card has no executor to withdraw it:
+
+```bash
+say "gate-cancel: token @lease <commission id> because <why>"
+```
+
+A round that has already ended answers `gate-ended`. The typed tool
+`gate_cancel` sends the same.
 
 ## Cast an understudy
 

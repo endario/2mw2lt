@@ -54,12 +54,16 @@ REMEDY_ADVICE: dict[str, str] = {
 }
 
 # The paths this client was taught on the incumbent's door that Go has no route for, with what to
-# read there instead; said only when Go answers 404, so a route Go comes to serve is reached.
+# read there instead; said when Go answers 404 route-unknown, or 404 on a path this client's contract
+# holds no route for either, so a route Go comes to serve is reached and a served route's own 404 is
+# not read as a missing one.
 GO_UNSERVED = (
     ("/tracks/syncs", "Go syncs the lanes as the workspace's mirror moves; GET /tracks names the "
                       "commit synced, awaited or failed"),
     ("/knowledge/brief", "read /knowledge/units, or /knowledge/units/<id>"),
     ("/pulls/", "a pull request is not read on Go"),
+    ("/needs/", "a need is not read alone on Go: GET /needs?audience=owner or ?audience=seat lists "
+                "the open rows raised to it, and POST /needs/<id>/transitions answers one"),
 )
 
 # The workspace a root path's call is routed to, which a workspace path names in the path itself.
@@ -219,6 +223,20 @@ def page_contract(path: str, root: bool = False) -> dict | None:
     return None
 
 
+def contracted(method: str, path: str, root: bool = False) -> bool:
+    """Whether this client's own contract holds a route for the call: the method, and the path's
+    segments against a template's, a `{placeholder}` matching any one segment."""
+    parts = (("/api/v1" if root else "/_/_/api/v1") + urllib.parse.urlsplit(path).path).split("/")
+    for route in contract.ROUTES:
+        verb, template = route.split(" ", 1)
+        segments = template.split("/")
+        if verb == method and len(segments) == len(parts) and all(
+                expected == actual or expected.startswith("{") and expected.endswith("}")
+                for expected, actual in zip(segments, parts)):
+            return True
+    return False
+
+
 def given(stdin) -> bool:
     """Whether stdin carries something a caller gave it: a pipe, a file, or a stream with no
     descriptor. A terminal or a socket is not read: Claude Code's Bash hands a command a socket that
@@ -319,15 +337,29 @@ def main(argv: list[str], stdin) -> int:
             print(f"{status} the door answered something that is not an object", file=sys.stderr)
             return 1
         if not 200 <= status < 300:
-            remedy = REMEDY_ADVICE.get(answer.get("remedy") if isinstance(answer.get("remedy"), str) else "", "")
+            asked = args[0].split("?")[0]
+            hint = next((h for prefix, h in GO_UNSERVED if asked.startswith(prefix)), None)
+            served = contracted(method, args[0], at_root)
+            unknown = status == 404 and answer.get("code") == "route-unknown"
+            # A table's hint is for a path that is no route: said when Go says so, or when this
+            # client's contract holds no route for the call either. A served route's own 404, a need
+            # or a card not found, is Go's refusal alone.
+            unserved = status == 404 and hint is not None and (unknown or not served)
+            # route-unknown's remedy is the update, for a client and a door that disagree on the
+            # contract. On a path this client's own contract holds no route for either they agree,
+            # and no update of this one would serve it: the remedy is not said, and what to read is.
+            agreed = unknown and hint is not None and not served
+            remedy = "" if agreed else REMEDY_ADVICE.get(
+                answer.get("remedy") if isinstance(answer.get("remedy"), str) else "", "")
             print(f"{status} {answer.get('title') or answer.get('refused') or answer}"
                   + (f" [{answer['code']}]" if answer.get("code") else "")
                   + (f" field {answer['field']}" if isinstance(answer.get("field"), str) and answer["field"] else "")
                   + (f": {answer['detail']}" if isinstance(answer.get("detail"), str) and answer["detail"] else "")
                   + (f" — {remedy}" if remedy else ""), file=sys.stderr)
-            hint = next((h for prefix, h in GO_UNSERVED if args[0].startswith(prefix)), None)
-            if status == 404 and hint:
-                print(f"{args[0].split('?')[0]} is not a route on Go: {hint}", file=sys.stderr)
+            if unserved:
+                print(f"{asked} is not a route on Go"
+                      + (", nor of this client's contract, so no update of it would serve the path" if agreed else "")
+                      + f": {hint}", file=sys.stderr)
             if delegated and answer.get("code") == "terminal-route-closed":
                 print(f"{method} {args[0].split('?')[0]} takes no delegated bearer: send it without --delegated, "
                       "on the session carrier", file=sys.stderr)

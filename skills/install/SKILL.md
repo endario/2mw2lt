@@ -72,6 +72,11 @@ door that did not answer; the engine asks again on its own.
 At each pause, tell the person in one line what to click, then keep waiting. The engine polls on
 its own and carries on once the grant lands. Do not ask the person to confirm they have done it.
 
+While a background run waits, when the repository has no tracks document yet (the path the
+`tracks` skill names), do [Draft the lanes](#2-draft-the-lanes-when-tracks_missing-is-true)'s
+reading now: the README, the top-level layout and the open issues. Show the person nothing until
+the engine ends. A run in the foreground, as in Codex, drafts them after it ends.
+
 A run on a finished install signs nobody in and opens no page, except when the checkout's door is
 the incumbent's and the platform now serves coordination. Then it prints `platform … moving` and
 signs in once to move the checkout there, and its `sessions` line asks each session on the checkout
@@ -232,6 +237,51 @@ The workspace works without lanes, and its board says it has none yet. Give it l
 Run `/2mw2lt:connect` in this session. It enrols this session, binds it and holds its stream. That
 proves the door answers on this machine's credential, that a hook reached the platform, and that a
 directive can reach the session. If it refuses, its line names the step to repeat.
+
+## 4. Take the seat
+
+This step is for a session running in the checkout it installed. When the engine ran on another
+path, skip it: tell the person to open a session in that checkout and run `/2mw2lt:brain` there,
+because connect enrolled this session in its own checkout, and the seat it took would be that
+workspace's.
+
+Read the seat on this session's own enrolment:
+
+```bash
+"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/rest.py" /seat </dev/null
+```
+
+- **`holder` is null**: nobody steers the workspace. Ask with your question tool, once:
+  *Seat this session as the workspace's brain?* Offer **Seat it**, recommended (the desk talks to
+  this session, and it runs the board from now on), and **Not now** (the desk keeps its brain
+  step; `/2mw2lt:brain` seats a session later). On **Seat it**, load `/2mw2lt:brain` and take up
+  the role's first step, `promote.py`, without `--take-over`: the person approved a vacant seat,
+  not moving a held one. Once seated, record why, open the desk (below), and only then carry on as
+  the brain:
+
+  ```bash
+  "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/verb.py" announce <session> as <account> doing "brain, seated at install on the person's approval in this session"
+  ```
+
+  `<session>` and `<account>` are the ones connect printed. If `promote.py` refuses because someone
+  took the seat in the meantime, treat it as held, below.
+- **`holder` is this session**: load `/2mw2lt:brain`; ask nothing.
+- **`holder` is another session**: tell the person who holds it, and that the desk hands the seat
+  on. Take nothing. If they want this session to steer, they type `/2mw2lt:brain` themselves.
+
+## 5. Open the desk
+
+Last, so the person's first view shows the seat and the lanes:
+
+```bash
+"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/install.py" desk .
+```
+
+Replace `.` with the workspace path the engine ran on in [Run the engine](#1-run-the-engine), when
+one was supplied. It opens that workspace's own desk, `<console>/<team>/<workspace>`, in this
+machine's browser. Its
+last line is `{desk, opened, why?}`. When `opened` is false, give the person the address and the
+`why` in one line.
 
 ## ZCode on this machine
 

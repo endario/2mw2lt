@@ -21,6 +21,8 @@
                                         the open lanes pull request and how it would merge;
                                         --merge merges it as the workspace's login, then waits
                                         for the daemon to sync the merged lanes
+    install.py desk [workspace]         open the installed workspace's desk in this machine's
+                                        browser, or say why it did not
     install.py uninstall [workspace]    remove what an install added here: leaving a workspace's
                                         machine is this alone, and the workspace keeps serving
                                         its other machines
@@ -257,21 +259,57 @@ def unopened() -> str | None:
     (#6327). A service user's run opens none either: its approver signs in from their own desk."""
     if _service:
         return "this login is a service user, with no browser of its own"
-    return "this run is over SSH" if os.environ.get("SSH_CONNECTION") or os.environ.get("SSH_TTY") else None
+    if any(os.environ.get(v) for v in ("SSH_CONNECTION", "SSH_TTY", "SSH_CLIENT")):
+        return "this run is over SSH"
+    if platform.system() not in ("Darwin", "Windows") and not os.environ.get("BROWSER") \
+            and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        return "this machine has no display"
+    return None
 
 
-def open_page(url: str) -> None:
-    """The browser, where this machine has one to open and `BROWSER` names none other; the URL is
-    printed either way."""
-    if unopened():
-        return
+def open_page(url: str) -> str | None:
+    """The page in this machine's browser: None once it opened, otherwise why it did not. The caller
+    prints the URL either way, and says it opened only on None (#11915). Off macOS it is xdg-open,
+    never `webbrowser`'s console browsers, which would take the terminal this run prints into;
+    `BROWSER` is the person's own choice, and Windows has no other."""
+    if why := unopened():
+        return why
+    # Each failure says its own cause, and never an exception's text: a launcher's carries the
+    # command, and the URL's fragment holds the refusal proof and any invitation code.
+    system = platform.system()
+    if os.environ.get("BROWSER") or system == "Windows":
+        return browse(url, "the browser BROWSER names" if os.environ.get("BROWSER") else "Windows")
+    opener = "open" if system == "Darwin" else "xdg-open"
+    if opener == "xdg-open" and not shutil.which(opener):
+        return "this machine has no xdg-open"
     try:
-        if platform.system() == "Darwin" and not os.environ.get("BROWSER"):
-            subprocess.run(["open", url], capture_output=True, timeout=10)
-        else:
-            webbrowser.open(url)
-    except Exception:  # printing the URL is the fallback, not an error
-        pass
+        done = subprocess.run([opener, url], capture_output=True, timeout=OPEN_WAIT)
+    except subprocess.TimeoutExpired:
+        return f"{opener} did not answer in {OPEN_WAIT:g}s"
+    except OSError as e:
+        return f"{opener} could not start ({e.strerror or type(e).__name__})"
+    return None if done.returncode == 0 else f"{opener} exited {done.returncode}"
+
+
+OPEN_WAIT = 10.0  # seconds a browser launcher has to answer before the URL is left to the person
+
+
+def browse(url: str, who: str) -> str | None:
+    """`webbrowser.open`, bounded: its generic launcher waits for the browser's process to exit, so a
+    browser that stays open would hold the run. None once it opened, else why not."""
+    answer: list = []
+
+    def run() -> None:
+        try:
+            answer.append(None if webbrowser.open(url) else f"{who} did not open the page")
+        except webbrowser.Error:
+            answer.append(f"{who}: no runnable browser was found")
+        except OSError as e:
+            answer.append(f"{who} could not start ({e.strerror or type(e).__name__})")
+    worker = threading.Thread(target=run, daemon=True)
+    worker.start()
+    worker.join(OPEN_WAIT)
+    return answer[0] if answer else f"{who} did not answer in {OPEN_WAIT:g}s"
 
 
 # --- the steps
@@ -344,23 +382,24 @@ def sign_in(console: str, scope: str, invite: str | None = None, login: str | No
     if not invite and page != got["verification_uri"]:
         say("link", f"{page}{'#' + carried[1:] if carried else ''}")
     say("", "only continue if you started this request in your terminal")
-    if why := unopened():
-        # Opened by hand, the page still carries the invitation and the login, never the proof.
-        say("", f"(nothing opened: {why}; open {page}{'#' + carried[1:] if carried else ''} in your own browser"
-                + (f", signed in to GitHub as {who}" if who else "") + "; waiting…)")
-    else:
+    if (why := unopened()) is None:
         # A person at a terminal gets time to copy the code. A tool driving install must never
         # wait for stdin; headless and SSH runs keep their existing handoff and polling.
         if sys.stdin.isatty():
             input("            Copy the code, then press Enter to open your browser… ")
+        # Only the browser opened here holds the proof, so only it can end this grant when its sign-in
+        # is refused (#3586). It is never printed: a printed proof is as public as the user code.
+        # An invitation code rides the same fragment, for the sign-in door to carry to GitHub; like the
+        # proof, a fragment reaches no server log. So does the login this machine signs in as (#3954),
+        # which lets an invite waiting for that account admit it with no code. A login the person named
+        # with --login is marked, so the approval page refuses another account outright (#4015).
+        why = open_page(f"{page}#refusal={refusal_proof(got['device_code'])}{carried}")
+    if why:
+        # Opened by hand, the page still carries the invitation and the login, never the proof.
+        say("", f"(nothing opened: {why}; open {page}{'#' + carried[1:] if carried else ''} in your own browser"
+                + (f", signed in to GitHub as {who}" if who else "") + "; waiting…)")
+    else:
         say("", f"(opened in your browser; sign in to GitHub as {who}; waiting…)" if who else "(opened in your browser; waiting…)")
-    # Only the browser opened here holds the proof, so only it can end this grant when its sign-in
-    # is refused (#3586). It is never printed: a printed proof is as public as the user code.
-    # An invitation code rides the same fragment, for the sign-in door to carry to GitHub; like the
-    # proof, a fragment reaches no server log. So does the login this machine signs in as (#3954),
-    # which lets an invite waiting for that account admit it with no code. A login the person named
-    # with --login is marked, so the approval page refuses another account outright (#4015).
-    open_page(f"{page}#refusal={refusal_proof(got['device_code'])}{carried}")
     start = told = time.monotonic()
     while time.monotonic() < deadline:
         sleep(interval)
@@ -824,7 +863,7 @@ def reconciling(got: dict, repo: str, console: str) -> str | None:
     return f"GitHub's notice of the installation is being retried each minute ({check})"
 
 
-def wait_for_go_grant(console: str, token: str, team: str, repo: str, owner: bool) -> None:
+def wait_for_go_grant(console: str, door: str, token: str, team: str, repo: str, owner: bool) -> None:
     """The grant waited for on the person's terminal session, as a first admission does."""
     url = f"{console}/api/v1/teams/{team}/installations?{urllib.parse.urlencode({'repository': repo})}"
 
@@ -834,7 +873,7 @@ def wait_for_go_grant(console: str, token: str, team: str, repo: str, owner: boo
             raise Stop(f"coordination could not say whether the App reaches {repo} ({status}): "
                        f"{got.get('code') or got}; run install again, or ask the operator if it repeats")
         return got
-    wait_for_installation(read, console, repo, owner)
+    wait_for_installation(read, console, door, repo, owner)
 
 
 def wait_for_door_grant(door: str, console: str, repo: str) -> None:
@@ -847,14 +886,25 @@ def wait_for_door_grant(door: str, console: str, repo: str) -> None:
             raise Stop(f"the workspace's door could not say whether the App reaches {repo} ({status}): "
                        f"{got.get('code') or got.get('error') or got}; run install again, or ask the operator if it repeats")
         return installation
-    wait_for_installation(read, console, repo, None)
+    wait_for_installation(read, console, door, repo, None)
 
 
-def wait_for_installation(read, console: str, repo: str, owner: bool | None) -> None:
+def connect_step(repo: str, desk: str) -> str:
+    """What the team's owner does to give the App `repo`. The account menu offers Connect GitHub only
+    while the workspace reads no repository, so where it offers none the team holds the installation
+    already, and GitHub's own settings for it are where `repo` is given back. `desk` is the
+    workspace's own pinned desk, never the console's root (#11915)."""
+    return (f"choose Connect GitHub in the account menu on {desk}, or, where the menu offers none, add {repo} "
+            f"to the App's installation in {repo.split('/')[0]}'s GitHub settings")
+
+
+def wait_for_installation(read, console: str, door: str, repo: str, owner: bool | None) -> None:
     """Until the team holds the App's installation on `repo`, which is when its workspace's source
     is read: the owner connects GitHub from the desk; anyone else asks them to. A claim coordination
     refuses is said once, with what to do about it, and the wait goes on: a retry may hold. `owner`
-    is None where the run cannot tell whether the person is the team's owner."""
+    is None where the run cannot tell whether the person is the team's owner. Nothing is opened: a
+    browser that approved the sign-in has already carried on to GitHub (#11915), so the pinned desk
+    is printed for one that did not, or for a run that signed nobody in."""
     deadline = time.monotonic() + GRANT
     seen: set = set()
     last: list = []
@@ -879,12 +929,11 @@ def wait_for_installation(read, console: str, repo: str, owner: bool | None) -> 
         return
     say("github", f"the 2mw2lt App cannot read {repo} yet")
     if owner:
-        say("", f"open {console}/ and choose Connect GitHub in the account menu "
-                + (f"(nothing opened: {why}; waiting…)" if (why := unopened()) else "(opened in your browser; waiting…)"))
-        open_page(f"{console}/")
+        say("", f"install the App on GitHub's page, which your browser opened after you approved; or "
+                f"{connect_step(repo, door)} (waiting…)")
     elif owner is None:
-        say("", f"the team's owner, signed in with GitHub, opens {console}/ and chooses Connect GitHub in the "
-                "account menu; anyone else asks them to (waiting…)")
+        say("", f"the team's owner, signed in with GitHub, connects it: {connect_step(repo, door)}; "
+                "anyone else asks them to (waiting…)")
     else:
         say("", "only the team's owner, signed in with GitHub, connects it: ask them to (waiting…)")
     start = told = time.monotonic()
@@ -895,8 +944,8 @@ def wait_for_installation(read, console: str, repo: str, owner: bool | None) -> 
         if time.monotonic() >= deadline:
             if last:
                 raise Stop(f"the App does not reach {repo} yet. {claim_refused(last[0], repo, console)}; then run this again")
-            raise Stop(f"the App does not reach {repo} yet: the team's owner, signed in with GitHub, chooses "
-                       f"Connect GitHub on {console}/; then run this again")
+            raise Stop(f"the App does not reach {repo} yet. The team's owner, signed in with GitHub, connects it: "
+                       f"{connect_step(repo, door)}; then run this again")
         sleep(POLL)
     say("", f"{repo} is readable after ({elapsed(time.monotonic() - start)})")
 
@@ -1794,7 +1843,7 @@ def install(root: Path | None, codex: bool = False, team: str | None = None,
             begin_move(root, door, priors)
             record(root, door, authority)
             say("machine", f"this machine is admitted to {authority}")
-            wait_for_go_grant(console, token, team_id, repo, owner)
+            wait_for_go_grant(console, door, token, team_id, repo, owner)
             left, kept_doors = let_go(priors, authority, door, root)
         finally:
             end_session(console, token)
@@ -2030,6 +2079,19 @@ def adopt_lanes(root: Path, merge: bool, gh_account: str | None = None) -> int:
     if out["merged"]:
         out.update(wait_for_lanes(door, before, out["commit"], time.monotonic() + SYNC_WAIT))
     print(json.dumps(out))
+    return 0
+
+
+def open_desk(root: Path) -> int:
+    """The installed workspace's desk, opened where this machine has a browser: its door is the desk's
+    own address, `<console>/<team>/<workspace>` (#11915). Not opening is an outcome, said with why."""
+    bound = checkout_binding.id_at(root)
+    door = recorded_door(root, bound) if bound else None
+    if door is None:
+        raise Stop(f"{root} is not installed yet; run /2mw2lt:install")
+    why = open_page(door)
+    say("desk", f"{door} " + (f"(not opened: {why})" if why else "(opened in your browser)"))
+    print(json.dumps({"desk": door, "opened": why is None, **({"why": why} if why else {})}))
     return 0
 
 
@@ -2584,7 +2646,7 @@ def main(argv: list[str]) -> int:
     if args[:1] == ["retire"]:
         return verb_help.error("install", "`retire` is gone: `install.py delete <team>/<workspace>` "
                                           "retires the workspace for every machine")
-    action = args[0] if args[:1] in (["uninstall"], ["lanes"], ["create"], ["delete"]) else "install"
+    action = args[0] if args[:1] in (["uninstall"], ["lanes"], ["desk"], ["create"], ["delete"]) else "install"
     if action != "install":
         args.pop(0)
     merge = False
@@ -2694,9 +2756,9 @@ def main(argv: list[str]) -> int:
                                   check=True, timeout=5).stdout.splitlines()
         except Exception:
             raise Stop("this is not a Git checkout; run it from the repository to install") from None
-        if Path(dirs[0]).resolve() != Path(dirs[1]).resolve():
+        if action != "desk" and Path(dirs[0]).resolve() != Path(dirs[1]).resolve():
             # What either writes is the shared checkout's, so one worktree's uninstall took every
-            # sibling's hooks and door (#3431).
+            # sibling's hooks and door (#3431). The desk only reads the shared checkout's door.
             raise Stop(f"{anchor} is a linked worktree; {action} acts on the checkout its worktrees "
                        f"share, so run it from {root}")
     global _at, _at_line
@@ -2709,6 +2771,8 @@ def main(argv: list[str]) -> int:
             return delete_workspace(paths[0]) if workspace_address(paths[0]) else delete_team(paths[0])
         if action == "lanes":
             return adopt_lanes(root, merge, gh_account)
+        if action == "desk":
+            return open_desk(root)
         return uninstall(root, machine) if action == "uninstall" else install(root, codex, team, gh_account, invite,
                                                                               login, machine_only, move_root)
     except KeyboardInterrupt:

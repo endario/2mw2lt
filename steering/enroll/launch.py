@@ -7,9 +7,9 @@ the stable entry point they exec through:
     "${STEERING_PYTHON:-python3}" <workspace>/.claude/steering-launch.py observe|readout        (a hook, reads stdin)
     "${STEERING_PYTHON:-python3}" <workspace>/.claude/steering-launch.py exec hold|forge|checkpoint [args...]    (a direct run)
 
-The account is resolved per invocation from the hook's own payload, or from `CLAUDE_CONFIG_DIR`
-for a direct run, because one workspace is worked by several accounts and each keeps its own
-plugin cache.
+The account is resolved per invocation — a hook's from its own payload, a direct run's from what
+the harness running it says of itself — because one workspace is worked by several accounts and
+each keeps its own plugin cache.
 
 Kept deliberately small: it is the one piece that cannot be updated by updating the plugin, so
 its contract is "read the record, hand over" and nothing more.
@@ -51,6 +51,38 @@ SOURCE = ""
 # /usr/bin's python3 ahead of an inherited PATH, which is why it is carried by name and not on
 # PATH. The command forms resolve `${STEERING_PYTHON:-python3}`; this file resolves the same.
 ENV_PYTHON = "STEERING_PYTHON"
+# The accounts a direct run can be told of by the harness that runs it. A row names the variable
+# a session of that harness exports to the processes its tools start, the variable that moves
+# where the harness keeps its files ("" where none is known to), and where under it the `plugins`
+# this launcher reads sit. A harness with no row is one no such variable tells, and its direct
+# runs resolve as every run did before #11908: to the configuration `CLAUDE_CONFIG_DIR` names,
+# then the home's Claude Code one. That is Claude Code's own account, so a row is what lets
+# another harness's run find its. Every harness the registry holds is named (#10062), so one
+# registered later is decided here rather than defaulted. This file stands alone in each
+# workspace it is copied into, so it asks no registry at run time. Each row stands on a
+# measurement of that harness's tool children; a harness with none has no row, and its direct
+# runs resolve as they did.
+ACCOUNTS = {
+    "claude": None,
+    "codex": None,  # reaches `exec` by its rule (#7940); no tool child of its was measured here
+    # ZCode exports `ZCODE_APP_CLI_ENTRY` to its tool children (machine_harness._zcode_binding,
+    # measured 2026-10-14) and sets no plugin root in their shell (skills/connect). Its plugins
+    # sit under the CLI's configuration, `<base>/.zcode/cli`, and `ZCODE_DATA_BASE_DIR` moves
+    # the base (zcode_probe.base).
+    "zcode": ("ZCODE_APP_CLI_ENTRY", "ZCODE_DATA_BASE_DIR", ".zcode/cli"),
+    "opencode": None,
+    "devin": None,
+    "antigravity": None,
+}
+# What says a Claude Code session's own tools started this process, asked before ACCOUNTS. A
+# session of one harness started from inside another's shell inherits that harness's marker, so
+# a marker alone does not say which of the two is asking. Claude Code's account is the one every
+# run resolves that no row tells (direct_config), so asking this first leaves no run worse than
+# before #11908: a Claude Code started from inside a ZCode session, which carries both, resolves
+# Claude Code's as it did; a ZCode session started from inside a Claude Code one resolves Claude
+# Code's too, where its own would be right. Claude Code 2.1.337 sets the variable in its shell
+# tool's environment, and ZCode 4.0.0-49 sets none in its tool children's (measured 2026-12-06).
+CLAUDE_CODE = "CLAUDECODE"
 
 
 def _steered() -> str | None:
@@ -60,11 +92,39 @@ def _steered() -> str | None:
     return target if target and os.access(target, os.X_OK) else None
 
 
+def _home() -> Path:
+    return Path(os.environ.get("HOME", "~")).expanduser()
+
+
+def asking_account() -> Path | None:
+    """The configuration directory of the harness a direct run is a tool child of, where exactly
+    one row of ACCOUNTS names a variable this process carries and CLAUDE_CODE is not set; None
+    otherwise, and such a run resolves as every direct run did before #11908."""
+    if os.environ.get(CLAUDE_CODE):
+        return None
+    told = [(moved, under) for marker, moved, under in (row for row in ACCOUNTS.values() if row)
+            if os.environ.get(marker)]
+    if len(told) != 1:
+        return None
+    moved, under = told[0]
+    return Path(os.environ.get(moved, "").strip() or _home()) / under
+
+
+def direct_config() -> Path:
+    """The configuration directory a direct run resolves. The asking harness's own comes first,
+    where its session says whose tool child this is and no other's (asking_account): a variable
+    naming Claude Code's configuration says where Claude Code keeps its installs, and says
+    nothing about another harness's. Then the one `CLAUDE_CONFIG_DIR` names, then the home's
+    Claude Code one."""
+    return asking_account() or config_dir_of(None) or _home() / ".claude"
+
+
 def config_dir_of(transcript: str | None) -> Path | None:
     """The harness config directory a transcript sits under, or None.
 
     A transcript is `<config>/projects/<slug>/<id>.jsonl`, so the config directory is two
-    parents up from its own directory. `CLAUDE_CONFIG_DIR` wins where the harness sets it.
+    parents up from its own directory. `CLAUDE_CONFIG_DIR` wins where the harness sets it. A
+    direct run has no transcript: `direct_config` tells its account.
     """
     named = os.environ.get("CLAUDE_CONFIG_DIR")
     if named:
@@ -94,15 +154,26 @@ def complete(d: Path) -> bool:
     return all((d / e).is_file() for e in REQUIRED)
 
 
+def _entries(doc: object) -> list[dict]:
+    """This plugin's entries in an install record, whichever harness wrote it: Claude Code maps
+    the plugin's id to its entries, and ZCode lists its entries, each with its id."""
+    plugins = doc.get("plugins") if isinstance(doc, dict) else None
+    if isinstance(plugins, list):
+        return [row for row in plugins if isinstance(row, dict) and row.get("id") == PLUGIN]
+    rows = plugins.get(PLUGIN) if isinstance(plugins, dict) else None
+    return [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
+
+
 def recorded(config: Path) -> Path | None:
     """The install path the harness records for this plugin, when it is there and complete.
     A user-scope and a project-scope record can name different versions, and one lags the
-    other for hours (#5619), so the newest complete record wins rather than the first."""
+    other for hours (#5619), so the newest complete record wins rather than the first. Read in
+    the shape the harness writes: entries mapped to the plugin's id, or listed each with it."""
     try:
         doc = json.loads((config / "plugins" / "installed_plugins.json").read_text())
     except (OSError, ValueError):
         return None
-    found = [Path(p) for entry in (doc.get("plugins") or {}).get(PLUGIN) or []
+    found = [Path(p) for entry in _entries(doc)
              if isinstance(p := entry.get("installPath"), str) and p
              and Path(p).is_dir() and complete(Path(p))]
     return max(found, key=lambda d: _key(d.name)) if found else None
@@ -169,7 +240,7 @@ def help_text(config: Path, invocation: str, topic: str | None = None) -> str:
 
 
 def error(reason: str) -> int:
-    config = config_dir_of(None) or Path(os.environ.get("HOME", "~")).expanduser() / ".claude"
+    config = direct_config()
     print(f"error: {reason}", file=sys.stderr)
     print(help_text(config, '"${STEERING_PYTHON:-python3}" ' + shlex.quote(str(Path(sys.argv[0]).resolve()))), file=sys.stderr)
     return 2
@@ -221,7 +292,7 @@ def main_exec(argv: list[str]) -> int:
     if not argv or argv[0] not in EXEC:
         return error("exec requires a supported command: " + "|".join(sorted(EXEC)))
     name, rest = argv[0], argv[1:]
-    config = config_dir_of(None) or Path(os.environ.get("HOME", "~")).expanduser() / ".claude"
+    config = direct_config()
     script = script_for(name, config)
     if script is None:
         print(missing(name, config), file=sys.stderr)
@@ -243,7 +314,7 @@ def main() -> int:
             except OSError:
                 pass
     argv = sys.argv[1:]
-    config = config_dir_of(None) or Path(os.environ.get("HOME", "~")).expanduser() / ".claude"
+    config = direct_config()
     topic_help = (len(argv) == 2 and argv[1] in ("-h", "--help") and
                   argv[0] in (*ENTRY, "exec"))
     if not argv or argv in (["-h"], ["--help"]) or topic_help:
@@ -266,8 +337,10 @@ def main() -> int:
         transcript = json.loads(payload or b"{}").get("transcript_path")
     except ValueError:
         transcript = None
-    config = config_dir_of(transcript if isinstance(transcript, str) else None) \
-        or Path(os.environ.get("HOME", "~")).expanduser() / ".claude"
+    # A hook's account is its payload's and `CLAUDE_CONFIG_DIR`'s, and no row of ACCOUNTS is read
+    # for it: the hooks wired to this launcher are Claude Code's (hooks.pack), and one of their
+    # processes can carry a marker that a session which started Claude Code handed down.
+    config = config_dir_of(transcript if isinstance(transcript, str) else None) or _home() / ".claude"
     script = script_for(sys.argv[1], config)
     if script is None:
         print(missing(sys.argv[1], config), file=sys.stderr)
