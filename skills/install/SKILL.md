@@ -44,7 +44,7 @@ Bare invocation and `--help` show usage without installing:
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/install.py" --help
 ```
 
-It needs Python 3.11 or later. An older `python3` stops at once with a line saying so: the person
+It needs Python 3.12 or later. An older `python3` stops at once with a line saying so: the person
 installs a newer one (`brew install python` on macOS), then run it again.
 
 Its pauses outlast a foreground command: it waits up to 30 minutes for the sign-in and 15 for the
@@ -300,7 +300,7 @@ When the person asks to make another machine a workstation, run every step there
 login whose workers it will run; nothing is copied from this machine. Check each step before the
 next, in one pass:
 
-1. **Python.** `python3 -c "import sys, ssl; assert sys.version_info >= (3, 11)"` must succeed.
+1. **Python.** `python3 -c "import sys, ssl; assert sys.version_info >= (3, 12)"` must succeed.
    When it fails, as it does where Homebrew belongs to another login on the Mac, run
    `uv python install 3.13 --default` (uv from `curl -LsSf https://astral.sh/uv/install.sh | sh`
    when it is missing), put `~/.local/bin` first on `PATH` for the steps below, and check again.
