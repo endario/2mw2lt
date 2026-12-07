@@ -31,6 +31,9 @@ import envfile
 SHA = re.compile(r"[0-9a-f]{40}")
 # The one job that serves every workspace on this machine (doc 130).
 MACHINE_LABEL = "com.2mw2lt.agent"
+# The agent 2mw2lt.app registers (SMAppService) in the login's GUI session, with no job file of its
+# own (activate.HostedLabel).
+HOSTED_LABEL = "com.2mw2lt.app.agent"
 MACHINE_PORT = "9990"
 # What a job serving one workspace names that is that workspace's, or is written for the job by
 # whatever installs it; the rest of its environment is the machine's.

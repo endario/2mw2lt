@@ -5297,6 +5297,7 @@ FleetOffer = typing.TypedDict("FleetOffer", {
     "registration": "str",
     "unserving": "typing.NotRequired[bool]",
     "unready": "typing.NotRequired[str]",
+    "unready_cause": "typing.NotRequired[str]",
 })
 
 # FleetNoAccount is one launcher a machine's census said offers nothing, its one cause, since
@@ -9544,6 +9545,7 @@ LauncherAccount = typing.TypedDict("LauncherAccount", {
     "unrouted": "typing.NotRequired[bool]",
     "unserving": "typing.NotRequired[bool]",
     "unready": "typing.NotRequired[str]",
+    "unready_cause": "typing.NotRequired[str]",
 })
 
 # LauncherNoAccount is a launcher of the machine's that offers no account, with its one cause as

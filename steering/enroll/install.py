@@ -89,6 +89,7 @@ import agentjob  # noqa: E402
 import contract  # noqa: E402
 import credential  # noqa: E402
 import door as door_mod  # noqa: E402
+import envfile  # noqa: E402
 import machine_workspaces  # noqa: E402
 import checkout_binding  # noqa: E402
 import spool  # noqa: E402
@@ -1056,10 +1057,47 @@ def agent_answers(port: int, root: Path) -> bool:
     return any(Path(w).resolve() == root.resolve() for w in served)
 
 
+def hosted_port() -> int | None:
+    """The port of the agent 2mw2lt.app registered, as agent.env names it, or None where the app
+    registered none. It has no job of its own, and the installer refuses any other port beside it
+    (activate.hostedPort); both are read as the release installer reads them (activate.Lookup, port)."""
+    if agentjob.init_system() == "systemd":
+        return None
+    target = f"gui/{os.getuid()}/{agentjob.HOSTED_LABEL}"
+    unknown = f"whether 2mw2lt.app registered its agent cannot be told: launchctl print {target}"
+    try:
+        looked = subprocess.run([os.environ.get("STEERING_AGENT_LAUNCHCTL", "launchctl"), "print", target],
+                                text=True, capture_output=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise Stop(f"{unknown}: {e}") from e
+    if looked.returncode in (112, 113):
+        return None
+    if looked.returncode:
+        said = (looked.stderr.strip() or looked.stdout.strip())[-400:]
+        raise Stop(f"{unknown} exited {looked.returncode}" + (f": {said}" if said else ""))
+    settings = Path.home() / ".config" / "2mw2lt" / "agent.env"
+    try:
+        # Read as the agent reads it: bytes, so a stray byte elsewhere in the file costs nothing.
+        lines = settings.read_bytes().decode(errors="surrogateescape").splitlines()
+    except OSError as e:
+        raise Stop(f"2mw2lt.app registered its agent, but {settings} cannot be read for its port: {e}") from e
+    held = [pair[1] for pair in map(envfile._pair, lines) if pair and pair[0] == "STEERING_AGENT_PORT"]
+    if not held or not held[-1]:
+        raise Stop(f"2mw2lt.app registered its agent, but {settings} names no STEERING_AGENT_PORT: "
+                   "open 2mw2lt.app, which writes it when it admits this Mac")
+    if not re.fullmatch(r"[+-]?[0-9]+", held[-1]) or not 1 <= int(held[-1]) <= 65535:
+        raise Stop(f"2mw2lt.app registered its agent, but the STEERING_AGENT_PORT {settings} names, "
+                   f"{held[-1]!r}, is not a TCP port: correct it, or open 2mw2lt.app to admit this Mac again")
+    return int(held[-1])
+
+
 def machine_port() -> int:
     """The machine job's port, or a free listener port for its first install."""
     doc = agentjob.load(agentjob.job_path(agentjob.jobs_directory(Path.home()), agentjob.MACHINE_LABEL))
     if doc is None:
+        hosted = hosted_port()
+        if hosted is not None:
+            return hosted
         # Keep the listener below the normal ephemeral range: outbound connections can otherwise
         # briefly claim its port while activation has the agent stopped.
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
