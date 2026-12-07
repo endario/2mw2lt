@@ -20,7 +20,7 @@ import runtime_id
 from codex_probe import Refused
 
 
-CLI_DIRS = (Path.home() / ".local" / "bin", Path("/opt/homebrew/bin"))
+CLI_DIRS = (Path.home() / ".local" / "bin", Path("/opt/homebrew/bin"), Path("/usr/local/bin"))
 MIN_CLI = (0, 153)
 _VERSIONS: dict[str, tuple[int, ...] | None] = {}
 
