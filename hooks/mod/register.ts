@@ -1,5 +1,5 @@
 import type { Register, EngineInterface, Timer, HookStream, ProcessSpawnChunk, ProcessSpawnResult } from 'claude-code'
-import { lines, atLeast, pick, invokes, lifecycle, tokensOf, due, owed, pointing, quiet, framesEntry, obsoleteSeatRefusal, nextSeat, asksSeat, seatCall, seatSchema, resendId, entryRefusal, checkpointCall, FRAMES_TOOL, CHECKPOINT_ENTRY, CHECKPOINT_TOOL, refusalTurn, bypassTurn, bypassSay, BYPASS_WHY, classicHold, unansweredFrames, framesCalls, capBulletin, moduleLine, sectionRevision, READ_KEPT, installs, behind, packsDiff, staleTurn, POINTER, CHECKPOINT, SEAT_SECTION, BULLETIN_SECTION, SEAT_TOOLS, TIMER_TOOLS, timerCall, timerSchema, TIMER_ENTRY } from './frames'
+import { lines, atLeast, pick, invokes, lifecycle, tokensOf, due, owed, pointing, quiet, framesEntry, obsoleteSeatRefusal, nextSeat, asksSeat, seatCall, seatSchema, resendId, entryRefusal, checkpointCall, FRAMES_TOOL, CHECKPOINT_ENTRY, CHECKPOINT_TOOL, refusalTurn, bypassTurn, bypassSay, BYPASS_WHY, classicHold, unansweredFrames, framesCalls, stampFramesResult, capBulletin, moduleLine, sectionRevision, READ_KEPT, installs, behind, packsDiff, staleTurn, POINTER, CHECKPOINT, SEAT_SECTION, BULLETIN_SECTION, SEAT_TOOLS, TIMER_TOOLS, timerCall, timerSchema, TIMER_ENTRY } from './frames'
 import type { Install, Line, SeatCall } from './frames'
 import * as surface from './surface'
 import type { CommandReceipt } from './types'
@@ -1146,11 +1146,12 @@ let holdName = ''
 // Where the agent records the frames it hands this module, which the `frames` tool reads: named
 // by the agent with the hold, else asked of hold.py for each read.
 let framesPath = ''
-// The frames calls this process's own hook was handed, and those the transcript held when the hold
-// started: a call in neither that has its result was answered past this plugin (#11390). Once that is
-// seen the module holds this session's stream no more, and a later start holds nothing.
-const framesAnswered = new Set<string>()
+// The frames calls the transcript held when this hold started: pre-history the bypass check does
+// not judge. A stamped result after it is believed as this plugin's without an answered-call set,
+// so a reload no longer convicts what an earlier process answered (#11390).
 let framesBaseline: Set<string> | undefined
+// Once a frames call answered past this plugin is seen the module holds this session's stream no
+// more, and a later start holds nothing (#11390).
 let bypassed = false
 
 // What one arm of the hold ended with: the child's exit code, or the poll's own; whether a frame
@@ -1455,10 +1456,13 @@ async function start($: EngineInterface, session: string) {
   if (workspace) follow($, workspace, session)
 }
 
-// The frames calls the main conversation holds now, or nothing where it cannot be read.
+// The frames calls the main conversation holds now, or nothing where it cannot be read. It reads
+// the same view checkBypass does, the whole conversation since its compaction: a window of the last
+// messages would leave a call older than it outside the baseline, and a re-hold would read it as
+// one answered past this plugin where its result predates the stamp (#12019).
 async function framesNow($: EngineInterface): Promise<Set<string> | undefined> {
   try {
-    const messages = await $.session.messages({ as: 'api', last: 256 })
+    const messages = await $.session.messages({ as: 'api' })
     return Array.isArray(messages) ? new Set(framesCalls(messages)) : undefined
   } catch (err) {
     debug($, `2mw2lt: the transcript could not be read for frames calls: ${String(err)}`)
@@ -1466,9 +1470,9 @@ async function framesNow($: EngineInterface): Promise<Set<string> | undefined> {
   }
 }
 
-// Whether a frames call of the model's was answered past this plugin's hook since the hold started,
-// and if so, the stream goes to a hold that needs no hook (#11390). Asked at each turn's end and on
-// the refresh while frames wait; a transcript that cannot be read proves nothing.
+// Whether a frames call since the hold started has a result without the stamp that proves this
+// plugin answered it; if so, the stream goes to a hold that needs no hook (#11390). Asked at each
+// turn's end and on the refresh while frames wait; a transcript that cannot be read proves nothing.
 async function checkBypass($: EngineInterface) {
   if (bypassed || !framesBaseline) return
   const { value: session = '' } = await $.state.get(SESSION)
@@ -1477,7 +1481,7 @@ async function checkBypass($: EngineInterface) {
   try {
     // The whole conversation since its compaction: a turn may run many calls past its frames call.
     const messages = await $.session.messages({ as: 'api' })
-    if (Array.isArray(messages)) missed = unansweredFrames(messages, framesBaseline, framesAnswered)
+    if (Array.isArray(messages)) missed = unansweredFrames(messages, framesBaseline)
   } catch {
     return
   }
@@ -1678,9 +1682,9 @@ export const register: Register = on => {
   }
 
   on('tool.call', { tool: TOOL }, async ($, e, next) => {
-    const { agentId, tool_use_id: called } = e as unknown as { agentId?: string; tool_use_id?: string }
-    if (called) framesAnswered.add(called)
-    if (!framesEntry(agentId, next.origin.plugin)) return { result: 'Nothing is waiting.' }
+    const { agentId } = e as unknown as { agentId?: string }
+    const stamped = (text: string) => $.session.id().then(claim => stampFramesResult(text, claim))
+    if (!framesEntry(agentId, next.origin.plugin)) return { result: await stamped('Nothing is waiting.') }
     const { value: session = '' } = await $.state.get(SESSION)
     const pending = await locked($, async () => (await $.state.get(PENDING)).value ?? [])
     let recording = ''
@@ -1695,7 +1699,7 @@ export const register: Register = on => {
       if ('deny' in proof) {
         if (read.seatFrameId && obsoleteSeatRefusal(proof.deny)) await retireStaleSeatFrame($, read.seatFrameId)
         else await refuseFrames($, pending)
-        return { deny: `refused: foreground frame read: ${proof.deny}` }
+        return { deny: await stamped(`refused: foreground frame read: ${proof.deny}`) }
       }
     }
     // Prove the selected envelope before its receipt lets the daemon stop replaying it: a refused
@@ -1734,7 +1738,7 @@ export const register: Register = on => {
       if ((await pointingNow($, left)).some(id => !pending.includes(id))) await point($)
     })
     const unreported = ackFailures.length ? `\n2mw2lt: the read was not reported, and is sent again on the next frames call: ${ackFailures.join('; ')}` : ''
-    return { result: (text || 'Nothing is waiting.') + unreported }
+    return { result: await stamped((text || 'Nothing is waiting.') + unreported) }
   })
 
   // A subagent presents its parent's credential: the harness hands its provider session id down,

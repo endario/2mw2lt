@@ -1,7 +1,7 @@
 import type { On } from 'claude-code'
 import { register } from '../register'
 import { test, expect } from 'claude-code/testing'
-import { lines, atLeast, pick, invokes, lifecycle, nextSeat, asksSeat, seatCall, seatSchema, entryRefusal, framesEntry, obsoleteSeatRefusal, resendId, capBulletin, sectionRevision, POINTER, CHECKPOINT, SEAT_SECTION, BULLETIN_SECTION } from '../frames'
+import { lines, atLeast, pick, invokes, lifecycle, nextSeat, asksSeat, seatCall, seatSchema, entryRefusal, framesEntry, obsoleteSeatRefusal, resendId, capBulletin, sectionRevision, stampFramesResult, POINTER, CHECKPOINT, SEAT_SECTION, BULLETIN_SECTION } from '../frames'
 import { world, line, begin, never, MESSAGE, TOOL, FRAME_PATH, CLAIM_PATH, ROOT, AGENT } from './world'
 import type { HoldPoll } from './world'
 
@@ -27,6 +27,9 @@ const USAGE = '{"kind":"usage","id":"u1","account":1}'
 const SEAT = '{"kind":"seat","id":"s9","name":"new"}'
 const RECORDING = [USAGE, SAY, ENVELOPE, SEAT, '{"kind":"say","id":"f2","text":"not pending"}']
   .map(f => `data: ${f}`).join('\n') + '\n'
+
+// The frames tool's own answers carry the provenance stamp the bypass check reads (#11390).
+const stamped = (text: string) => stampFramesResult(text, 'ps-1')
 
 test('pick returns the pending frames verbatim, in recording order', async () => {
   const { text, envelopes, says } = pick(RECORDING, ['s9', 'e1', 'f1'])
@@ -209,7 +212,7 @@ async function replays($: any, on: On, first: string, opts: { ackFails?: boolean
 
 test('a frame replayed after the model read it submits no pointer', async ($, on) => {
   const { w, read } = await replays($, on, 'say')
-  expect(read).toBe('{"kind":"say","id":"f1","ulid":"U1"}')
+  expect(read).toBe(stamped('{"kind":"say","id":"f1","ulid":"U1"}'))
   expect(w.submits).toEqual([POINTER])
   expect(w.state.get('pending')).toEqual([])
 })
@@ -272,7 +275,7 @@ test('a failed envelope acknowledgement still returns the envelope, and is sent 
   expect(w.stdins).toEqual([JSON.stringify({ directives: ['01JENV'] })])
   w.ackFails = false
   const again = await $.tool.call({ tool: TOOL } as never)
-  expect((again as { result?: string }).result).toBe('Nothing is waiting.')
+  expect((again as { result?: string }).result).toBe(stamped('Nothing is waiting.'))
   expect(w.runs.filter(argv => String(argv[1]).endsWith('/ack.py'))).toEqual([
     ['python3', `${w.root}/steering/enroll/ack.py`, 's1', '01JENV'], ['python3', `${w.root}/steering/enroll/ack.py`, 's1', '01JENV']])
   expect(w.state.get('unsettled')).toEqual([])
@@ -335,7 +338,7 @@ test('envelopes are acked only after the frames tool, once each, and the tool re
   expect(acks()).toEqual([])
   const answered = await $.tool.call({ tool: TOOL } as never)
   expect(acks()).toEqual([['python3', `${w.root}/steering/enroll/ack.py`, 's1', '01JENV']])
-  expect((answered as { result: unknown }).result).toBe(`${ENV}\n${SAID}`)
+  expect((answered as { result: unknown }).result).toBe(stamped(`${ENV}\n${SAID}`))
 })
 
 test('the main frames tool proves exactly its returned native frames', async ($, on) => {
@@ -369,7 +372,7 @@ test('a session resumed inside another session\'s environment reads its own fram
   await begin($)
   await w.clock.settle()
   const answered = await $.tool.call({ tool: TOOL } as never)
-  expect((answered as { result?: unknown }).result).toBe(JSON.stringify(SAID))
+  expect((answered as { result?: unknown }).result).toBe(stamped(JSON.stringify(SAID)))
   expect(w.stdins).toContain(JSON.stringify({ directives: [SAID.directive] }))
   expect(w.envs.length).toBeGreaterThan(0)
   expect(w.envs.filter(env => env?.CLAUDE_CODE_SESSION_ID !== w.psession)).toEqual([])
@@ -394,7 +397,7 @@ test('a stale seat frame is retired without discarding the ordinary frame beside
   expect(w.submits).toEqual([POINTER])
   expect(w.appends).toEqual([POINTER])
   const second = await $.tool.call({ tool: TOOL } as never)
-  expect((second as { result?: string }).result).toBe(JSON.stringify({ kind: 'say', id: ordinary, text: 'ordinary' }))
+  expect((second as { result?: string }).result).toBe(stamped(JSON.stringify({ kind: 'say', id: ordinary, text: 'ordinary' })))
   expect(w.stdins).toEqual([JSON.stringify({ directives: [], seat_generation: 4 })])
   expect(w.runs).toContainEqual(['python3', `${w.root}/steering/enroll/hold.py`, '--read-say', 's1', ordinary])
   expect(w.state.get('pending')).toEqual([])
@@ -416,7 +419,7 @@ test('a lapsed seat frame is retired without claiming a replacement seat', async
   expect((first as { deny?: string }).deny).toContain('seat-lapsed')
   expect(w.state.get('pending')).toEqual([ordinary])
   const second = await $.tool.call({ tool: TOOL } as never)
-  expect((second as { result?: string }).result).toBe(JSON.stringify({ kind: 'say', id: ordinary, text: 'ordinary' }))
+  expect((second as { result?: string }).result).toBe(stamped(JSON.stringify({ kind: 'say', id: ordinary, text: 'ordinary' })))
   expect(w.stdins).toEqual([JSON.stringify({ directives: [], seat_generation: 4 })])
   expect(w.runs).toContainEqual(['python3', `${w.root}/steering/enroll/hold.py`, '--read-say', 's1', ordinary])
 })
@@ -453,7 +456,7 @@ test('a refused say receipt still returns the say, and is sent again', async ($,
   expect(w.state.get('pending')).toEqual([])
   w.readFails = false
   const again = await $.tool.call({ tool: TOOL } as never)
-  expect((again as { result?: string }).result).toBe('Nothing is waiting.')
+  expect((again as { result?: string }).result).toBe(stamped('Nothing is waiting.'))
   expect(w.runs.filter(argv => argv.includes('--read-say'))).toEqual([
     ['python3', `${w.root}/steering/enroll/hold.py`, '--read-say', 's1', id], ['python3', `${w.root}/steering/enroll/hold.py`, '--read-say', 's1', id]])
   expect(w.state.get('unsettled')).toEqual([])
@@ -560,7 +563,7 @@ test('a subagent frames call does not consume the main loop\'s pending frames', 
   await begin($)
   await w.clock.settle()
   const got = await $.tool.call({ tool: TOOL, agentId: 'subagent-1' } as never)
-  expect((got as { result?: string }).result).toBe('Nothing is waiting.')
+  expect((got as { result?: string }).result).toBe(stamped('Nothing is waiting.'))
   expect(w.state.get('pending')).toEqual([id])
   expect(w.runs.filter(argv => argv.some(arg => String(arg).endsWith('/ack.py') || String(arg).endsWith('/lease.py')))).toEqual([])
 })
@@ -593,7 +596,7 @@ test('the actual frames tool hook leaves pending frames untouched for another pl
     ui: { log: () => undefined },
   }
   const got = await frames!(engine, { tool: TOOL }, { origin: { plugin: 'other-plugin' } }) as { result?: string }
-  expect(got.result).toBe('Nothing is waiting.')
+  expect(got.result).toBe(stamped('Nothing is waiting.'))
   expect(w.state.get('pending')).toEqual([id])
   expect(w.runs).toEqual([])
 })
@@ -869,6 +872,52 @@ test('only an invocation of the client is one, never a read of it or its help', 
   expect(invokes('python3 "$(dirname "$x")/steering/enroll/disconnect.py" s1', 'connect')).toBe(false)
 })
 
+// Since #10540 the skills print the interpreter as "${STEERING_PYTHON:-python3}", an agent may
+// resolve it to an absolute path, and a harness with no plugin root runs a client through the
+// workspace's stable launcher. A matcher blind to these lets a subagent's lifecycle verb through
+// (#3342) and never stops the hold after a disconnect.
+test('the interpreter forms the skills print and resolve are runs, and still never a read', async () => {
+  const p = '/p/steering/enroll'
+  expect(invokes(`"\${STEERING_PYTHON:-python3}" "${p}/connect.py" --current`, 'connect')).toBe(true)
+  expect(invokes(`\${STEERING_PYTHON:-python3} ${p}/connect.py --current`, 'connect')).toBe(true)
+  expect(invokes(`"$STEERING_PYTHON" ${p}/connect.py --current`, 'connect')).toBe(true)
+  expect(invokes(`"\${STEERING_PYTHON:-python3}" "${p}/disconnect.py" s1`, 'disconnect')).toBe(true)
+  expect(invokes(`"\${STEERING_PYTHON:-python3}" "${p}/disconnect.py" s1`, 'connect')).toBe(false)
+  expect(invokes(`"\${STEERING_PYTHON:-python3}" "${p}/connect.py" --help`, 'connect')).toBe(false)
+  expect(invokes(`/opt/agent/python/bin/python3.12 ${p}/connect.py --current`, 'connect')).toBe(true)
+  expect(invokes(`"/opt/my tools/py/bin/python3" "${p}/connect.py" --current`, 'connect')).toBe(true)
+  expect(invokes(`/usr/bin/python3 ${p}/connect.py -h`, 'connect')).toBe(false)
+  expect(invokes(`python3.12 ${p}/connect.py --current`, 'connect')).toBe(true)
+  expect(invokes(`cat "${p}/connect.py"`, 'connect')).toBe(false)
+  expect(invokes(`grep -n STEERING_PYTHON "${p}/connect.py"`, 'connect')).toBe(false)
+  expect(invokes(`"\${STEERING_PYTHON:-python3}" "${p}/connect.py.bak"`, 'connect')).toBe(false)
+  expect(invokes(`/x/mypython3 ${p}/connect.py`, 'connect')).toBe(false)
+  expect(invokes(`"\${STEERING_PYTHON:-python3}" "/p/steering/promote.py"`, 'promote', 'steering')).toBe(true)
+})
+
+// The launcher's `exec <name>` runs the current install's steering/enroll/<name>.py with the rest of
+// the argv (steering/enroll/launch.py), so it is that client's run.
+test('the stable launcher\'s exec form runs the client it names', async () => {
+  const run = (rest: string) => `"\${STEERING_PYTHON:-python3}" "$ws/.claude/steering-launch.py" exec ${rest}`
+  expect(invokes(run('checkpoint s1 handover --text-file n.md'), 'checkpoint')).toBe(true)
+  expect(invokes(`"\${STEERING_PYTHON:-python3}" /w/.claude/steering-launch.py exec checkpoint s1 exit --text-file n`, 'checkpoint')).toBe(true)
+  expect(invokes(run('checkpoint --help'), 'checkpoint')).toBe(false)
+  expect(invokes(run('hold --until-event s1'), 'hold')).toBe(true)
+  expect(invokes(run('hold --until-event s1'), 'connect')).toBe(false)
+  expect(invokes(run('checkpoints s1'), 'checkpoint')).toBe(false)
+  expect(invokes(`f=$(${run('hold --frame-path s1')})`, 'hold')).toBe(true)
+  // Only for the enroll clients the launcher serves; a client elsewhere is never reached through it.
+  expect(invokes(run('promote'), 'promote', 'steering')).toBe(false)
+  expect(invokes(`cat "$ws/.claude/steering-launch.py"`, 'checkpoint')).toBe(false)
+  expect(invokes(`grep -n exec "$ws/.claude/steering-launch.py"`, 'hold')).toBe(false)
+  expect(lifecycle(run('checkpoint s1 handover --text-file n.md'))).toBe('checkpoint')
+  expect(lifecycle(run('verb announce s1 as acct on b doing "w"'))).toBe('announce')
+  expect(lifecycle(run('verb done s1 "r"'))).toBe(null)
+  expect(lifecycle(run('hold --until-event s1'))).toBe(null)
+  expect(lifecycle(`"\${STEERING_PYTHON:-python3}" "/p/steering/enroll/disconnect.py" s1`)).toBe('disconnect')
+  expect(lifecycle(`"\${STEERING_PYTHON:-python3}" "/p/steering/enroll/verb.py" announce s1 as a on b doing "w"`)).toBe('announce')
+})
+
 test('lifecycle names the enrolment verb a command runs, or none', () => {
   expect(lifecycle('python3 /p/steering/enroll/connect.py --current')).toBe('connect')
   expect(lifecycle('python3 "/p/steering/enroll/disconnect.py" s1')).toBe('disconnect')
@@ -935,12 +984,12 @@ test('under the engine state, a frame that arrives mid-call is pointed and retur
   second()
   await w.clock.settle()
   open()
-  expect(await reading).toEqual({ result: '{"kind":"say","id":"f1"}' })
+  expect(await reading).toEqual({ result: stamped('{"kind":"say","id":"f1"}') })
   await w.clock.settle()
   expect(w.appends).toEqual([POINTER])                // f2 is owed a pointer of its own
   third()
   await w.clock.settle()
-  expect(await $.tool.call({ tool: TOOL } as never)).toEqual({ result: '{"kind":"say","id":"f2"}\n{"kind":"say","id":"f3"}' })
+  expect(await $.tool.call({ tool: TOOL } as never)).toEqual({ result: stamped('{"kind":"say","id":"f2"}\n{"kind":"say","id":"f3"}') })
 })
 
 test('a frame that arrives while the tool runs gets its own pointer', async ($, on) => {
@@ -1055,8 +1104,8 @@ test('a pending frame the recording does not hold yet stays pending', async ($, 
   const early = await $.tool.call({ tool: TOOL } as never)
   w.recording = 'data: {"kind":"say","id":"f1","text":"hi"}\n'
   const later = await $.tool.call({ tool: TOOL } as never)
-  expect((early as { result: unknown }).result).toBe('Nothing is waiting.')
-  expect((later as { result: unknown }).result).toBe('{"kind":"say","id":"f1","text":"hi"}')
+  expect((early as { result: unknown }).result).toBe(stamped('Nothing is waiting.'))
+  expect((later as { result: unknown }).result).toBe(stamped('{"kind":"say","id":"f1","text":"hi"}'))
   expect(w.submits).toEqual([POINTER])          // a frame still missing does not wake the session again
 })
 
@@ -1090,6 +1139,10 @@ test('a subagent\'s lifecycle verbs are refused, and the parent\'s enrolment nev
     ['python3 /p/steering/enroll/ack.py s1 01JENV', 'ack'],
     ['python3 /p/steering/enroll/say.py --to peer s1 hello', 'say'],
     ['python3 /p/steering/enroll/verb.py announce s1 as acct on b doing "w"', 'announce'],
+    // The forms the skills print (#10540) and the stable launcher's.
+    ['"${STEERING_PYTHON:-python3}" "/p/steering/enroll/disconnect.py" s1', 'disconnect'],
+    ['"${STEERING_PYTHON:-python3}" "$ws/.claude/steering-launch.py" exec checkpoint s1 handover --text-file n.md', 'checkpoint'],
+    ['"${STEERING_PYTHON:-python3}" "$ws/.claude/steering-launch.py" exec verb announce s1 as acct on b doing "w"', 'announce'],
   ] as const) {
     const got = await $.tool.call({ tool: 'Bash', command, agentId: 'sub-1' } as never)
     expect(String((got as { deny?: string }).deny)).toContain(`refused: the enrolment lifecycle is the session's own, never a subagent's (${verb}`)
@@ -1190,6 +1243,15 @@ test('disconnect ends the held enrolment even when an older name remains stored'
   expect(w.state.get('session')).toBe('')
   expect(w.state.get('seat')).toBe('')
   expect(w.runs).toContainEqual(['python3', `${w.root}/steering/enroll/hold.py`, '--session-of', 'ps-1', 's1'])
+})
+
+test('a disconnect run as the skills print it ends the held enrolment', async ($, on) => {
+  const w = world(on, { rounds: [{ lines: [], code: 0, hold: never }] })
+  await begin($)
+  await w.clock.settle()
+  w.enrolled = false
+  await $.tool.call({ tool: 'Bash', command: '"${STEERING_PYTHON:-python3}" "/p/steering/enroll/disconnect.py" s1' } as never)
+  expect(w.state.get('session')).toBe('')
 })
 
 test('a disconnect lookup that lands after reconnect does not stop the new hold', async ($, on) => {
@@ -1566,7 +1628,7 @@ test('a bulletin frame wakes nothing and is appended, whole, at the next turn', 
   await w.clock.settle()
   expect(w.appends.length).toBe(1)                                // told once
   const again = $.tool.call({ tool: TOOL } as never)              // and the frames tool shows nothing
-  expect(String((await again as { result: unknown }).result)).toBe('Nothing is waiting.')
+  expect(String((await again as { result: unknown }).result)).toBe(stamped('Nothing is waiting.'))
 })
 
 test('a compaction drops the bulletin frames the fresh section holds and keeps the newer one', async ($, on) => {

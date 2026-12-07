@@ -45,17 +45,56 @@ export const bypassSay = (session: string, pending = 0) =>
   `Its stream was let go, so frames sent to it from now queue rather than read as delivered; it was told to arm its own hold` +
   (pending ? `, and to read the ${pending} frame${pending === 1 ? '' : 's'} the plugin already held from its recording` : '') + '. (#11390)'
 
-type ApiBlock = { type?: string; id?: string; name?: string; tool_use_id?: string }
+type ApiBlock = { type?: string; id?: string; name?: string; tool_use_id?: string; content?: unknown; text?: unknown }
 type ApiMessage = { role?: string; content?: unknown }
 
-// The frames calls the model made that have a result and that no hook of this plugin answered,
-// leaving out those already made when the hold started (baseline): a resumed transcript holds the
-// calls a previous process answered.
-export function unansweredFrames(messages: readonly ApiMessage[], baseline: ReadonlySet<string>, answered: ReadonlySet<string>, tool = POINTER_TOOL): string[] {
+// The provenance stamp every frames answer of this plugin carries. The claim id is the provider
+// session's own, no credential: a process reading the transcript later needs no memory of the calls
+// it answered, and a result from before results were stamped carries no such line.
+export const FRAMES_RESULT_STAMP = '2mw2lt frames result'
+
+export function stampFramesResult(text: string, claim: string): string {
+  const stamp = `${FRAMES_RESULT_STAMP} ${JSON.stringify({ claim })}`
+  return text ? `${text}\n\n${stamp}` : stamp
+}
+
+function resultText(content: unknown): string {
+  if (typeof content === 'string') return content
+  if (Array.isArray(content)) return content.map(resultText).filter(Boolean).join('\n')
+  if (content && typeof content === 'object') {
+    const block = content as { text?: unknown; content?: unknown }
+    if (typeof block.text === 'string') return block.text
+    if (block.content !== undefined) return resultText(block.content)
+  }
+  return ''
+}
+
+// Whether one frames tool_result carries this plugin's stamp, through the text shapes the API gives
+// a result's content.
+export function framesResultStamped(content: unknown): boolean {
+  return resultText(content).split('\n').some(line => {
+    const trimmed = line.trim()
+    if (!trimmed.startsWith(`${FRAMES_RESULT_STAMP} `)) return false
+    try {
+      const stamp = JSON.parse(trimmed.slice(FRAMES_RESULT_STAMP.length + 1)) as { claim?: unknown }
+      return typeof stamp.claim === 'string'
+    } catch {
+      return false
+    }
+  })
+}
+
+// The frames calls whose own results say they were answered past this plugin. The baseline is the
+// calls already in the transcript when this hold started: pre-history it does not judge. After it,
+// a result carrying the stamp was this plugin's, whichever process answered it and whether the
+// baseline holds its call or not; one without the stamp was answered past the plugin.
+export function unansweredFrames(messages: readonly ApiMessage[], baseline: ReadonlySet<string>, tool = POINTER_TOOL): string[] {
   const blocks = (m: ApiMessage): ApiBlock[] => Array.isArray(m.content) ? m.content as ApiBlock[] : []
-  const results = new Set(messages.flatMap(m => blocks(m).filter(b => b.type === 'tool_result' && b.tool_use_id).map(b => b.tool_use_id!)))
+  const results = new Map(messages.flatMap(m => blocks(m)
+    .filter(b => b.type === 'tool_result' && b.tool_use_id)
+    .map(b => [b.tool_use_id!, b.content] as const)))
   return messages.flatMap(m => m.role === 'assistant' ? blocks(m) : [])
-    .filter(b => b.type === 'tool_use' && b.name === tool && b.id && !baseline.has(b.id) && !answered.has(b.id) && results.has(b.id))
+    .filter(b => b.type === 'tool_use' && b.name === tool && b.id && !baseline.has(b.id) && results.has(b.id) && !framesResultStamped(results.get(b.id!)))
     .map(b => b.id!)
 }
 
@@ -402,14 +441,19 @@ export function obsoleteSeatRefusal(deny: string): boolean {
   return /^(?:refused: this session does not hold the seat \(refused \(\d+\): seat-generation-stale(?: \[[^\]\r\n]+\])?(?: request [^\s)\r\n]+)?\)|refused: refused \(\d+\): seat-lapsed(?: \[[^\]\r\n]+\])?(?: request [^\s\r\n]+)?)$/.test(deny)
 }
 
-// That a Bash command runs the named client: python3 (or python) on a path ending
-// <dir>/<name>.py, steering/enroll by default, and not for its help. A read of the file (cat, grep)
-// is not a run.
+// That a Bash command runs the named client: an interpreter on a path ending <dir>/<name>.py,
+// steering/enroll by default, or through the workspace's stable launcher (`steering-launch.py exec
+// <name>`, which runs steering/enroll/<name>.py), and not for its help. The interpreter is python,
+// python3 or python3.N, bare or by an absolute path, or the STEERING_PYTHON the skills print
+// (#10540). A read of the file (cat, grep) is not a run.
 export function invokes(command: string, name: string, dir = 'steering/enroll'): boolean {
-  // The path is a bare word, or a double-quoted argument that may hold spaces and a quoted
+  const py = 'python(?:3(?:\\.\\d+)?)?'
+  const interpreter = `(?:"[^"\\n]*/${py}"|(?:[^\\s"';&|()]*/)?${py}|"?\\$\\{STEERING_PYTHON(?::-[^}\\n]*)?\\}"?|"?\\$STEERING_PYTHON\\b"?)`
+  // A path is a bare word, or a double-quoted argument that may hold spaces and a quoted
   // command substitution of its own ("$(dirname "$x")/steering/enroll/connect.py").
-  const path = `(?:"[^\\n]*?${dir}/${name}\\.py"|[^\\s";&|]*${dir}/${name}\\.py)`
-  const run = new RegExp(`(?:^|[\\s;&|(])python3?\\s+${path}(?=[\\s;&|)]|$)([^;&|\\n]*)`, 'g')
+  const at = (file: string) => `(?:"[^\\n]*?${file}"|[^\\s";&|]*${file})`
+  const launched = dir === 'steering/enroll' ? `|${at('/\\.claude/steering-launch\\.py')}\\s+exec\\s+${name}` : ''
+  const run = new RegExp(`(?:^|[\\s;&|(])${interpreter}\\s+(?:${at(`${dir}/${name}\\.py`)}${launched})(?=[\\s;&|)]|$)([^;&|\\n]*)`, 'g')
   for (const m of command.matchAll(run)) if (!/(^|\s)(--help|-h)(\s|$)/.test(m[1] ?? '')) return true
   return false
 }
@@ -421,7 +465,7 @@ export function invokes(command: string, name: string, dir = 'steering/enroll'):
 export function lifecycle(command: string): string | null {
   for (const name of ['connect', 'disconnect', 'checkpoint', 'ack', 'say'])
     if (invokes(command, name)) return name
-  if (invokes(command, 'verb') && /\bverb\.py"?\s+announce\b/.test(command)) return 'announce'
+  if (invokes(command, 'verb') && /(?:\bverb\.py"?|\bexec\s+verb)\s+announce\b/.test(command)) return 'announce'
   return null
 }
 
