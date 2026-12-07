@@ -41,6 +41,8 @@ const STDERR_TAIL = 2000
 // How many frames calls a receipt that did not arrive is sent again on before it is let go: the
 // daemon keeps an unread frame and wakes the session for it, so a lost one is never silent.
 const RECEIPT_TRIES = 3
+// A hang guard for the whole frames call, not a latency target for any one client.
+const FRAMES_WAIT_MS = 30_000
 
 // A restricted ordinary launch publishes no acceptance until the agent has validated its
 // effective-session evidence. Every model-visible ingress waits on that one marker, bounded by the
@@ -109,6 +111,13 @@ const script = ($: EngineInterface, name: string) => `${$.plugin.root}/steering/
 // passes its own appends by. A refused append (a plugin above, or a run no plugin may shape) is
 // logged, the hold goes on, and the refusal is returned.
 async function append($: EngineInterface, text: string, act?: string): Promise<string | undefined> {
+  const timeout = $.clock.sleep(FRAMES_WAIT_MS).then(() => 'the session append timed out')
+  const result = await Promise.race([appendToSession($, text, act), timeout])
+  if (result === 'the session append timed out') debug($, `2mw2lt: ${result}`)
+  return result
+}
+
+async function appendToSession($: EngineInterface, text: string, act?: string): Promise<string | undefined> {
   const refused = await proofRefusal($)
   if (refused) {
     debug($, `2mw2lt: model proof withheld an append: ${refused}`)
@@ -1685,8 +1694,34 @@ export const register: Register = on => {
     const { agentId } = e as unknown as { agentId?: string }
     const stamped = (text: string) => $.session.id().then(claim => stampFramesResult(text, claim))
     if (!framesEntry(agentId, next.origin.plugin)) return { result: await stamped('Nothing is waiting.') }
+    const expired = Symbol('frames deadline')
+    const deadline = $.clock.sleep(FRAMES_WAIT_MS).then(() => expired)
+    const bounded = <T>(promise: Promise<T>) => Promise.race([promise, deadline])
+    const reason = (what: string) => {
+      const why = `${what} timed out after ${FRAMES_WAIT_MS}ms`
+      debug($, `2mw2lt: ${why}`)
+      return why
+    }
+    // Cleanup has its own budget: a spent client deadline must not skip pointer maintenance.
+    // If the lock itself is still held, leave the ordered cleanup queued to run when it opens.
+    const cleanup = async (work: Promise<void>) => {
+      const timedOut = await Promise.race([work.then(() => false), $.clock.sleep(FRAMES_WAIT_MS).then(() => true)])
+      if (timedOut) reason('pending cleanup')
+    }
+    // A timed-out waiter must not later enter the critical section and change state.
+    const boundedLock = async <T>(work: () => Promise<T>) => {
+      let cancelled = false
+      const result = await bounded(locked($, async () => cancelled ? expired : work()))
+      if (result === expired) cancelled = true
+      return result
+    }
     const { value: session = '' } = await $.state.get(SESSION)
-    const pending = await locked($, async () => (await $.state.get(PENDING)).value ?? [])
+    const pending = await boundedLock(async () => (await $.state.get(PENDING)).value ?? [])
+    if (pending === expired) {
+      const why = reason('pending lock')
+      await cleanup(refuseFrames($, []))
+      return { result: await stamped(why) }
+    }
     let recording = ''
     if (session && pending.length) {
       const at = await framePath($, session)
@@ -1694,11 +1729,16 @@ export const register: Register = on => {
     }
     const { text, envelopes, says, found, read } = pick(recording, pending)
     if (read.directives.length || read.seatGeneration !== undefined) {
-      const proof = await runSeatCall($, { client: 'post', path: '/steering/seat/read',
-        stdin: JSON.stringify({ directives: read.directives, ...(read.seatGeneration !== undefined ? { seat_generation: read.seatGeneration } : {}) }) })
+      const proof = await bounded(runSeatCall($, { client: 'post', path: '/steering/seat/read',
+        stdin: JSON.stringify({ directives: read.directives, ...(read.seatGeneration !== undefined ? { seat_generation: read.seatGeneration } : {}) }) }))
+      if (proof === expired) {
+        const why = reason('foreground frame read')
+        await cleanup(refuseFrames($, pending))
+        return { result: await stamped(`${text || 'Nothing is waiting.'}\n2mw2lt: ${why}; frames remain pending for retry.`) }
+      }
       if ('deny' in proof) {
-        if (read.seatFrameId && obsoleteSeatRefusal(proof.deny)) await retireStaleSeatFrame($, read.seatFrameId)
-        else await refuseFrames($, pending)
+        await cleanup(read.seatFrameId && obsoleteSeatRefusal(proof.deny)
+          ? retireStaleSeatFrame($, read.seatFrameId) : refuseFrames($, pending))
         return { deny: await stamped(`refused: foreground frame read: ${proof.deny}`) }
       }
     }
@@ -1714,20 +1754,28 @@ export const register: Register = on => {
       ...envelopes.map(ulid => ({ ulid, tries: 0 })), ...says.map(say => ({ say, tries: 0 }))]
     const ackFailures: string[] = []
     const unsettled: typeof owing = []
-    for (const r of receipts) {
-      const run = r.ulid !== undefined
-        ? await runOwn($, [await py($), script($, 'ack.py'), session, r.ulid])
-        : await runOwn($, [await py($), script($, 'hold.py'), '--read-say', session, r.say ?? ''])
-      if (run.exitCode === 0) continue
+    // Record the debt before starting a client, including those not reached before the deadline.
+    if (receipts.length) await $.state.set(UNSETTLED, receipts)
+    for (const [i, r] of receipts.entries()) {
       const what = r.ulid !== undefined ? `ack.py ${r.ulid}` : `hold.py --read-say ${r.say}`
+      const run = await bounded((async () => r.ulid !== undefined
+        ? runOwn($, [await py($), script($, 'ack.py'), session, r.ulid])
+        : runOwn($, [await py($), script($, 'hold.py'), '--read-say', session, r.say ?? '']))())
+      if (run === expired) {
+        ackFailures.push(reason(what))
+        if (r.tries + 1 < RECEIPT_TRIES) unsettled.push({ ...r, tries: r.tries + 1 })
+        unsettled.push(...receipts.slice(i + 1))
+        break
+      }
+      if (run.exitCode === 0) continue
       ackFailures.push(`${what} exited ${run.exitCode}${run.stderr.trim() ? `: ${run.stderr.trim()}` : ''}`)
       debug($, `2mw2lt: ${what} exited ${run.exitCode}: ${run.stderr.trim()}`)
       if (r.tries + 1 < RECEIPT_TRIES) unsettled.push({ ...r, tries: r.tries + 1 })
     }
-    if (owing.length || unsettled.length) await $.state.set(UNSETTLED, unsettled)
+    if (receipts.length || owing.length) await $.state.set(UNSETTLED, unsettled)
     // Only what was returned leaves PENDING: an id the recording does not hold yet stays, and does
     // not wake the session again. A frame that arrived while this ran gets its own pointer.
-    await locked($, async () => {
+    await cleanup(locked($, async () => {
       const { value: now = [] } = await $.state.get(PENDING)
       const readNow = found
       const left = now.filter(id => !readNow.includes(id))
@@ -1736,7 +1784,7 @@ export const register: Register = on => {
       await $.state.set(READ, [...read, ...readNow].slice(-READ_KEPT))
       await unpoint($)
       if ((await pointingNow($, left)).some(id => !pending.includes(id))) await point($)
-    })
+    }))
     const unreported = ackFailures.length ? `\n2mw2lt: the read was not reported, and is sent again on the next frames call: ${ackFailures.join('; ')}` : ''
     return { result: await stamped((text || 'Nothing is waiting.') + unreported) }
   })

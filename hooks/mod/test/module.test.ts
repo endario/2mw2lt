@@ -281,6 +281,109 @@ test('a failed envelope acknowledgement still returns the envelope, and is sent 
   expect(w.state.get('unsettled')).toEqual([])
 })
 
+test('a stalled receipt returns its frame and remains owed', async ($, on) => {
+  let emit!: () => void
+  const w = world(on, {
+    rounds: [{ lines: [line('e1', 'envelope', true), new Promise<void>(r => { emit = r }), line('e2', 'say', true)], code: 0, hold: never }],
+    recording: 'data: {"kind":"envelope","id":"e1","ulid":"01JENV"}\n',
+  })
+  await begin($)
+  await w.clock.settle()
+  let release!: () => void
+  let started!: () => void
+  const entered = new Promise<void>(r => { started = r })
+  w.wireStarted = () => {
+    w.wireStarted = () => { w.wireGate = new Promise<void>(r => { release = r }); started() }
+  }
+  const call = $.tool.call({ tool: TOOL } as never)
+  await entered
+  await w.clock.advance(60_000)
+  const got = await call
+  expect((got as { result: string }).result).toContain('01JENV')
+  expect((got as { result: string }).result).toContain('timed out')
+  expect(w.state.get('unsettled')).toEqual([{ ulid: '01JENV', tries: 1 }])
+  expect(w.state.get('pending')).toEqual([])
+  expect(w.state.get('pointed')).toBe(false)
+  emit()
+  await w.clock.settle()
+  expect(w.submits).toEqual([POINTER, POINTER])
+  release()
+})
+
+test('a stalled foreground proof returns frames and keeps them pending', async ($, on) => {
+  const w = world(on, {
+    rounds: [{ lines: [line('e1', 'envelope', true)], code: 0, hold: never }],
+    recording: 'data: {"kind":"envelope","id":"e1","ulid":"01JENV"}\n',
+  })
+  await begin($)
+  await w.clock.settle()
+  let release!: () => void
+  let started!: () => void
+  const entered = new Promise<void>(r => { started = r })
+  w.wireGate = new Promise<void>(r => { release = r })
+  w.wireStarted = started
+  const call = $.tool.call({ tool: TOOL } as never)
+  await entered
+  await w.clock.advance(60_000)
+  const got = await call
+  expect((got as { result: string }).result).toContain('01JENV')
+  expect((got as { result: string }).result).toContain('foreground frame read timed out')
+  expect(w.state.get('pending')).toEqual(['e1'])
+  expect(w.state.get('pointed')).toBe(false)
+  expect(ack(w)).toEqual([])
+  release()
+})
+
+test('a frames call returns when the pending lock stalls', async ($, on) => {
+  let emit!: () => void
+  const w = world(on, {
+    rounds: [{ lines: [new Promise<void>(r => { emit = r }), line('e1', 'envelope', true)], code: 0, hold: never }],
+    recording: 'data: {"kind":"envelope","id":"e1","ulid":"01JENV"}\n',
+  })
+  await begin($)
+  await w.clock.settle()
+  let release!: () => void
+  w.holdNextGet = { key: 'pending', release: new Promise<void>(r => { release = r }) }
+  emit()
+  await w.clock.settle()
+  const call = $.tool.call({ tool: TOOL } as never)
+  await w.clock.settle()
+  await w.clock.advance(60_000)
+  await w.clock.settle()
+  await w.clock.advance(60_000)
+  expect((await call as { result: string }).result).toContain('pending lock timed out')
+  release()
+  await w.clock.settle()
+  expect(w.state.get('pending')).toEqual(['e1'])
+})
+
+test('a repeatedly stalled receipt is let go after its tries', async ($, on) => {
+  const w = world(on, {
+    rounds: [{ lines: [line('e1', 'envelope', true)], code: 0, hold: never }],
+    recording: 'data: {"kind":"envelope","id":"e1","ulid":"01JENV"}\n',
+  })
+  await begin($)
+  await w.clock.settle()
+  for (let i = 0; i < 3; i++) {
+    let release!: () => void
+    let started!: () => void
+    const entered = new Promise<void>(r => { started = r })
+    w.wireStarted = () => {
+      if (i === 0) w.wireStarted = () => { w.wireGate = new Promise<void>(r => { release = r }); started() }
+      else { w.wireGate = new Promise<void>(r => { release = r }); started() }
+    }
+    const call = $.tool.call({ tool: TOOL } as never)
+    await entered
+    await w.clock.advance(60_000)
+    await call
+    release()
+    w.wireGate = undefined
+  }
+  expect(w.state.get('unsettled')).toEqual([])
+  await $.tool.call({ tool: TOOL } as never)
+  expect(ack(w)).toEqual(['01JENV', '01JENV', '01JENV'])
+})
+
 test('a receipt that never arrives is let go after its tries', async ($, on) => {
   const w = world(on, {
     ackFails: true,

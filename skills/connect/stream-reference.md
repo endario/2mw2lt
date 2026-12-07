@@ -109,8 +109,8 @@ branch. A block that says `checkpoint <id> expired on <date>` carries no text: a
 fits the hour and name that bound in announce. `excluded`, or runway shorter than the next
 unit needs, means stop before starting it: preserve the work, push, and declare
 `wait <session> for at <reset>`, the verdict's `until`. That records why you stopped without
-asking the seat to dispose of anything, and you are told when the reset comes. Say `blocked`
-only when no reset is named.
+asking the seat to dispose of anything, and you are told when the reset comes. Say
+`blocked <session> on access "<why>"` only when no reset is named.
 
 `incentive` beside the verdict is the owner's own steering of the account, not the
 vendor's word: above 1x, worry less — keep working as the window fills; below 1x, spend it

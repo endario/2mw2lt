@@ -146,7 +146,7 @@ work in. Use the account from connect's reply:
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/taking.py" <session> <issue>
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/taking.py" <session> branch [--card <id>]
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/verb.py" announce <session> as <account> on <branch> doing "<work>"
-"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/verb.py" blocked <session> on "<blocker>"
+"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/verb.py" blocked <session> on person|decision|access|card "<what>"
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/verb.py" wait <session> [--card <id>] for merged <pr>  # or for verdict <pr>, or for at <YYYY-MM-DDTHH:MMZ>: told once it holds, instead of polling
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/verb.py" done <session> [--card <id>] "<result>"
 ```
@@ -156,14 +156,22 @@ merged, and name the card with `--card` when you hold more than one. Until you d
 and read busy; a done that names no card while you hold several is refused, naming them. A done said
 again for the same card is answered as the first.
 
+**Blocked and wait are not the same word.** `blocked` is for what only someone else can move — a
+person, a decision, an access, another card — and it names which; it reaches the seat as a need.
+Waiting on your own pipeline — your review round, your pool run, your pull request in the merge
+queue — is a `wait`, and so is any time you have to let pass: the platform tells you when it lands
+and asks nobody. Work you have still to do is neither: carry on. A `blocked` while your own round,
+run or queue entry is in flight is answered `not blocked: you wait on …` with the wait the
+platform holds for you, and one that names nothing outside your work is refused, naming the remedy.
+
 A `wait` is for a card too: the one it names with `--card`, the one whose branch the pull request
 or run is on, or the one card you hold. While it waits on another and is not due, that card raises
 no `card-unbranched` or `push-quiet`; a merge you owe yourself is not such a wait.
 
 A `say` from `kick <id>`, a `session-kick` signal naming the card you hold, means your turn ended
 with nothing you wait on open.
-Carry on with the work, declare what you wait on with `wait`, or say `done` or `blocked`. Do not
-answer it in words.
+Carry on with the work, declare what you wait on with `wait`, say `done`, or, only when someone
+else must move first, `blocked` naming them. Do not answer it in words.
 
 A `say` that is a signal (JSON with a `kind`), from `session`, `account` or `signal <id>`, is about you or an
 account you draw on, routed to you by the workspace. Do its `suggested_act`; do not answer it in words.

@@ -25,7 +25,7 @@ SKILLS = {"connect": "session", "install": "session", "disconnect": "session", "
 _RANK = {"session": 0, "seat": 1, "operator": 2}
 _VERB = re.compile(r"^([a-z][a-z-]*):")
 _AGAIN = "send the same line again, "
-_STUCK = "blocked: <session> on the door not answering"
+_STUCK = "blocked: <session> on access the door not answering"
 _FORMS = ("send `", "wait until ", "only ", _AGAIN)
 
 

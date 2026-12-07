@@ -30,6 +30,11 @@ WAIT_CANCEL = re.compile(r"cancel (?P<id>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-
 WAIT_CARD = re.compile(r"--card (?P<card>[0-9a-f]{1,24}) (?P<rest>.+)", re.S)
 
 
+# What can move a block (protocol.BlockedBy): a blocked names one, or Go refuses it unless the
+# session's own pipeline is in flight, when it answers with the wait it holds instead.
+BLOCKED_BY = ("person", "decision", "access", "card")
+
+
 def wait_card(text: str) -> tuple[str | None, str | None]:
     """The card a wait or a blocked names and the word without it; (None, text) when it names
     none, and (None, None) for a `--card` that names no card."""
@@ -120,8 +125,14 @@ def _on_go(ws: Path, verb: str, session: str, text: str, retry_id: str | None) -
                 "announce-card-required": ("name the card the word is about",
                                            f'verb.py announce {session} --card <id> doing "<work>"'),
                 "blocked-card-required": ("name the card that blocks it",
-                                          f'verb.py blocked {session} --card <id> on "<blocker>"'),
+                                          f'verb.py blocked {session} --card <id> on person|decision|access|card "<what>"'),
             }
+            if e.code == "blocked-names-nothing":
+                # Blocked is for what someone else must move (the owner's ruling, 2026-12-07).
+                print("not filed: blocked names who or what outside your work must move first:\n"
+                      f'  verb.py blocked {session} on person|decision|access|card "<what>"\n'
+                      f"waiting on your own review, run or merge is a wait (verb.py wait {session} for verdict <pr>, "
+                      "for merged <pr>), and work still to do is carried on, not blocked", file=sys.stderr)
             if e.code in multi:
                 cards = "\n".join(f"  {c}" for c in e.detail.split("; ") if c) or "  (see connect's card: line)"
                 act, form = multi[e.code]
@@ -201,8 +212,15 @@ def _on_go(ws: Path, verb: str, session: str, text: str, retry_id: str | None) -
             return 1
     key = retry_id or occurrence()
     print(f"id {key}", file=sys.stderr)
-    if said(lambda: session_routes.status(session, token, key, body), key) is False:
+    answer = said(lambda: session_routes.status(session, token, key, body), key)
+    if answer is False:
         return 1
+    if isinstance(answer, dict) and answer.get("status") == "waiting":
+        # The session's own pipeline is in flight: the platform waits on it in the block's place.
+        wait = f" (wait {answer['wait']})" if answer.get("wait") else ""
+        print(f"not blocked: you wait on {answer.get('waiting') or 'your own pipeline'}{wait}, told on your stream "
+              "when it lands; nothing was filed for the seat")
+        return 0
     print(f"registered: {verb}" + (f" {text}" if text else ""))
     return 0
 
@@ -217,10 +235,12 @@ def status_body(verb: str, text: str) -> dict | None:
         if (text == "--card" or text.startswith("--card ")) and m is None:
             return None
         return {"state": "done", "what": (m["what"] or "").strip(), "card": m["card"]} if m else {"state": "done", "what": text}
-    m = re.fullmatch(r"(?:--card (?P<card>\S+)\s+)?on (?P<what>.+)", text, re.S)
+    m = re.fullmatch(r"(?:--card (?P<card>\S+)\s+)?on (?:(?P<by>" + "|".join(BLOCKED_BY) + r"):?\s+)?(?P<what>.+)", text, re.S)
     if m is None:
         return None
     body = {"state": "blocked", "blocker": m["what"].strip()}
+    if m["by"]:
+        body["by"] = m["by"]
     if m["card"]:
         body["card"] = m["card"]
     return body

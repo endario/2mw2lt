@@ -77,7 +77,7 @@ _AUDIENCE = {
 _EXAMPLE_RUNTIME = "claude:" + "0" * 32 + ":" + "0" * 64
 _EXAMPLES = {
     "announce": ["announce: violet token <t> as claude-code/main on feat/help doing add help"],
-    "blocked": ["blocked: violet token <t> on waiting for review"],
+    "blocked": ["blocked: violet token <t> on decision which migration number the schema takes"],
     "wait": ["wait: violet token <t> for merged 4391 recheck 1800"],
     "done": ["done: violet token <t> help contract"],
     "recommend": ["recommend: violet token <t> approve the release"],
@@ -274,7 +274,7 @@ TOOLS = {
     ]},
     "verb": {"forms": [
         {"topic": "announce", "usage": "announce <session> as <harness/account> on <branch> [in <owner>/<name>] doing <what> [--retry=<id>]", "example": "verb announce violet as claude-code/main on feat/help doing add-help"},
-        {"topic": "blocked", "usage": "blocked <session> on <what> [--retry=<id>]", "example": "verb blocked violet on waiting"},
+        {"topic": "blocked", "usage": "blocked <session> on person|decision|access|card <what> [--retry=<id>]", "example": "verb blocked violet on decision which migration number the schema takes"},
         {"topic": "wait", "usage": "wait <session> [--card <id>] for merged|verdict <pr> [recheck <seconds>] [--retry=<id>]", "example": "verb wait violet for merged 4391"},
         {"topic": "wait-at", "usage": "wait <session> [--card <id>] for at <YYYY-MM-DDTHH:MMZ> [recheck <seconds>] [--retry=<id>], for the card named, the pull request's, or the one card held", "example": "verb wait violet --card 0123456789abcdef01234567 for at 2026-10-17T09:00Z"},
         {"topic": "wait-cancel", "usage": "wait <session> cancel <wait id>, which ends one of its own open waits [--retry=<id>]", "example": "verb wait violet cancel 323d6c8a-2be5-4685-b088-df6e5fdfbe9f"},

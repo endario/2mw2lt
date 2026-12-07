@@ -6584,11 +6584,16 @@ Problem = typing.TypedDict("Problem", {
 })
 
 # PushSubscriptionBody is the body of POST /push/subscriptions: the browser's PushSubscription as
-# its toJSON() writes it. The expiry is taken and not kept.
+# its toJSON() writes it, whose expiry is taken and not kept; or a phone's native address, its
+# transport (fcm), the build variant it names as a routing hint, and its device token. A body is
+# one shape or the other, never a mixture.
 PushSubscriptionBody = typing.TypedDict("PushSubscriptionBody", {
-    "endpoint": "str",
-    "expirationTime": "float | None",
-    "keys": "PushSubscriptionKeys",
+    "endpoint": "typing.NotRequired[str]",
+    "expirationTime": "typing.NotRequired[float | None]",
+    "keys": "typing.NotRequired[PushSubscriptionKeys]",
+    "transport": "typing.NotRequired[str]",
+    "variant": "typing.NotRequired[str]",
+    "token": "typing.NotRequired[str]",
 })
 
 # PushSubscriptionKeys are the browser's two keys, base64url: its P-256 public key and its
@@ -7667,6 +7672,8 @@ StatusAnswer = typing.TypedDict("StatusAnswer", {
     "bound": "typing.NotRequired[BranchBound | None]",
     "unbound": "typing.NotRequired[str]",
     "done": "typing.NotRequired[str]",
+    "waiting": "typing.NotRequired[str]",
+    "wait": "typing.NotRequired[str]",
 })
 
 # BranchBound is the card an announce's branch claim gave the branch, by its wire id, and the branch
@@ -7693,6 +7700,7 @@ SessionStatus = typing.TypedDict("SessionStatus", {
     "harness": "typing.NotRequired[str]",
     "account": "typing.NotRequired[str]",
     "blocker": "typing.NotRequired[str]",
+    "by": "typing.NotRequired[str]",
     "what": "typing.NotRequired[str]",
     "card": "typing.NotRequired[str]",
 })

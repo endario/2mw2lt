@@ -258,5 +258,5 @@ or checks.
 reviewer could take it; report the blocker rather than reviewing your own work:
 
 ```bash
-"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/verb.py" blocked <your session> on "<gate blocker>"
+"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/verb.py" blocked <your session> on access "<gate blocker>"
 ```

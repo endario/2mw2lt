@@ -240,6 +240,11 @@ hear first — see [Read the blocked-on line, the ledger and escalations](#read-
   hours (`signals.need_aged.*`), once per need. Routed `escalate`, the default, the blocked session
   was told at an hour and you hear it only if the need is still open at 2. It names its question,
   and a blocked need's session: answer it, unblock it, or dismiss it.
+- **A blocked need names a party outside the session's own work** — a person, a decision, an access
+  or another card. A blocked said while the session's own review round, pool run or merge queue
+  entry is in flight is answered with the wait the platform records in its place, and a blocked that
+  names nothing outside the work is refused (the owner's ruling, 2026-12-07). Do not
+  remind sessions of the difference; if a need still reads as a wait, it is a product defect to fix.
 - **`account-unspent`**, a signal: a serving account's largest window crossed canonical blue, so avoiding
   waste needs near-peak burn for the rest of the window (`signals.account_unspent.*`), once per
   workspace/account/reset. Its facts name the plan, window, reset, required peak, expected waste, bottleneck
