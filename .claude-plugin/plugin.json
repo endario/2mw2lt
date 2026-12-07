@@ -1,7 +1,8 @@
 {
   "name": "2mw2lt",
+  "displayName": "2mw2lt",
   "description": "Connect your Claude Code and Codex sessions to a 2mw2lt workspace: one steering partner that coordinates them, gates their work with independent review, and keeps what they learn.",
-  "version": "0.9.121",
+  "version": "0.9.122",
   "hooks": "./mods.json",
   "types": "./hooks/mod/types/index.d.ts",
   "author": {
@@ -11,6 +12,10 @@
   },
   "homepage": "https://2mw2lt.com",
   "repository": "https://github.com/endario/2mw2lt",
+  "documentationUrl": "https://github.com/endario/2mw2lt#readme",
+  "supportUrl": "https://2mw2lt.com/support",
+  "privacyPolicyUrl": "https://2mw2lt.com/privacy",
+  "termsOfServiceUrl": "https://2mw2lt.com/terms",
   "license": "PolyForm-Strict-1.0.0",
   "keywords": [
     "ai-agents",
@@ -20,5 +25,6 @@
     "claude-code",
     "codex",
     "multi-agent"
-  ]
+  ],
+  "icon": "./chatgpt/plugins/2mw2lt/assets/logo.png"
 }

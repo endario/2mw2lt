@@ -60,7 +60,8 @@ connect answers, call the plugin's `frames` tool: from then on a frame arrives a
 line, receipted by that read, so run no `ack.py` for it. Where `frames` is missing or refuses, frames
 arrive as words instead: a peer's or the brain's as `steering say <key>`, to read and acknowledge
 nothing, and a directive with the `ack` line it asks you to run. Connect's `hooks:` line is Codex's own answer on whether it runs the plugin's hooks. When it names
-hooks awaiting review, tell the person: only they can trust a hook, in Codex's `/hooks`.
+hooks awaiting review, tell the person: only they can trust a hook, in Codex's `/hooks`. In a Codex
+worker your agent launched, connect asserts nothing: it says the agent's supervisor delivers.
 
 **Devin:** the host that launched you holds your stream; arm no hold. A frame arrives as a
 message during your turn, read at your next step: `steering directive <id>` opens a directive,

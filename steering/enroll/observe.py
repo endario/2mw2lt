@@ -521,7 +521,10 @@ def behind_notice(ws: Path, o: dict, notice: str | None) -> str | None:
     forwards to, the session's own module and skill text stay the version it began on until it
     is resumed on a newer install. This hook is invoked from that pack, so it is the one that
     knows the version; a session the machine's launch record holds is the agent's to restart —
-    parked and woken at its next idle moment — and is not this tell's. Once per the version the
+    parked and woken at its next idle moment — and is not this tell's. Only a row that records
+    the plugin version it started on is taken: the release pass reads that to find a session owed
+    (release.Behind), so a launched session whose row names none — a ZCode one, or a row older than
+    the field — is no one's to restart, and is told like any other (#10074). Once per the version the
     session runs: it is told again only once it has updated and still trails the release."""
     if o.get("event") not in ("UserPromptSubmit", "PostToolUse"):
         return notice
@@ -548,9 +551,10 @@ def behind_notice(ws: Path, o: dict, notice: str | None) -> str | None:
         launched = {}
     for name in enrolled:
         # A row keyed by the session's own name is a launch that enrolled; a key that is the
-        # tmux name (its row's own tmux) is still starting, and no session's to restart yet.
+        # tmux name (its row's own tmux) is still starting, and no session's to restart yet. The
+        # agent restarts it only where the row says which plugin it started on.
         row = launched.get(name)
-        if isinstance(row, dict) and name != row.get("tmux"):
+        if isinstance(row, dict) and name != row.get("tmux") and row.get("plugin"):
             return notice
     mark = ".plugin-told-" + hashlib.sha256(
         json.dumps([o.get("source"), psession, o.get("runtime_id")]).encode()).hexdigest()

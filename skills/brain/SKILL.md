@@ -152,9 +152,12 @@ hear first — see [Read the blocked-on line, the ledger and escalations](#read-
   by number), and `suggested_act` is the move those ask: act on it in that turn, or keep it with a
   reason. A stale wait may still be alive: check before you retire it, and keep a wait you trust
   (a review round, say) with what it waits on. The platform's own retire of a launched session that
-  said done aside, retiring a stale session is your call.
+  said done aside, retiring a stale session is your call. That retire waits until
+  it has been idle for `signals.session_leftover.after_minutes` since its done: a turn, a tool call or
+  a claim starts the wait again.
 - **`session-leftover`**: a stale session whose work is over still stands an hour on
-  (`signals.session_leftover.after_minutes`). Told once: retire it now, or keep it with a reason.
+  (`signals.session_leftover.after_minutes`). Told once: retire it now, or keep it with a reason. One
+  the platform retires itself is not told.
 - **`session-stuck`**: a session in an open turn has made no tool call, finished none and written
   no model content for 15 minutes, or 60 with a tool still running (`tool` and `tool_since` name
   it), however fresh its other writes: a model request waiting or retrying keeps those fresh.

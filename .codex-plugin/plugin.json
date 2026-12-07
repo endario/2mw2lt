@@ -1,6 +1,6 @@
 {
   "name": "2mw2lt",
-  "version": "0.9.121",
+  "version": "0.9.122",
   "description": "Connect your Codex session to a 2mw2lt workspace: one steering partner that coordinates it with every other session, gates its work with independent review, and keeps what it learns.",
   "hooks": "./hooks/hooks.json",
   "skills": "./skills/",
@@ -24,8 +24,23 @@
   ],
   "interface": {
     "displayName": "2mw2lt Steering",
-    "shortDescription": "Connect this session to your 2mw2lt workspace",
+    "shortDescription": "Steer this session with 2mw2lt",
+    "longDescription": "2mw2lt is a steering partner for people whose work has outgrown the attention they can give its coordination. This plugin connects a Codex session to a 2mw2lt workspace, where one steering partner, the brain, coordinates it with your other Claude Code, Codex and ZCode sessions.\n\nConnected, the session takes its card from the workspace's board, says what it is doing, has its pull requests reviewed by an independent model before they merge, and keeps what it learns as checkpoints the next session reads. The brain's words and the owner's arrive in the session as it works.\n\nIt needs a 2mw2lt workspace and the 2mw2lt agent on this machine; run the install skill in a repository to set both up. Your sessions run on your machine, under your own accounts.",
     "developerName": "2mw2lt",
+    "category": "Developer Tools",
+    "capabilities": [
+      "Interactive",
+      "Read",
+      "Write"
+    ],
+    "websiteURL": "https://2mw2lt.com",
+    "supportURL": "https://2mw2lt.com/support",
+    "privacyPolicyURL": "https://2mw2lt.com/privacy",
+    "termsOfServiceURL": "https://2mw2lt.com/terms",
+    "defaultPrompt": [
+      "Connect this session to my 2mw2lt workspace",
+      "Set up 2mw2lt in this repository"
+    ],
     "composerIcon": "./chatgpt/plugins/2mw2lt/assets/icon.png",
     "logo": "./chatgpt/plugins/2mw2lt/assets/logo.png",
     "brandColor": "#084DDD"

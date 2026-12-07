@@ -1083,7 +1083,11 @@ def main(argv: list[str]) -> int:
     tools = toolchain_line(os.environ, Path.home())
     if tools:
         print(tools)
-    if not h.holds:
+    if held_turn:
+        # Its agent asserted the worker's reach at launch, under the worker's id and not the thread
+        # this turn names, so there is nothing to assert here (#12086).
+        print("reach: your agent's supervisor delivers to this worker's thread; there is nothing to assert")
+    elif not h.holds:
         print(reached(session, psession, ws) if port else
               f"reach: not asserted, there being no agent here for {ws}; "
               f"this session receives nothing until there is")
