@@ -50,7 +50,8 @@ def _write(path: Path, payload: dict) -> None:
 
 
 def publish(ws: Path, psession: str, cwd: str, pid: int | None = None, at: float | None = None,
-            reap_at: float | None = None, chain=None, proof: dict | None = None) -> Path:
+            reap_at: float | None = None, chain=None, proof: dict | None = None,
+            workspace: str | None = None) -> Path:
     """Write this session's binding, reaping what has gone stale.
 
     `pid` is the zcode process; the default finds it by walking this process's ancestors — the
@@ -58,11 +59,20 @@ def publish(ws: Path, psession: str, cwd: str, pid: int | None = None, at: float
     to live bindings: a stale file is a session that is gone, and leaving it would have the next
     pid the kernel reuses resolve to it. A restricted SessionStart passes `proof` to replace its
     model/source/proof_at; later events pass None and preserve those fields while refreshing `at`.
+
+    `workspace` is the workspace the hook resolved `cwd` into, as `workspace_root` names it:
+    `STEERING_WORKSPACE` where the hook's environment sets it, a placed clone's served root, else
+    the parent of the git common directory (#12207). `cwd` is wherever the session's shell stands,
+    a worktree of the workspace among them, and once git removes that directory no reader can ask
+    what it belonged to, so the workspace is recorded beside it and outlives the directory. None
+    records none, and a reader judges the binding by `cwd` alone.
     """
     pid = pid if pid is not None else _zcode_pid(chain)
     path = binding_path(ws, pid)
     now = at if at is not None else time.time()
     record = {"psession": psession, "cwd": str(cwd), "pid": pid, "at": now}
+    if workspace is not None:
+        record["workspace"] = str(workspace)
     if proof is None:
         try:
             prior = json.loads(path.read_text())
@@ -141,10 +151,12 @@ def resolve(ws: Path, cwd: str | None = None, at: float | None = None, entry: st
     """The binding of the zcode process this process hangs off, or `Refused` saying why.
 
     Fresh and naming this reader's own workspace: the pair bounds pid reuse to a window in
-    which the reused pid must also name the same cwd, and it keeps two sessions in one
-    workspace from answering for each other. `entry` is the zcode entry path to match in an
-    ancestor's cmdline (the `ZCODE_APP_CLI_ENTRY` the runtime exports to hooks and the plugin's
-    server); `chain` is the ancestor walk, injectable for tests.
+    which the reused pid must also name the same workspace, and it keeps two sessions in one
+    workspace from answering for each other. A binding is judged by the workspace its hook
+    recorded, and by the directory it ran in where none is recorded, as Go's reader judges it.
+    `entry` is the zcode entry path to match in an ancestor's cmdline (the `ZCODE_APP_CLI_ENTRY`
+    the runtime exports to hooks and the plugin's server); `chain` is the ancestor walk,
+    injectable for tests.
     """
     pid = _zcode_pid(chain, entry)
     path = binding_path(ws, pid)
@@ -155,7 +167,7 @@ def resolve(ws: Path, cwd: str | None = None, at: float | None = None, entry: st
                       f"(a SessionStart publishes it)") from None
     if not isinstance(binding, dict) or not isinstance(binding.get("psession"), str):
         raise Refused(f"the binding for zcode pid {pid} is unreadable; run the session's hooks")
-    named = binding.get("cwd")
+    named = binding.get("workspace") or binding.get("cwd")
     mine = os.path.realpath(str(ws))
     reader = os.path.realpath(str(cwd if cwd is not None else os.getcwd()))
     if not isinstance(named, str) or _workspace(named) != mine:

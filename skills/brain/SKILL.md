@@ -294,7 +294,7 @@ hear first — see [Read the blocked-on line, the ledger and escalations](#read-
   (`signals.machine_disk_low.*`), told again as the free share halves past that, and each day it
   stays low. It names what is free of what. Have it freed before builds there fail: a build cache
   is the usual cause.
-- **`ci-box-disk-low`**, a signal: a CI box's `/data` is still under 32 % free after its caches
+- **`ci-box-disk-low`**, a signal: a CI box's `/data` is still under 45 % free after its caches
   were trimmed, so it takes no job. It names the box and its free share. The reading
   stands until the box is taken out of the pool and entered again: free its `/data` first.
 - **`ci-box-stuck`**, a signal: a CI box's clean-up after its job has kept stopping for ten

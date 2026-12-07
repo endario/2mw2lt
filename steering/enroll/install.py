@@ -541,14 +541,14 @@ def registered() -> list[tuple[str, machine_workspaces.Entry]]:
 def registrations(root: Path, door: str | None = None) -> list[str]:
     """The keys of this machine's registry entries serving the checkout at `root`, at `door` if named."""
     return [key for key, e in registered()
-            if e.root.resolve() == root.resolve() and (door is None or e.door == door.rstrip("/"))]
+            if machine_workspaces.same(e.root, root) and (door is None or e.door == door.rstrip("/"))]
 
 
 def held_elsewhere(root: Path, door: str) -> Path | None:
     """Another checkout this machine registers at `door`: the credential keyed by that door is its,
     whatever this checkout's own files say, so this checkout neither revokes nor removes it."""
     return next((e.root for _, e in registered()
-                 if e.door == door.rstrip("/") and e.root.resolve() != root.resolve()), None)
+                 if e.door == door.rstrip("/") and not machine_workspaces.same(e.root, root)), None)
 
 
 # Its DNS record and tunnel were deleted on 2026-10-10, so no door on it answers again (the machine's
@@ -567,7 +567,7 @@ def owned_doors(root: Path) -> list[str]:
     both sides of an unfinished admission, the doors it held before and the one it was admitted at. A checkout's own `.env` is no such record: it
     may be stale, or another checkout's copy, so a door it alone names is never let go of here."""
     move = moving(root)
-    return list(dict.fromkeys([*(e.door for _, e in registered() if e.root.resolve() == root.resolve()),
+    return list(dict.fromkeys([*(e.door for _, e in registered() if machine_workspaces.same(e.root, root)),
                                *(move["priors"] if move else []), *([move["door"]] if move and move["door"] else [])]))
 
 
@@ -1136,8 +1136,8 @@ def live_sessions(port: int, root: Path) -> list[str] | None:
 
 def served_elsewhere(where: Path, repo: str, mine: Path) -> list[tuple[str, Path]]:
     """The registry's entries serving `repo` from another checkout than `mine`, as (authority,
-    root): the served roots this install would move, one workspace at a time. A machine serves one
-    root per workspace, so a second clone of a served repository re-points it (#10535)."""
+    root). A machine serves one root per workspace, so a second clone of a served repository
+    re-points its own workspace's (#10535)."""
     others: list[tuple[str, Path]] = []
     if not where.exists():
         return others
@@ -1146,7 +1146,7 @@ def served_elsewhere(where: Path, repo: str, mine: Path) -> list[tuple[str, Path
             entry = machine_workspaces.parse(path.read_text())
         except (ValueError, OSError):
             continue
-        if entry.root.resolve() == mine.resolve():
+        if machine_workspaces.same(entry.root, mine):
             continue
         if (origin_slug(entry.root, timeout=5) or "").lower() != repo.lower():
             continue
@@ -1159,7 +1159,7 @@ def refuse_nested(root: Path, repo: str) -> None:
     machine (stage 2 design S7): the outer workspace's brain and workers would read the inner one's
     `.env` and tokens. Left alone are only the entries this install's registry write replaces: one
     naming this root as it resolves, and one of the same repository keyed by the workspace this checkout
-    is bound to, which `move_served_root` re-points. An entry under another authority stays, so it is
+    is bound to, which that write re-points. An entry under another authority stays, so it is
     refused here, before any sign-in."""
     bound = checkout_binding.id_at(root)
     moving = {old.resolve() for key, old in served_elsewhere(machine_workspaces.directory(Path.home()), repo, root)
@@ -1182,30 +1182,42 @@ def refuse_nested(root: Path, repo: str) -> None:
                        f"inside another's; move this checkout out of {other}, or run install.py uninstall in {other} first")
 
 
-def move_served_root(root: Path, repo: str, chosen: bool) -> None:
-    """Say every served root this install moves, and refuse one with sessions live in it unless the
-    person chose the move (#10535): a re-point strands each session in the old checkout — the agent
-    stops serving its root — and may not do so silently."""
+def refuse_stranding(root: Path, repo: str, chosen: bool) -> None:
+    """Refuse, before any sign-in, a move of a served root with sessions live in it unless the person
+    chose it (#10535): a re-point strands each session in the old checkout — the agent stops serving
+    its root. Which workspace this install is admitted to is not known yet, so every one serving
+    `repo` is asked, whatever the checkout is bound to."""
     moves = served_elsewhere(machine_workspaces.directory(Path.home()), repo, root)
-    if not moves:
+    if chosen or not moves:
         return
     port = machine_port()
     for authority, old in moves:
+        if live := live_sessions(port, old):
+            raise Stop(f"this machine serves {repo} from {old}, where {len(live)} session{'s are' if len(live) > 1 else ' is'} "
+                       f"live ({', '.join(live)}); installing here for workspace {authority} would move its served root "
+                       f"to {root} and strand them. Let those sessions end first, or run install again with --move-root "
+                       "to move the served root anyway, stranding them")
+
+
+def say_moves(root: Path, authority: str, door: str) -> None:
+    """Say every served root the registry write moves (#10535), which is what
+    `machine_workspaces.replace` takes from another checkout: the entry under `authority`, and any
+    other at `door`. Another workspace of the same repository keeps its root (#11467)."""
+    moves = [(key, e.root) for key, e in registered()
+             if (key == authority or e.door == door.rstrip("/")) and not machine_workspaces.same(e.root, root)]
+    if not moves:
+        return
+    port = machine_port()
+    for key, old in moves:
         live = live_sessions(port, old)
         if live is None:
-            say("machine", f"{authority}: no agent answers on 127.0.0.1:{port}, so nothing it holds in {old} "
+            say("machine", f"{key}: no agent answers on 127.0.0.1:{port}, so nothing it holds in {old} "
                            f"can be told live; moving the served root to {root}")
-            continue
-        if live and not chosen:
-            raise Stop(f"this machine serves {repo} from {old}, where {len(live)} session{'s are' if len(live) > 1 else ' is'} "
-                       f"live ({', '.join(live)}); installing here would move the served root to {root} and strand "
-                       "them. Let those sessions end first, or run install again with --move-root to move the "
-                       "served root anyway, stranding them")
-        if live:
-            say("machine", f"{authority}: moving the served root from {old} to {root}, stranding its live "
+        elif live:
+            say("machine", f"{key}: moving the served root from {old} to {root}, stranding its live "
                            f"sessions ({', '.join(live)})")
         else:
-            say("machine", f"{authority}: no session is live in {old}; moving the served root to {root}")
+            say("machine", f"{key}: no session is live in {old}; moving the served root to {root}")
 
 
 def _probe(release: Path, *argv: str) -> tuple[Path, subprocess.CompletedProcess] | None:
@@ -1492,6 +1504,21 @@ def exclude_local(root: Path) -> None:
                                mode=0o644)
     except (OSError, subprocess.SubprocessError) as e:
         raise Stop(f"could not keep install's files out of {root}'s commits: {e}") from None
+
+
+def followed_door(where: Path, authority: str, root: Path, door: str) -> str:
+    """The door a reinstall that verified `door` publishes for `root`: the one the registry entry for
+    `authority` names now, when the agent moved the checkout to its workspace's current address while
+    this ran (go-door-follows-address-design.md), and `door` otherwise. Read under the registry's lock."""
+    try:
+        entry = machine_workspaces.parse((where / f"{authority}.json").read_text())
+    except (OSError, ValueError):
+        return door
+    if entry.door == door.rstrip("/") or not machine_workspaces.same(entry.root, root):
+        return door
+    say("machine", f"{root} moved to {entry.door}, its workspace's current address, while this ran; "
+                   f"publishing it there, not at {door}")
+    return entry.door
 
 
 def wire(root: Path, door: str, authority: str, codex: bool = False) -> None:
@@ -1848,7 +1875,7 @@ def install(root: Path | None, codex: bool = False, team: str | None = None,
     repo = repository(root)
     say("repository", repo)
     refuse_nested(root, repo)
-    move_served_root(root, repo, move_root)
+    refuse_stranding(root, repo, move_root)
     name = None if machine is not None else github_account(root, repo, gh_account, optional=True)
     # The approval page shows a service user as one (device-code.ts SERVICE_MARK), so its approver
     # knows a lent machine is asking, not a person's own login.
@@ -1909,6 +1936,7 @@ def install(root: Path | None, codex: bool = False, team: str | None = None,
                        "which no longer answers; admitting this machine at its address")
         if alias not in owned:
             say("machine", f"{alias}: its credential kept, as no registration of this machine's shows it is this checkout's")
+    reinstalled = False
     if view is None:
         # The workspace's GitHub login is the account the person most likely signs in as (#3954). With no
         # invitation to decide it, the account that signs in decides the team the workspace lands in, so
@@ -1933,6 +1961,7 @@ def install(root: Path | None, codex: bool = False, team: str | None = None,
         finally:
             end_session(console, token)
     else:
+        reinstalled = True
         # The recorded door is this workspace's address (checked_door); the checkout is bound to its
         # uuid, which the registry and the hooks key by.
         authority = opened(view)
@@ -1952,7 +1981,19 @@ def install(root: Path | None, codex: bool = False, team: str | None = None,
         left, kept_doors = let_go(priors, authority, door, root)
         if machine is not None and unnamed:
             repair_identity(console, root, authority, unnamed, f"install {repo} on {label}", login)
-    wire(root, door, authority, codex)
+    # The .env and the entry are published under the registry's lock, which the agent's move of a
+    # checkout to its workspace's current address holds too: a reinstall that verified the door the
+    # move left publishes the door the move took it to, never the old one over it.
+    # Said before the lock: it asks the agent which sessions each moved root holds.
+    say_moves(root, authority, door)
+    where = machine_workspaces.directory(Path.home())
+    with machine_workspaces.locked(where):
+        if reinstalled:
+            door = followed_door(where, authority, root, door)
+        wire(root, door, authority, codex)
+        held = machine_workspaces.at(root)
+        machine_workspaces.replace_locked(where, authority, machine_workspaces.Entry(
+            root.resolve(), door, held.capability_file if held else None, held.port if held else None, name))
     say("hooks", "none for Codex" if codex else "written")
     if codex:
         import codex_rules
@@ -1960,9 +2001,6 @@ def install(root: Path | None, codex: bool = False, team: str | None = None,
             say("forge", codex_rules.write(root).removeprefix("forge grant: "))
         except OSError as e:
             say("forge", f"grant not written, so Codex asks for each pull request write: {e}")
-    held = machine_workspaces.at(root)
-    machine_workspaces.replace(machine_workspaces.directory(Path.home()), authority, machine_workspaces.Entry(
-        root.resolve(), door, held.capability_file if held else None, held.port if held else None, name))
     machine_workspaces.poke()
     finish_move(root, kept_doors)
     port = ensure_agent(root, authority, door)

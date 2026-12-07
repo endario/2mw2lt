@@ -968,9 +968,12 @@ RehomeStep = typing.TypedDict("RehomeStep", {
 # allow, deny (with the model's Message, and Interrupt to end the turn as the terminal's No does) or
 # answer, a question's Answers, question text to answer text. Always carries an allow whose hook
 # answers the dialog as the terminal's own option 2 does: "don't ask again" for the rule the ask's
-# suggestions name (#4823 unit 3.6).
+# suggestions name (#4823 unit 3.6). Call is the tool call whose dialog the person answered: the
+# Need follows the newest dialog, which can move to another call before the client has drawn it, so
+# an answer naming its call is refused where the Need's dialog names another. Older clients omit it.
 AnswerBody = typing.TypedDict("AnswerBody", {
     "need": "str",
+    "call": "typing.NotRequired[str]",
     "decision": "str",
     "message": "typing.NotRequired[str]",
     "interrupt": "typing.NotRequired[bool]",
@@ -5994,6 +5997,82 @@ MomentumGates = typing.TypedDict("MomentumGates", {
     "latency": "MomentumLatency",
 })
 
+# MovingRead is GET /moving: what the phone's "What's moving" tab draws, the sessions the desk's
+# fleet shows with the cards they execute and, above them, the team's accounts as the usage strip
+# reads them. It is the phone's projection of the desk's session and account reads: it names an account
+# by the team's number and the reader's own label, and carries no account, machine or credential id.
+MovingRead = typing.TypedDict("MovingRead", {
+    "sessions": "list[MovingSession] | None",
+    "parked": "int",
+    "accounts": "list[MovingAccount] | None",
+})
+
+# MovingSession is one enrolled session: who it is, what it runs on, how it stands and since when,
+# what it last said it is doing, and the cards it executes.
+MovingSession = typing.TypedDict("MovingSession", {
+    "name": "str",
+    "harness": "str",
+    "model": "str | None",
+    "model_maker": "str | None",
+    "rarity": "str | None",
+    "enrolled_at": "str",
+    "activity": "str | None",
+    "since": "str | None",
+    "stale": "bool",
+    "stuck": "bool",
+    "doing": "str | None",
+    "blocked_on": "str | None",
+    "turn": "str | None",
+    "turn_since": "str | None",
+    "tool": "str | None",
+    "tool_since": "str | None",
+    "thinking_since": "str | None",
+    "background": "int | None",
+    "cards": "list[MovingCard] | None",
+})
+
+# MovingCard is a card a session executes, by its wire id and name; Done is whether the session has
+# said done for it.
+MovingCard = typing.TypedDict("MovingCard", {
+    "id": "str",
+    "name": "str",
+    "done": "bool",
+})
+
+# MovingAccount is one account the team reads, named by vendor, the team's number and the reader's
+# own label, with its published verdict's state and its reading's windows.
+MovingAccount = typing.TypedDict("MovingAccount", {
+    "vendor": "str",
+    "number": "int | None",
+    "label": "str | None",
+    "harness": "str",
+    "serves": "bool",
+    "verdict": "str",
+    "verdict_reason": "str",
+    "taken_at": "str",
+    "live_until": "str",
+    "windows": "list[MovingWindow] | None",
+})
+
+# MovingWindow is one window of a reading in UsageLimit's own shapes, with what the desk's health
+# reads of it: Used is a fraction, ResetsAt as the reading wrote it.
+MovingWindow = typing.TypedDict("MovingWindow", {
+    "name": "str",
+    "role": "str | None",
+    "window_minutes": "float | None",
+    "used": "float | None",
+    "resets_at": "str | None",
+    "held": "bool | None",
+    "projection": "UsageProjection | None",
+    "linear": "typing.NotRequired[UsageLinear | None]",
+    "waste": "typing.NotRequired[MovingWaste | None]",
+})
+
+# MovingWaste is a window's waste state alone.
+MovingWaste = typing.TypedDict("MovingWaste", {
+    "state": "str",
+})
+
 ApproveDeviceRequest = typing.TypedDict("ApproveDeviceRequest", {
     "hardware": "str",
     "os_node": "str",
@@ -9782,6 +9861,7 @@ ROUTES = frozenset({
     "PUT /{team}/{workspace}/api/v1/model-keys/{provider}",
     "POST /{team}/{workspace}/api/v1/models/cost",
     "GET /{team}/{workspace}/api/v1/momentum",
+    "GET /{team}/{workspace}/api/v1/moving",
     "POST /{team}/{workspace}/api/v1/names",
     "GET /{team}/{workspace}/api/v1/needs",
     "POST /{team}/{workspace}/api/v1/needs",

@@ -255,7 +255,11 @@ def main(argv: list[str] | None = None) -> int:
                 # child of zcode-cli (measured, 4.0.0-49): its parent is the session's process, which
                 # its agent checks outside the cage is the runtime the launch registered.
                 parent = os.getppid() if bearer_file.launched() else None
-                zcode_binding.publish(ws, psession, str(cwd), pid=parent, proof=proof)
+                # The binding names its workspace beside the directory it ran in: that directory is
+                # wherever the session's shell stands, a worktree of the workspace among them, and it
+                # goes when git removes the worktree (#12207). The readers serve the workspace, which
+                # the walk above resolved.
+                zcode_binding.publish(ws, psession, str(cwd), pid=parent, proof=proof, workspace=str(ws))
             except Exception as err:
                 # The observation below stands on its own.
                 if proving:

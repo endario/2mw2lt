@@ -110,8 +110,10 @@ def holds(outer: Path, inner: Path) -> bool:
 
 
 def same(a: Path, b: Path) -> bool:
-    """Whether `a` and `b` are one directory, judged by the filesystem: through a link, or in a case the
-    volume ignores. A path that is not there is no directory."""
+    """Whether `a` and `b` name one directory: one path once resolved, there or not, or one directory to the
+    filesystem, which a case the volume ignores does not hide."""
+    if a.resolve() == b.resolve():
+        return True
     try:
         return os.path.samestat(os.stat(a), os.stat(b))
     except OSError:
@@ -222,16 +224,22 @@ def replace(where: Path, authority: str, entry: Entry) -> Path:
     by neither (`entries`), as an entry an install or a join keyed by another name would. The agent's
     registry.Replace removes the same."""
     with locked(where):
-        path = _write(where, authority, entry)
-        for f in sorted(where.glob("*.json")):
-            if f == path:
-                continue
-            try:
-                other = parse(f.read_text())
-            except ValueError:
-                continue
-            if other.root.resolve() == entry.root.resolve() or other.door == entry.door.rstrip("/"):
-                f.unlink(missing_ok=True)
+        return replace_locked(where, authority, entry)
+
+
+def replace_locked(where: Path, authority: str, entry: Entry) -> Path:
+    """`replace`, by a caller already holding the registry's lock: a second flock from this process
+    would wait on its own. The agent's registry.ReplaceLocked."""
+    path = _write(where, authority, entry)
+    for f in sorted(where.glob("*.json")):
+        if f == path:
+            continue
+        try:
+            other = parse(f.read_text())
+        except ValueError:
+            continue
+        if same(other.root, entry.root) or other.door == entry.door.rstrip("/"):
+            f.unlink(missing_ok=True)
     return path
 
 
