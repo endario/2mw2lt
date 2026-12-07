@@ -45,7 +45,8 @@
       "can": [
         "launch",
         "recorded",
-        "spends-signin"
+        "spends-signin",
+        "frames-by-tool"
       ],
       "session_env": [
         "CODEX_THREAD_ID",

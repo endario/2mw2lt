@@ -54,9 +54,12 @@ Other provider/PID forms and binding refusals are in
 
 ## Keep your reach open
 
-**Codex:** delivery is injected into your thread; connect asserts that reach. Skip the hold. A
-peer's or the brain's words arrive as `steering say <key>`: read them, and acknowledge nothing.
-Connect's `hooks:` line is Codex's own answer on whether it runs the plugin's hooks. When it names
+**Codex:** delivery is injected into your thread; connect asserts that reach. Skip the hold. Once
+connect answers, call the plugin's `frames` tool: from then on a frame arrives as
+`2mw2lt: frames are waiting (<key>). Call frames.`, and `frames` returns each one with its `from:`
+line, receipted by that read, so run no `ack.py` for it. Where `frames` is missing or refuses, frames
+arrive as words instead: a peer's or the brain's as `steering say <key>`, to read and acknowledge
+nothing, and a directive with the `ack` line it asks you to run. Connect's `hooks:` line is Codex's own answer on whether it runs the plugin's hooks. When it names
 hooks awaiting review, tell the person: only they can trust a hook, in Codex's `/hooks`.
 
 **Devin:** the host that launched you holds your stream; arm no hold. A frame arrives as a

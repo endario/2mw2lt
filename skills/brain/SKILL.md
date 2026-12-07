@@ -530,7 +530,8 @@ or again after you have answered it. Each send is one message.
 JSON
 ```
 
-Leave `request` out when the message is about no say. The first message about a say answers it;
+Leave `request` out when the message is about no say. A say posted into your conversation opens
+`steering say say-<id>`: its id is what follows `say-`. The first message about a say answers it;
 later ones about it are more messages, not answers. The `mcp__2mw2lt__say` tool sends the same.
 
 **Retry under the id the send printed.** The client prints `id <occurrence>` before it sends.
