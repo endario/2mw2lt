@@ -5022,6 +5022,7 @@ WaitingLaunch = typing.TypedDict("WaitingLaunch", {
     "reason": "str",
     "machine": "str | None",
     "host": "typing.NotRequired[str]",
+    "pool_box": "typing.NotRequired[bool]",
     "account": "typing.NotRequired[LaunchAccount | None]",
     "since": "str",
     "recheck_at": "str | None",
@@ -5045,6 +5046,7 @@ WaitingWorkspace = typing.TypedDict("WaitingWorkspace", {
 WaitingHost = typing.TypedDict("WaitingHost", {
     "machine": "str",
     "host": "typing.NotRequired[str]",
+    "pool_box": "typing.NotRequired[bool]",
     "reason": "str",
     "limit": "int | None",
     "used": "int | None",

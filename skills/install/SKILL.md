@@ -385,19 +385,18 @@ It removes what the install added on this machine:
 That is the whole of leaving: removing this machine from a workspace is a plain `uninstall`, with
 no flag, and the workspace keeps serving its other machines.
 
-With `--machine`, once no workspace is left on this machine, it also takes the machine's agent
-down. It stops the agent's jobs, gate runs and claude-code-proxy instances, revokes each
-credential on the platform before its file goes, and removes the jobs and their backups, the
-release root and tools kit, the agent's data, state, cache and logs, its temporary scratch, the
-session-kit links in `~/.local/bin`, the roots under `~/served` and `~/joined`, and
-`~/.config/2mw2lt`. What can stay, each named, with the run failing until it is dealt with and
-run again: a credential whose revocation failed; a served or joined root holding changes, ignored
-files, a stash, unpushed commits or a worktree outside it, or something that is not a repository;
-a path whose removal failed. Commits only a reflog holds, and an initialized submodule's own state,
-are not read: they go with their root. Wrappers a person built by hand stay, named. It
-refuses while the machine's agent still serves another workspace: uninstall that one's checkout
-first. A plain `uninstall` that leaves the machine's agent serving nothing says when `--machine`
-is the next step.
+With `--machine`, it then takes the machine's agent down by running the active release's own
+`2mw2lt uninstall`, the act the app's Uninstall runs too, and relays what it says. That verb
+refuses while the agent still serves another workspace: uninstall that one's checkout first. What
+it keeps, such as a credential whose revocation failed or a served root holding work that exists
+only there, it names with the remedy, and the run fails. While its release stands, deal with that
+and run it again; once it has taken its release down, each is dealt with by hand: a later
+`--machine` refuses by the `uninstalled` marker it left in the agent's data home, relays what the
+marker lists, and says to remove that data home when each is done. A machine with no agent release
+and no marker, or one whose release predates the verb, is refused by name: let the agent follow the
+current release, which it can while it still serves this workspace, then run it again. Each of these
+refusals comes before anything is removed. A plain `uninstall` that leaves the machine's agent serving
+nothing says when `--machine` is the next step.
 
 ## Uninstall vs delete
 

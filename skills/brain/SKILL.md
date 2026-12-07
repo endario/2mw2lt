@@ -146,9 +146,15 @@ hear first — see [Read the blocked-on line, the ledger and escalations](#read-
   `closed_card` names a card whose pull requests all closed unmerged, for you to conclude.
 - **`session-stale`**: no sign of life for 30 minutes and no keep, whether it is idle, concluded,
   waiting on work it holds, never read since it enrolled, or in a turn whose harness has written
-  nothing, which may be gone; `activity` and `last_sign` say which. Close it, drive it, or
-  keep it with a reason. A stale wait may still be alive: check before you retire it, and keep a
-  wait you trust (a review round, say) with what it waits on.
+  nothing, which may be gone; `activity` and `last_sign` say which. The signal and the snapshot
+  line say who started it (`started`: launched by the platform, or by hand), how long it has been
+  idle, and what its work came to (`work`: cards done or not, pull requests open, merged or closed,
+  by number), and `suggested_act` is the move those ask: act on it in that turn, or keep it with a
+  reason. A stale wait may still be alive: check before you retire it, and keep a wait you trust
+  (a review round, say) with what it waits on. The platform's own retire of a launched session that
+  said done aside, retiring a stale session is your call.
+- **`session-leftover`**: a stale session whose work is over still stands an hour on
+  (`signals.session_leftover.after_minutes`). Told once: retire it now, or keep it with a reason.
 - **`session-stuck`**: a session in an open turn has made no tool call, finished none and written
   no model content for 15 minutes, or 60 with a tool still running (`tool` and `tool_since` name
   it), however fresh its other writes: a model request waiting or retrying keeps those fresh.
@@ -401,7 +407,7 @@ unkeep: token @lease <session>
 
 `until` defaults to 30 minutes and has no ceiling; the owner sees each keep with its reason. Work
 you place on it ends the keep. On `session-lapsing`, decide while it is cheap: drive it now, let it
-lapse knowingly, or close it. On `session-stale`, `session-stuck`, `session-quiet` or `session-kept-over`, act in
+lapse knowingly, or close it. On `session-stale`, `session-leftover`, `session-stuck`, `session-quiet` or `session-kept-over`, act in
 that turn. Only Anthropic's cache lifetime, one hour, is stated; another vendor's session carries no
 cache and raises no `session-lapsing`.
 

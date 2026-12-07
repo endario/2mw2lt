@@ -200,7 +200,8 @@ def end(p: Path, enrolment: str | None = None, *, anyone: bool = False, revoke: 
                     else:
                         o.refused = e
                         if keep_unrevoked:
-                            o.kept = f"not revoked on coordination: {e}"
+                            why = _unsettled(_read(f))
+                            o.kept = f"{why}, so its admission is not known ended: {e}" if why else f"not revoked on coordination: {e}"
                             continue
             try:
                 f.unlink(missing_ok=True)
@@ -213,10 +214,28 @@ def end(p: Path, enrolment: str | None = None, *, anyone: bool = False, revoke: 
 
 
 def _admitted_nothing(f: Path) -> bool:
-    """Whether the exchange at `f` holds no admission: no credential, and never sent (no key) or
-    refused by Go by name. One sent and unanswered may have been issued one, and is not this."""
+    """Whether the exchange at `f` holds no admission: no credential, and never sent (no key), or its
+    first send refused by Go by name, which only the send that met that refusal records
+    (`admitted_nothing`). One sent and unanswered may have been issued one, and so may one whose
+    replay was refused (`unanswered`), or one refused with nothing to say it was the first send, as
+    every refusal written before the mark."""
     d = _read(f)
-    return bool(d and d.get("secret") and not d.get("credential") and (d.get("refused") or not d.get("pending")))
+    return bool(d and d.get("secret") and not d.get("credential") and not d.get("pending") and not d.get("unanswered")
+                and (not d.get("refused") or d.get("admitted_nothing")))
+
+
+def _unsettled(d: dict | None) -> str | None:
+    """Why the record `d` may stand for a credential coordination issued that it does not hold: a send
+    unanswered, or a replay refused (`unanswered`); or an exchange refused with nothing to show it
+    was the first send. None when neither. The machine keeper's `unsettled`."""
+    if not d:
+        return None
+    if d.get("pending") or d.get("unanswered"):
+        return "an exchange or renewal whose answer was lost may have issued a credential this file does not hold"
+    if d.get("secret") and not d.get("credential") and d.get("refused") and not d.get("admitted_nothing"):
+        return ("an exchange was refused, and nothing it records shows that refusal met its first send: an earlier "
+                "one may have issued a credential this file does not hold")
+    return None
 
 
 # Coordination's renewal grace (admission.RenewalGrace): past it, its locator finds the credential no
@@ -232,7 +251,9 @@ def _nothing_live(f: Path, e: NoCredential | OSError | None = None) -> str | Non
     whose binding it named dead; or, from its answer `e` to the revocation, one its locator finds no
     longer. None when it may hold one."""
     if isinstance(e, NoCredential):
-        if e.status == 401 and e.code == "machine-revocation-token-locator-read":
+        # A send whose answer was lost may have issued a successor the locator does not name.
+        if (e.status == 401 and e.code == "machine-revocation-token-locator-read"
+                and not (_read(f) or {}).get("unanswered")):
             return "nothing to revoke, coordination finding the credential no longer"
         if e.code in DEAD_BINDING:
             return f"nothing to revoke, coordination naming its binding dead ({e.code})"
@@ -243,7 +264,8 @@ def _nothing_live(f: Path, e: NoCredential | OSError | None = None) -> str | Non
     if not d.get("native"):
         return "nothing to revoke, a console enrolment coordination never issued"
     exp = d.get("exp")
-    if d.get("credential") and not d.get("pending") and isinstance(exp, (int, float)) and exp + RENEWAL_GRACE <= time.time():
+    if (d.get("credential") and not d.get("pending") and not d.get("unanswered") and isinstance(exp, (int, float))
+            and exp + RENEWAL_GRACE <= time.time()):
         return "nothing to revoke, the credential past coordination's renewal grace"
     refused = str(d.get("refused") or "")
     if d.get("credential") and any(check in refused for check in DEAD_BINDING):
@@ -543,16 +565,25 @@ def enrol_native(door: str, origin: str, workspace: str, secret: str) -> dict:
             if not (held and held.get("native") and str(held.get("door", "")).rstrip("/") == door.rstrip("/")
                     and held.get("secret") and not held.get("credential")):
                 continue
-            # One Go refused by name issued nothing and is never asked again, so the new approval is
-            # what is exchanged.
+            # One whose first send Go refused by name issued nothing and is never asked again, so the
+            # new approval is what is exchanged. One refused otherwise may hold what a lost answer
+            # issued, which an exchange over it would orphan.
             if held.get("refused"):
+                if not _admitted_nothing(f):
+                    raise RefusedHere(f"{f}: {_unsettled(held)}; end this machine's admission from the desk, "
+                                      "remove it by hand, and enrol again")
                 f.unlink(missing_ok=True)
                 continue
+            replay = bool(held.get("pending"))
             try:
                 current(f)
             except NoCredential as e:
                 if not _refused(e):
                     raise
+                if replay:
+                    raise RefusedHere(f"{f}: {e}, refusing the replay of an exchange whose answer was lost, which "
+                                      "may have issued a credential this file does not hold; end this machine's "
+                                      "admission from the desk, remove it by hand, and enrol again") from e
                 if f == q:
                     q.unlink(missing_ok=True)
             else:
@@ -642,7 +673,8 @@ def _native_current(p: Path, d: dict, clock) -> str:
         if d.get("os_node") and holder["os_node"] != d["os_node"]:
             raise NoCredential(f"this OS user's node is {holder['os_node'] or 'unreadable'}, and the enrolment "
                                f"is bound to {d['os_node']}: enrol again")
-        if not d.get("pending"):
+        replay = bool(d.get("pending"))
+        if not replay:
             import uuid
             d["pending"] = str(uuid.uuid4())
             _write(p, d)
@@ -654,7 +686,14 @@ def _native_current(p: Path, d: dict, clock) -> str:
             if _final(e):
                 import sys
                 d["refused"] = str(e)
-                d.pop("pending", None)
+                if replay:
+                    # The replay's answer, not the lost first send's (the machine keeper's `unanswered`).
+                    d["unanswered"] = d.pop("pending")
+                else:
+                    d.pop("pending", None)
+                    if exchanging:
+                        # Its only send refused: nothing was issued on it, which only this send can know.
+                        d["admitted_nothing"] = 1
                 _write(p, d)
                 print(f"credential for {d['workspace']}: {e}; it will not be asked again, so enrol this machine on the "
                       "workspace again", file=sys.stderr, flush=True)

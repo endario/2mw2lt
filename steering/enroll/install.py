@@ -67,7 +67,6 @@ import re
 import shutil
 import signal
 import socket
-import stat
 import subprocess
 import tarfile
 import threading
@@ -489,15 +488,52 @@ def recorded_alias(root: Path) -> str | None:
     return door_mod.alias_door(named) if named else None
 
 
+def read_record(path: Path) -> str | None:
+    """`path`'s text, or None when it is absent. Any other failure to read it is a Stop: a record
+    that cannot be read says nothing about what it holds, so nothing may be let go of on a reading
+    of it as nothing."""
+    try:
+        return path.read_text()
+    except FileNotFoundError:
+        return None
+    except (OSError, UnicodeDecodeError) as e:
+        raise Stop(f"{path} cannot be read ({getattr(e, 'strerror', None) or e}); fix it or remove it by hand, "
+                   "then run this again") from None
+
+
+def present(path: Path) -> bool:
+    """Whether `path` may hold something: only its absence says it holds nothing. One whose presence
+    cannot be told is held, kept and named, never let go of as absent."""
+    try:
+        os.stat(path)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        pass
+    return True
+
+
 def registered() -> list[tuple[str, machine_workspaces.Entry]]:
-    """This machine's registry entries that parse, by key."""
+    """This machine's registry entries, by key. One that cannot be read or does not parse is a Stop,
+    as a registry that cannot be listed is: which checkout and door it holds is unknown, and a door
+    another checkout holds is never let go of on a guess. A registry never written holds none."""
     where = machine_workspaces.directory(Path.home())
+    try:
+        files = sorted(f for f in where.iterdir() if f.suffix == ".json")
+    except FileNotFoundError:
+        return []
+    except OSError as e:
+        raise Stop(f"this machine's registry, {where}, cannot be listed ({e.strerror or e}); fix that, "
+                   "then run this again") from None
     found = []
-    for f in sorted(where.glob("*.json")) if where.is_dir() else []:
+    for f in files:
+        text = read_record(f)
+        if text is None:
+            continue  # removed since it was listed
         try:
-            found.append((f.stem, machine_workspaces.parse(f.read_text())))
-        except (OSError, ValueError):
-            continue
+            found.append((f.stem, machine_workspaces.parse(text)))
+        except ValueError as e:
+            raise Stop(f"{f} is not a registry entry ({e}); fix it or remove it by hand, then run this again") from None
     return found
 
 
@@ -543,13 +579,19 @@ def moving(root: Path) -> dict | None:
     """The admission of `root` a run recorded before writing its `.env` and has not finished: the door
     coordination admitted it at, and the doors this machine held for it before. A run stopped between
     `.env` and the binding resumes on it, and lets go of those doors then."""
-    try:
-        d = json.loads(_move_path(root).read_text())
-    except (OSError, ValueError):
+    journal = _move_path(root)
+    text = read_record(journal)
+    if text is None:
         return None
+    try:
+        d = json.loads(text)
+    except ValueError:
+        d = None
     if (not isinstance(d, dict) or d.get("root") != str(root.resolve()) or not isinstance(d.get("door"), str)
             or not isinstance(d.get("priors"), list) or not all(isinstance(p, str) for p in d["priors"])):
-        return None
+        # It may name doors whose credentials this machine still holds: read as none, they would be lost.
+        raise Stop(f"{journal} is not a record of {root}'s admission; end this machine's admission at any door it "
+                   "names from the desk, then remove it by hand and run this again")
     return d
 
 
@@ -1128,18 +1170,38 @@ def move_served_root(root: Path, repo: str, chosen: bool) -> None:
             say("machine", f"{authority}: no session is live in {old}; moving the served root to {root}")
 
 
-def go_installer(release: Path) -> Path | None:
-    """The release's own `2mw2lt` when it has `install` (#6919), which installs with no Python
-    environment. It is probed as the Go updater probes a subcommand: run bare, one that has it
-    refuses with its own usage line and exit 2, touching nothing."""
+def _probe(release: Path, *argv: str) -> tuple[Path, subprocess.CompletedProcess] | None:
+    """The release's own `2mw2lt` and its answer to `argv`, a probe that touches nothing; None
+    when the release has no binary for this platform or it does not answer."""
     binary = agentjob.go_agent(release)
     if not binary.is_file() or not os.access(binary, os.X_OK):
         return None
     try:
-        done = subprocess.run([str(binary), "install"], capture_output=True, text=True, timeout=10)
+        return binary, subprocess.run([str(binary), *argv], capture_output=True, text=True, timeout=10)
     except (OSError, subprocess.TimeoutExpired):
         return None
+
+
+def go_installer(release: Path) -> Path | None:
+    """The release's own `2mw2lt` when it has `install` (#6919), which installs with no Python
+    environment. It is probed as the Go updater probes a subcommand: run bare, one that has it
+    refuses with its own usage line and exit 2, touching nothing."""
+    found = _probe(release, "install")
+    if found is None:
+        return None
+    binary, done = found
     return binary if done.returncode == 2 and done.stderr.strip().startswith("usage: 2mw2lt install ") else None
+
+
+def go_uninstaller(release: Path) -> Path | None:
+    """The release's own `2mw2lt` when it has `uninstall`. Run bare, the verb would act, so it is
+    probed with `--help`, which answers with its usage line; a release before the verb answers
+    with the whole binary's usage instead."""
+    found = _probe(release, "uninstall", "--help")
+    if found is None:
+        return None
+    binary, done = found
+    return binary if any(out.strip().startswith("usage: 2mw2lt uninstall ") for out in (done.stdout, done.stderr)) else None
 
 
 def _ready(release: Path, sha: str | None = None) -> bool:
@@ -1241,22 +1303,16 @@ def require_installer(installed: Path) -> Path:
     return go
 
 
-STALL = 120.0  # seconds without a word from the installer that end the install's wait
+STALL = 120.0  # seconds without a word from the release's installer or uninstall that end the wait
 
 
-def run_installer(installed: Path, root: Path, door: str, port: int) -> None:
-    """The release's own installer — its `2mw2lt install` — so the job is written by the closure
-    it will run rather than by this plugin's copy. Bounded by silence, not by total time (#9728):
-    a first install downloads the machine's whole tool kit, which takes as long as its link takes,
-    so the wait ends only when the installer has said nothing for `STALL` seconds — a working
-    install keeps saying where it is — and the refusal carries what it did say, since a first
-    install killed here has written no log to point at."""
-    go = require_installer(installed)
-    # The machine job's own port, so an install leaves the job as it is when it already runs.
-    child = subprocess.Popen([str(go), "install", str(root), door],
-                             env={**os.environ, "STEERING_AGENT_PORT": str(port),
-                                  **({"STEERING_NO_GH_ACCOUNT": "1"} if _service else {})},
-                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+def _relayed(argv: list[str], what: str, env: dict | None = None, relay_errors: bool = False) -> tuple[int, str]:
+    """Run `argv`, relaying each line it prints as a continuation of the transcript, and answer its
+    exit and what it said. Bounded by silence, not by total time (#9728): the wait ends only when it
+    has said nothing for `STALL` seconds — a working run keeps saying where it is — and the Stop
+    carries what it did say, since a run killed here may have written no log to point at. Its
+    standard error is relayed too with `relay_errors`; otherwise it is only carried."""
+    child = subprocess.Popen(argv, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     said: list[str] = []
     word = threading.Event()
 
@@ -1264,13 +1320,13 @@ def run_installer(installed: Path, root: Path, door: str, port: int) -> None:
         for line in stream:
             said.append(line)
             word.set()
-            if relay:  # its progress voice, as a continuation of this transcript's `agent` step
+            if relay:  # its progress voice, as a continuation of this transcript's step
                 try:
                     say("", line.removeprefix("agent: ").rstrip())
                 except Exception:  # the relay is cosmetic: a reader that died here would leave the
-                    pass           # pipe undrained, and the installer it blocks be killed as stalled
+                    pass           # pipe undrained, and the run it blocks be killed as stalled
 
-    readers = [threading.Thread(target=read, args=(stream, stream is child.stdout), daemon=True)
+    readers = [threading.Thread(target=read, args=(stream, stream is child.stdout or relay_errors), daemon=True)
                for stream in (child.stdout, child.stderr)]
     for reader in readers:
         reader.start()
@@ -1286,7 +1342,7 @@ def run_installer(installed: Path, root: Path, door: str, port: int) -> None:
                 if word.is_set():
                     continue  # it spoke while we waited: the stall is measured from that word
                 last = "".join(said).strip()[-400:]
-                raise Stop(f"the agent release's installer has said nothing for {STALL:.0f}s"
+                raise Stop(f"{what} has said nothing for {STALL:.0f}s"
                            f" ({f'last saying: {last}' if last else 'it had said nothing'})") from None
             else:
                 break
@@ -1296,8 +1352,20 @@ def run_installer(installed: Path, root: Path, door: str, port: int) -> None:
             child.wait()
         for reader in readers:
             reader.join(timeout=STALL)  # the pipes close with the child; only its own children hold them
-    if child.returncode:
-        raise Stop(f"the agent release's installer failed: {''.join(said).strip()[-400:]}")
+    return child.returncode, "".join(said)
+
+
+def run_installer(installed: Path, root: Path, door: str, port: int) -> None:
+    """The release's own installer — its `2mw2lt install` — so the job is written by the closure
+    it will run rather than by this plugin's copy. A first install downloads the machine's whole
+    tool kit, which takes as long as its link takes, so it is bounded by silence (_relayed)."""
+    go = require_installer(installed)
+    # The machine job's own port, so an install leaves the job as it is when it already runs.
+    code, said = _relayed([str(go), "install", str(root), door], "the agent release's installer",
+                          env={**os.environ, "STEERING_AGENT_PORT": str(port),
+                               **({"STEERING_NO_GH_ACCOUNT": "1"} if _service else {})})
+    if code:
+        raise Stop(f"the agent release's installer failed: {said.strip()[-400:]}")
 
 
 def ensure_agent(root: Path, authority: str, door: str) -> int:
@@ -1707,52 +1775,6 @@ def service_plugin(home: Path) -> None:
     say("plugin", f"{PLUGIN} installed ({claude_home})")
 
 
-def unprovision_plugin(home: Path) -> bool:
-    """The marketplace and plugin this install added to the service user's Claude home, taken out
-    through the CLI that added them; what the record does not name stays. Each step that fails is said
-    and stays recorded for the next run. Whether nothing is left of it."""
-    path = added_plugin_record(home)
-    try:
-        held = json.loads(path.read_text())
-    except FileNotFoundError:
-        return True  # a home this install added nothing to
-    except (OSError, ValueError) as e:
-        say("plugin", f"kept {path}: it cannot be read ({e})")
-        return False
-    held = held if isinstance(held, dict) else {}
-    steps = [(key, args) for key, args in (("plugin", ["plugin", "uninstall", PLUGIN, "--scope", "user"]),
-                                           ("marketplace", ["plugin", "marketplace", "remove", MARKETPLACE[0]]))
-             if held.get(key) is True]
-    if not steps:
-        path.unlink(missing_ok=True)
-        return True
-    claude_home = home / ".claude"
-    claude = shutil.which("claude")
-    if claude is None:
-        say("plugin", f"not removed from {claude_home}: this login has no claude on PATH; run "
-                      + "; ".join(f"`claude {' '.join(a)}`" for _, a in steps) + " as this user")
-        return False
-    env = {**os.environ, "CLAUDE_CONFIG_DIR": str(claude_home)}
-    whole = True
-    for key, args in steps:
-        try:
-            done = subprocess.run([claude, *args], capture_output=True, text=True, timeout=300, env=env)
-            failed = (done.stderr or done.stdout).strip()[-400:] or f"exit {done.returncode}" if done.returncode else None
-        except (OSError, subprocess.SubprocessError) as e:
-            failed = str(e)
-        if failed:
-            whole = False
-            say("plugin", f"`claude {' '.join(args)}` refused: {failed}; it stays recorded in {path}")
-        else:
-            held.pop(key, None)
-            say("plugin", f"{key} removed from {claude_home}")
-    if whole:
-        path.unlink(missing_ok=True)
-    else:
-        path.write_text(json.dumps(held))
-    return whole
-
-
 def hook_python() -> None:
     """The `python3` the wired hooks run meets the floor before any work starts (#9888): the hook
     commands name it bare, so PATH's interpreter — not the one running install — is what install
@@ -2133,6 +2155,17 @@ def end_session(console: str, token: str) -> None:
 
 
 def uninstall(root: Path, machine: bool = False) -> int:
+    # Asked before anything goes. The machine's half needs a release that can take it down, and an
+    # agent left serving no workspace follows no release, so a refusal after the checkout's last
+    # entry went would name a remedy nothing can take. Every record this run decides on is read
+    # whole first, for one that cannot be read says nothing about what it holds.
+    if machine and machine_uninstaller(Path.home()) is None:
+        say("machine", "nothing was removed from this checkout or this machine")
+        return 1
+    for record in (root / checkout_binding.BINDING, root / ".env"):
+        read_record(record)
+    registered()
+    moving(root)
     bound = checkout_binding.id_at(root)
     alias = recorded_alias(root)
     try:
@@ -2165,7 +2198,7 @@ def uninstall(root: Path, machine: bool = False) -> int:
     earlier = [d for d in (move or {}).get("unresolved") or [] if isinstance(d, str)]
     unresolved = []
     for named in dict.fromkeys(d for d in (door, alias, *earlier) if d and d not in owned and held_elsewhere(root, d) is None):
-        if credential.path_for(named).exists():
+        if present(credential.path_for(named)):
             say("credential", f"kept: {named}, which only this checkout's .env names, is not shown by this "
                               "machine's records to be its door; end this machine's admission there from the desk "
                               "if it holds one, then remove its credential by hand")
@@ -2215,8 +2248,11 @@ def _remove_local(root: Path, bound: str | None, held: Path | None) -> None:
             say("agent", f"{stopped} gate run{'s' if stopped != 1 else ''} of this workspace stopped")
         say("agent", f"{bound} deregistered from this machine's agent")
         _remove_checkout_credentials(root)
-        registry = machine_workspaces.directory(Path.home())
-        if not (registry.is_dir() and any(registry.glob("*.json"))):
+        try:
+            last = not registered()
+        except Stop:
+            last = False  # a registry that cannot be read is not shown to be empty
+        if last:
             say("machine", "this was the last workspace this machine's agent served; the job stays, "
                            "serving nothing and following no release — `install.py uninstall --machine` "
                            "takes it down")
@@ -2232,15 +2268,31 @@ def _gate_run_pids(runs: Path) -> list[tuple[int, str]]:
     outlive the workspace they were commissioned for, delivering to a door that now refuses them.
     A pid whose command no longer names a gate run is not one: the kernel reuses pids."""
     pids: list[tuple[int, str]] = []
-    if not runs.is_dir():
-        return pids
-    for record in sorted(runs.glob("*/*/run.json")):
+
+    def listed(d: Path) -> list[Path]:
         try:
-            named = json.loads(record.read_text()).get("pid")
-            pid = int(named[0]) if isinstance(named, list) and named and isinstance(named[0], (int, float)) else 0
-        except (OSError, ValueError, TypeError):
+            return sorted(d.iterdir())
+        except (FileNotFoundError, NotADirectoryError):
+            return []  # nothing there, or a file, which holds no run
+        except OSError as e:
+            say("agent", f"{d} could not be listed, so a gate run under it may still be judging: {e.strerror or e}")
+            return []
+
+    for record in [run / "run.json" for commission in listed(runs) for run in listed(commission)]:
+        try:
+            text = record.read_text()
+        except (FileNotFoundError, NotADirectoryError):
             continue
+        except (OSError, UnicodeDecodeError) as e:
+            say("agent", f"{record} could not be read, so its gate run may still be judging: {e}")
+            continue
+        try:
+            named = json.loads(text).get("pid")
+        except (ValueError, AttributeError):
+            named = None
+        pid = int(named[0]) if isinstance(named, list) and named and isinstance(named[0], (int, float)) else 0
         if pid <= 1:
+            say("agent", f"{record} names no process, so its gate run may still be judging")
             continue
         try:
             looked = subprocess.run(["ps", "-p", str(pid), "-o", "command="], capture_output=True,
@@ -2263,28 +2315,6 @@ def _stop_gate_runs(runs: Path) -> int:
     """Stop the gate runs parked under `runs`, TERM first — a run parks its judges on it (doc 132
     §4.2) — then KILL what a short wait leaves. How many were stopped."""
     return _terminate([pid for pid, _ in _gate_run_pids(runs)])
-
-
-def _stop_gate_runs_by_binary(base: Path) -> int:
-    """The gate runs still running from this machine's release root, stopped wherever their
-    workspaces' checkouts have gone: their pids are found by the binary they run, not by any
-    registry. How many were stopped."""
-    if not base.is_dir():
-        return 0
-    try:
-        looked = subprocess.run(["pgrep", "-f", re.escape(str(base)) + r".*gate-run"], capture_output=True,
-                                text=True, timeout=PROCESS_LOOKUP_TIMEOUT)
-    except (OSError, subprocess.TimeoutExpired) as e:
-        say("machine", f"gate runs from this machine's release could not be looked up, so any may still be judging: {e}")
-        return 0
-    # pgrep exits 1 when nothing matches; any other failure is the lookup's own.
-    if looked.returncode not in (0, 1):
-        say("machine", "gate runs from this machine's release could not be looked up, so any may still be judging: "
-                       f"pgrep exited {looked.returncode}: {looked.stderr.strip()}")
-        return 0
-    found = looked.stdout.split()
-    pids = [pid for pid in (int(n) for n in found if n.isdigit()) if pid != os.getpid() and _alive(pid)]
-    return _terminate(pids)
 
 
 def _terminate(pids: list[int]) -> int:
@@ -2320,476 +2350,80 @@ def _alive(pid: int) -> bool:
         return True   # another user's process: alive, and not ours to stop
 
 
-def unprovision_machine(home: Path) -> bool:
-    """Take this machine's agent down: its jobs, gate runs and proxies stopped, then the places the
-    install and its agent write removed (_take_machine_down), each credential revoked before its file
-    goes as this checkout's was (#10135). The whole act holds the registry's lock, which registering a workspace
-    takes too. A link is removed as the link and never followed into. Whether nothing is left."""
-    where = machine_workspaces.directory(home)
-    config = home / ".config" / "2mw2lt"
-    # What taking the lock makes, which a ~/.config/2mw2lt that is a link must not be left holding.
-    made = [p for p in (where, where / ".lock") if not os.path.lexists(p)]
-    with machine_workspaces.locked(where):
-        left = sorted(p.name.removesuffix(".json") for p in where.glob("*.json"))
-        if left:
-            say("machine", "not taken down: its agent still serves " + ", ".join(left)
-                           + "; uninstall each of their checkouts first")
-            return False
-        return _take_machine_down(home, where, config, made)
-
-
-def _take_machine_down(home: Path, where: Path, config: Path, made: list[Path]) -> bool:
+def machine_uninstaller(home: Path) -> Path | None:
+    """The active release's own `2mw2lt` when it has `uninstall`; None, said with why, when there is
+    none to take this machine's agent down."""
     base = agentjob.root(home)
-    runs = _stop_gate_runs_by_binary(base)
-    if runs:
-        say("machine", f"{runs} gate run{'s' if runs != 1 else ''} still running from this machine's release stopped")
-    _take_down_jobs(home)
-    _take_down_proxies(home)
-    links = _tool_links(home, base)  # read while the release root they point into stands
-    plugin_gone = unprovision_plugin(home)
-    whole = plugin_gone
-    # Both places a credential may be kept are swept before either is touched: the configured one,
-    # and the default one a credential written before it was configured still sits in.
-    default_held, held = config / "credentials", credential.home()
-    external = held if held != default_held else None
-    swept = _sweep_machine_credentials(default_held, lambda _: True)
-    if external is not None:
-        swept = _sweep_machine_credentials(external, _credential_file) and swept
-    removed: list[Path] = []
-
-    def remove(path: Path) -> None:
-        nonlocal whole
-        if not os.path.lexists(path):
-            return
-        why = _remove(path)
-        if why is None:
-            removed.append(path)
-        else:
-            whole = False
-            say("machine", f"not removed: {why}; run this again once it can be")
-
-    for path in (*links, *_machine_paths(home), *_job_backups(home), *_proxy_env_files(home),
-                 *_temp_leftovers(**_temp_roots())):
-        remove(path)
-    kept = _kept_credentials(default_held, lambda _: True)
-    if external is not None:
-        # A configured directory may be shared: only the credentials' own files go, and it only if empty.
-        kept += _kept_credentials(external, _credential_file)
-        for path in _listed(external) or []:
-            if _credential_file(path.name, locks=True) and path.with_suffix(".json") not in kept \
-                    and path.with_suffix(".pending") not in kept:
-                remove(path)
-        with contextlib.suppress(OSError):
-            external.rmdir()
-    if kept:
-        say("machine", "kept: " + ", ".join(str(p) for p in kept) + ", for the reason named above; "
-                       "run this again to revoke and remove it")
-    kept_served = _remove_roots(home, remove)
-    record = added_plugin_record(home)
-    inside = _listed(config)
-    for path in inside or []:
-        if path == where or path == record and not plugin_gone:
-            continue  # the registry goes last; the record of a failed plugin removal names what the next run takes out
-        if path == default_held and any(k.parent == default_held for k in kept):
-            for entry in _listed(default_held) or []:
-                if entry not in kept:
-                    remove(entry)
-            continue
-        remove(path)
-    if inside is None:
-        # A link: removed as one, and nothing it points at is touched but what this run's lock made.
-        if whole and not kept:
-            for path in made:
-                remove(path)
-            remove(config)
-    elif whole:
-        # Held under the lock this whole act took: nothing registered meanwhile, and the lock itself
-        # goes last, with the directory it is in.
-        remove(where)
-        if os.path.lexists(where):
-            whole = False
-            say("machine", f"not removed: {where} stands again, made by a writer that did not wait on its "
-                           "lock; uninstall what it registered, then run this again")
-        elif not _listed(config):
-            remove(config)
-    elif os.path.lexists(where):
-        say("machine", f"not removed yet: {where}, which goes last once everything else has")
-    if removed:
-        say("machine", "removed: " + ", ".join(str(p) for p in removed))
-    return swept and whole and not kept_served
-
-
-def _listed(path: Path) -> list[Path] | None:
-    """The entries of `path` when it is a directory itself — never one a link points at — else None."""
+    current = base / "current"
     try:
-        if not stat.S_ISDIR(os.lstat(path).st_mode):
-            return None
-        return sorted(path.iterdir())
-    except OSError:
+        active = current.resolve(strict=True)
+    except FileNotFoundError:
+        active = None
+    except (OSError, RuntimeError) as e:
+        say("machine", f"not taken down: {current}, the agent's active release, cannot be read ({e}); fix that, "
+                       "then run this again")
         return None
-
-
-def _credential_file(name: str, locks: bool = False) -> bool:
-    """Whether `name` is one a credential is kept under (credential.path_for): a door's hash, as an
-    enrolment, the exchange kept beside it, or, with `locks`, the lock taken on it."""
-    return re.fullmatch(r"[0-9a-f]{16}\.(json|pending" + ("|lock" if locks else "") + ")", name) is not None
-
-
-def _kept_credentials(held: Path, owned) -> list[Path]:
-    """The credentials a sweep of `held` left, read through a link as the sweep did."""
-    if not held.is_dir():
-        return []
-    return sorted(p for p in (*held.glob("*.json"), *held.glob("*.pending")) if owned(p.name))
-
-
-# A hang guard for the served roots' git reads, never a speed bound: a loaded machine stalls one for seconds.
-SERVED_GIT_TIMEOUT = 60
-
-
-def _remove_roots(home: Path, remove) -> bool:
-    """The roots the agent serves from: an install's under ~/served (`<owner>/<repo>`, `w/<id>`) and a
-    join's under ~/joined (`<id>`, beside the join records in `.joins`, which go). Each goes when git
-    shows it holds nothing that exists only here; one that does stays, named with why. An empty
-    directory, or one holding only a `.DS_Store`, goes. Whether any stayed."""
-    kept = _remove_root_tree(home / "served", 2, remove)
-    return _remove_root_tree(home / "joined", 1, remove, data=(".joins",)) or kept
-
-
-def _remove_link(link: Path, remove) -> None:
-    """A link where a root or a directory of them would be: removed as the link, and said, since
-    whatever it points at was not judged."""
-    with contextlib.suppress(OSError):
-        say("machine", f"{link} is a link to {os.readlink(link)}: removed as the link; the roots behind it "
-                       "were not judged")
-    remove(link)
-
-
-def _remove_root_tree(top: Path, depth: int, remove, data: tuple[str, ...] = ()) -> bool:
-    if os.path.islink(top):
-        _remove_link(top, remove)
-        return False
-    entries = _listed(top)
-    if entries is None:
-        return False
-    kept = False
-    for entry in entries:
-        if entry.name in data or entry.name == ".DS_Store":
-            remove(entry)
-        elif depth > 1 and _listed(entry) is not None and not os.path.lexists(entry / ".git"):
-            kept = _remove_root_tree(entry, depth - 1, remove) or kept
-        else:
-            kept = _remove_root(entry, remove) or kept
-    if all(p.name == ".DS_Store" for p in _listed(top) or []):
-        remove(top)
-    return kept
-
-
-def _remove_root(root: Path, remove) -> bool:
-    """One served or joined root removed, or kept and named with why. Whether it was kept."""
-    if os.path.islink(root):
-        _remove_link(root, remove)
-        return False
-    held = _listed(root)
-    if held is not None and all(p.name == ".DS_Store" for p in held):
-        remove(root)
-        return False
-    kept = _served_keeps(root)
-    if kept is None:
-        remove(root)
-        return False
-    why, work = kept
-    remedy = "push or discard what only it holds" if work else "remove it by hand"
-    say("machine", f"kept: {root} ({why}); {remedy}, then run this again")
-    return True
-
-
-# The caller's repository redirections, which would point every read of a root at another repository.
-GIT_REDIRECTIONS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
-                    "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_CEILING_DIRECTORIES")
-
-
-def _served_keeps(root: Path) -> tuple[str, bool] | None:
-    """What `root` holds that exists only here, by git and without the network — changes, ignored files,
-    a stash, or commits that no remote-tracking ref has from any ref or worktree HEAD — naming the path
-    that holds it, and whether it is work to push or discard rather than a file to remove by hand; None
-    when git shows nothing. Whatever git cannot establish is kept."""
-    env = {**{k: v for k, v in os.environ.items() if k not in GIT_REDIRECTIONS}, "GIT_TERMINAL_PROMPT": "0",
-           "GIT_CEILING_DIRECTORIES": str(root.parent), "GIT_OPTIONAL_LOCKS": "0"}
-
-    def git(where: Path, *args: str, ok: tuple[int, ...] = (0,)) -> subprocess.CompletedProcess:
-        done = subprocess.run(["git", "-C", str(where), *args], capture_output=True, text=True,
-                              timeout=SERVED_GIT_TIMEOUT, env=env)
-        if done.returncode not in ok:
-            raise OSError((done.stderr or done.stdout).strip() or f"git {args[0]} exited {done.returncode}")
-        return done
-
-    if _listed(root) is None or not (root / ".git").exists():
-        return "not a git repository", False
-    try:
-        if Path(git(root, "rev-parse", "--show-toplevel").stdout.strip()).resolve() != root.resolve():
-            return "not a git repository", False
-        if git(root, "stash", "list").stdout.strip():
-            return "stash", True
-        for branch in git(root, "for-each-ref", "--format=%(refname:short)", "refs/heads").stdout.split():
-            if int(git(root, "rev-list", "--count", f"refs/heads/{branch}", "--not", "--remotes").stdout.strip() or 0):
-                return f"unpushed commits on {branch}", True
-        heads = []
-        trees = [Path(line.removeprefix("worktree ")) for line in git(root, "worktree", "list", "--porcelain").stdout.splitlines()
-                 if line.startswith("worktree ")]
-        trees = [tree for tree in trees if tree.exists()]
-        common = Path(git(root, "rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip())
-        exclude = common / "info" / "exclude"
-        ours = _exclude_block(exclude.read_text()) if exclude.exists() else set()
-        registered = {tree.resolve() for tree in trees}
-        for tree in trees:
-            if tree.resolve() != root.resolve() and not tree.resolve().is_relative_to(root.resolve()):
-                return f"a worktree outside it at {tree}", False
-            # Named under the root as the caller gave it, not as git resolves it.
-            inside = root / tree.resolve().relative_to(root.resolve())
-            changed = git(tree, "status", "--porcelain", "--ignored=matching", "--untracked-files=all").stdout.splitlines()
-            if changing := next((entry for entry in changed if not entry.startswith("!! ")), None):
-                return f"uncommitted changes at {inside / changing[3:]}", True
-            if ignoring := next((entry for entry in changed
-                                 if not _install_wrote(tree, entry[3:].rstrip("/"), ours, registered)), None):
-                return f"ignored file {inside / ignoring[3:].rstrip('/')}", False
-            # An unborn HEAD names no commit; any other failure to resolve it is git's, and keeps.
-            head = git(tree, "rev-parse", "--verify", "-q", "HEAD", ok=(0, 1)).stdout.strip()
-            heads += [head] if head else []
-        if int(git(root, "rev-list", "--count", "--all", *heads, "--not", "--remotes").stdout.strip() or 0):
-            return "commits no remote has, on a tag or another ref", True
-    except (OSError, ValueError, subprocess.TimeoutExpired) as e:
-        return f"git could not read it: {e}", False
-    return None
-
-
-# What install and its hooks write into a checkout, which a served root may hold and still go: the
-# LOCAL_FILES but the sessions' worktrees, each of which is a worktree judged on its own.
-INSTALL_WRITES = tuple(f for f in LOCAL_FILES if f != ".claude/worktrees")
-
-
-def _install_wrote(tree: Path, ignored: str, ours: set[str], registered: set[Path]) -> bool:
-    """Whether an ignored path in a served root is the install's own: named in the exclude block it
-    wrote, one of the files it writes, and holding nothing it did not put there — a `.env` of its
-    lines alone, a settings file of its hooks alone, a lock never written, a worktrees directory of
-    registered worktrees alone."""
-    if ignored not in ours:
-        return False
-    path = tree / ignored
-    # Anything that cannot be read as what the install writes is not the install's: a settings file
-    # of another shape fails here as well as one that does not parse.
-    try:
-        if ignored == ".env":
-            return all(not line.strip() or assigned(line)[0] in ("STEERING_DOOR", "STEERING_AUTHORITY", "STEERING_AGENT_PORT")
-                       for line in path.read_text().splitlines())
-        if ignored == ".claude/settings.local.json":
-            import hooks
-            return not any(hooks.strip(hooks.load(path)).values())
-        if ignored == ".claude/.settings.local.json.lock":
-            return path.lstat().st_size == 0
-        if ignored == ".claude/worktrees":
-            children = _listed(path)
-            return children is not None and all(child.resolve() in registered for child in children)
-    except Exception:
-        return False
-    return ignored in INSTALL_WRITES
-
-
-def _machine_paths(home: Path) -> list[Path]:
-    """The agent's places in this login's home outside ~/.config/2mw2lt: the release root (releases,
-    current, tools, mirrors, environments), the agent's data, the OpenCode workers' records, its state
-    under ~/.local/state and $XDG_STATE_HOME (policies, forge logins and tokens, performance, build
-    cache, ACP hosts, keyed homes; the logs under systemd) and a rehearsal's restore there, its logs
-    under launchd, and the usage cache."""
-    states = dict.fromkeys([home / ".local" / "state", Path(os.environ.get("XDG_STATE_HOME") or home / ".local" / "state")])
-    cache = Path(os.environ.get("XDG_CACHE_HOME") or home / ".cache")
-    return [agentjob.root(home), home / ".local" / "share" / "2mw2lt",
-            home / ".local" / "share" / "opencode" / "steering-workers",
-            *(state / name for state in states for name in ("2mw2lt", "2mw2lt-rehearsal")),
-            agentjob.log_directory(home), cache / "unlimited"]
-
-
-# The jobs this install and its agent write, by name (agentjob, follow/job.go, the proxies): the
-# machine's, the updater's, an older install's per workspace, and the claude-code-proxy instances.
-OWNED_JOB = re.compile(r"(com\.2mw2lt\.(agent|steering)([.-][\w.-]*)?|(com\.2mw2lt\.)?claude-code-proxy(-[0-9]+)?)"
-                       r"\.(plist|service)")
-
-
-def _job_backups(home: Path) -> list[Path]:
-    """The backups of those jobs, found by their names whether or not their job is still there."""
-    found = []
-    for jobs in dict.fromkeys([agentjob.jobs_directory(home), home / ".config" / "systemd" / "user"]):
-        for path in _listed(jobs) or []:
-            job, dot, rest = path.name.partition(".bak")
-            if dot and OWNED_JOB.fullmatch(job):
-                found.append(path)
-    return found
-
-
-# The line by which a claude-code-proxy instance's env file is the agent's own (codexproxies.marker):
-# a person's file of the same name, without it, stays.
-PROXY_ENV_MARK = "# Written by the 2mw2lt agent (#8623)"
-
-
-def _proxy_env_files(home: Path) -> list[Path]:
-    """The agent's ~/.config/claude-codex[-N].env files, found by name and mark whether or not their
-    instance's unit is still there."""
-    found = []
-    for path in _listed(home / ".config") or []:
-        if re.fullmatch(r"claude-codex(-[0-9]+)?\.env", path.name) and not path.is_symlink():
-            with contextlib.suppress(OSError, UnicodeDecodeError):
-                if PROXY_ENV_MARK in path.read_text():
-                    found.append(path)
-    return found
-
-
-def _temp_roots() -> dict:
-    """Where the agent's scratch is made (machine/internal/confine, pane), as it chooses them."""
-    darwin = sys.platform == "darwin"
-    shared = Path("/private/var/tmp" if darwin else "/tmp")
-    return {"uid": os.getuid(), "scratch": Path(os.environ.get("TMPDIR") or shared), "shared": shared,
-            "runs": Path("/private/tmp" if darwin else "/tmp"), "darwin": darwin}
-
-
-def _temp_leftovers(uid: int, scratch: Path, shared: Path, runs: Path, darwin: bool) -> list[Path]:
-    """This user's scratch the agent keeps in the temporary directories: the gate runs' records and,
-    on macOS, their run directories, each run's socket directory and the pane locks."""
-    found = [scratch / f"2mw2lt-gate-records-{uid}"] + ([shared / f"2mw2lt-gates-{uid}"] if darwin else [])
-    for where, pattern in ((runs, "2mw2lt-run-*"), (scratch, "2mw2lt-pane-*.lock")):
-        with contextlib.suppress(OSError):
-            found += [p for p in sorted(where.glob(pattern)) if p.lstat().st_uid == uid]
-    return [p for p in found if os.path.lexists(p)]
-
-
-def _remove(path: Path) -> str | None:
-    """Remove `path` — a link itself, never what it points at; a directory with all it holds — and
-    say why it still stands, or None once it is gone."""
-    failed: list[str] = []
-    try:
-        if path.is_symlink() or not path.is_dir():
-            path.unlink(missing_ok=True)
-        else:
-            shutil.rmtree(path, onexc=lambda _f, at, e: failed.append(f"{at}: {e.strerror or e}"))
-    except OSError as e:
-        failed.append(f"{path}: {e.strerror or e}")
-    if os.path.lexists(path):
-        return failed[0] if failed else f"{path}: it is still there"
-    return None
-
-
-# The updater's own job, beside the agent's (follow/job.go): a transient unit under systemd, a
-# plist under launchd. Stopping the agent's job does not stop it, so a decommission must.
-UPDATE_LABEL = "com.2mw2lt.agent-update"
-
-
-def _take_down_jobs(home: Path) -> None:
-    """Stop the machine's agent jobs and take their files with them: the machine job, the
-    updater's, and any an install older than the registry left per workspace. A job left loaded
-    would start the agent again at the next login, serving a registry that names nothing."""
-    jobs = agentjob.jobs_directory(home)
-    labels = {agentjob.MACHINE_LABEL, UPDATE_LABEL}
-    for path, document in agentjob.steering_jobs(jobs):
-        labels.add(str((document or {}).get("Label") or path.stem))
-    domain = agentjob.launch_domain()
-    said: list[str] = []
-    for label in sorted(labels):
-        loaded = agentjob.loaded(domain, label)
-        if loaded:
-            agentjob.stop(domain, label)
-            try:
-                agentjob.wait_unloaded(domain, label)
-            except RuntimeError as e:
-                say("machine", f"{label} did not stop in time ({e}); it may still be running")
-        if agentjob.init_system() == "systemd":
-            agentjob.command(["disable", "--now", f"{label}.service"])
-            agentjob.command(["daemon-reload"])
-        path = agentjob.job_path(jobs, label)
-        held = path.exists()
-        path.unlink(missing_ok=True)
-        if loaded or held:
-            said.append(label)
-    if said:
-        say("machine", "the agent jobs " + ", ".join(said) + " stopped and removed")
-
-
-def _take_down_proxies(home: Path) -> None:
-    """The claude-code-proxy instances the agent kept, one per Codex login (#8623): their units
-    stopped and removed; their env files (_proxy_env_files) and the wrappers under the launcher root
-    go with the rest. A wrapper a person built by hand — under /usr/local/bin, before the pass owned
-    them — is theirs and is only named."""
-    config = home / ".config"
-    units = config / "systemd" / "user" if agentjob.init_system() == "systemd" else agentjob.jobs_directory(home)
-    named = re.compile(r"^claude-code-proxy(-[0-9]+)?\.service$"
-                       if agentjob.init_system() == "systemd" else r"^com\.2mw2lt\.claude-code-proxy(-[0-9]+)?\.plist$")
-    stopped: list[str] = []
-    for unit in sorted(units.glob("claude-code-proxy*.service" if agentjob.init_system() == "systemd"
-                                  else "com.2mw2lt.claude-code-proxy*.plist")):
-        if not named.fullmatch(unit.name):
-            continue
-        label = unit.name.removesuffix(".service") if agentjob.init_system() == "systemd" else unit.name.removesuffix(".plist")
-        if agentjob.init_system() == "systemd":
-            agentjob.command(["disable", "--now", unit.name])
-            agentjob.command(["daemon-reload"])
-        else:
-            domain = agentjob.launch_domain()
-            agentjob.stop(domain, label)
-        unit.unlink(missing_ok=True)
-        stopped.append(label)
-    if stopped:
-        say("machine", "the claude-code-proxy instances " + ", ".join(stopped) + " stopped and removed; "
-                       "the Codex sign-ins themselves are the person's and stay")
-    hand_kept = sorted(p.name for p in Path("/usr/local/bin").glob("claude-codex*")) \
-        if Path("/usr/local/bin").is_dir() else []
-    if hand_kept:
-        say("machine", "wrappers a hand built stay: " + ", ".join(hand_kept))
-
-
-def _tool_links(home: Path, base: Path) -> list[Path]:
-    """The session-kit links the tools kit placed in ~/.local/bin, each pointing into the agent's
-    root (agent-tools.sh): a person's own install of the same name, or a link to somewhere else,
-    is not one."""
-    inside = os.path.realpath(base) + os.sep
-    return [held for held in _listed(home / ".local" / "bin") or []
-            if held.is_symlink() and os.path.realpath(held).startswith(inside)]
-
-
-def _sweep_machine_credentials(held: Path, owned) -> bool:
-    """Each credential this machine still holds under `held` (those whose names `owned` accepts) for a
-    workspace no checkout names any more, revoked before its file goes as this checkout's was (#10135);
-    one that will not revoke stays, for a copy of it held elsewhere could still renew, and deleting it
-    would hide that. Whether none is left live on the platform."""
-    clean = True
-    if not held.is_dir():
-        return True
-    # An exchange kept unanswered is ended with the enrolment it was for, or alone.
-    for p in sorted({f.with_suffix(".json") for f in (*held.glob("*.json"), *held.glob("*.pending"))
-                     if owned(f.name)}):
+    marker = base / "uninstalled"   # activate.Uninstalled
+    kept = None
+    if active is None:
         try:
-            ended = credential.end(p, anyone=True, keep_unrevoked=True)
-        except credential.LockRefused as e:
-            clean = False
-            say("credential", f"kept {p.name}: {e}, so it was neither revoked nor removed; run this again")
-            continue
-        for o in ended.files:
-            if o.kept is not None:
-                clean = False
-                why = ("; a copy of it held elsewhere could still renew, so it is left to be named"
-                       if o.refused is not None else "")
-                say("credential", f"kept {o.path.name}: {o.kept}{why}")
-            else:
-                say("credential", f"{o.path.name} {o.revoked or 'not asked of coordination'} and removed")
-    return clean
+            kept = marker.read_text(errors="replace").splitlines()
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            kept = [f"(the marker cannot be read: {e})"]
+    if kept is not None:
+        say("machine", f"not taken down: an earlier uninstall already took the agent's release down and kept what "
+                       f"{marker} lists, below; no release is left to run it again, so deal with each by hand")
+        for line in kept:
+            if line.strip():
+                say("", line)
+        say("machine", f"once each is dealt with, then remove {base}")
+        return None
+    if active is None or active.parent != (base / "releases").resolve():
+        say("machine", f"not taken down: there is no agent release under {base}, so nothing here can take it "
+                       "down; let the agent follow the current release first, then run this again")
+        return None
+    go = go_uninstaller(active)
+    if go is None:
+        say("machine", f"not taken down: the agent release at {active} does not answer `uninstall` with its own "
+                       "usage line; let the agent follow the current release first, then run this again")
+    return go
+
+
+def unprovision_machine(home: Path) -> bool:
+    """Take this machine's agent down through the active release's own `2mw2lt uninstall`: the
+    closure that runs the agent is the one that takes it down, on launchd and systemd alike. The
+    verb refuses by itself while the registry still serves a workspace. Whether it exited 0. The
+    release is asked again here: the agent may have followed another since `uninstall` asked."""
+    go = machine_uninstaller(home)
+    if go is None:
+        return False
+    say("machine", f"taking this machine's agent down with {go} uninstall")
+    try:
+        code, _ = _relayed([str(go), "uninstall"], "the agent release's uninstall", relay_errors=True)
+    except Stop as e:
+        say("machine", f"not taken down: {e}")
+        return False
+    return code == 0
 
 
 def _remove_checkout_credentials(root: Path) -> None:
     """The credentials a bound checkout held: the per-session enrollment records every harness
     shares (hooks.tokens_directory), the observe token a local wiring copied in, and the Codex
     forge rule naming this checkout's launcher. A checkout no binding places keeps whatever it
-    holds, and the daemon's own workspace keeps its own tokens (hooks.is_daemon_workspace) — its
-    forge rule still goes, for the launcher it names goes with the uninstall."""
+    holds, and the daemon's own workspace keeps its own tokens (hooks.daemon_workspace), as does one
+    that cannot be told from it — its forge rule still goes, for the launcher it names goes with
+    the uninstall."""
     import codex_rules
     import hooks
     removed: list[str] = []
-    if not hooks.is_daemon_workspace(root):
+    daemon = hooks.daemon_workspace(root)
+    if daemon is None:
+        say("credential", f"kept {root / '.claude' / 'steering-tokens'} and this checkout's hook tokens: whether it is "
+                          "the daemon's own workspace, whose tokens are the authority's, cannot be told; remove "
+                          "them by hand if it is not")
+    elif not daemon:
         tokens = root / ".claude" / "steering-tokens"
         if tokens.is_dir():
             shutil.rmtree(tokens, ignore_errors=True)

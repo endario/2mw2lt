@@ -584,13 +584,19 @@ def installed_door(workspace: Path) -> str | None:
     return next((l.strip().split("=", 1)[1] for l in lines if l.strip().startswith("STEERING_DOOR=")), None)
 
 
-def is_daemon_workspace(workspace: Path) -> bool:
-    """The workspace the daemon runs from, whose `.claude` holds the canonical tokens rather than
-    a copy. `copy_tokens` will not write there; nothing here may delete from there."""
+def daemon_workspace(workspace: Path) -> bool | None:
+    """Whether `workspace` is the one the daemon runs from, whose `.claude` holds the canonical tokens
+    rather than a copy; None when that cannot be told, which a caller that deletes reads as yes."""
     try:
         return (workspace_root() / ".claude").resolve() == (Path(workspace) / ".claude").resolve()
-    except OSError:
-        return False
+    except Exception:
+        return None
+
+
+def is_daemon_workspace(workspace: Path) -> bool:
+    """`daemon_workspace`, told for certain. `copy_tokens` will not write there; nothing here may
+    delete from there."""
+    return daemon_workspace(workspace) is True
 
 
 def uninstall(workspace: Path) -> Path:

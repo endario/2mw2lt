@@ -275,7 +275,7 @@ class Server:
     def keeper(self) -> None:
         """The module's timing, as a poll: hold the claim, start the hold once connect mints a
         session, end it when the session is gone, retry the curable ends on the module's
-        backoff. A stopped hold stays stopped: the session is told the remedy.
+        backoff. A stopped hold is held again only by a later connect, the remedy it names.
 
         Nothing but stopping ends it (#7303): it alone holds the stream again, so a turn that
         raises is logged with its cause and the next turn runs. A lookup that raised is no
@@ -297,10 +297,10 @@ class Server:
             except OSError:
                 pass
         state = self.hold_state.get("state")
-        if state == "stopped":
+        if state == "stopped" and holder.connected_at(self.ws, self.psession) in (None, self._last_connect_at):
             self.stopping.wait(KEEP_S)
             return wait
-        if not self.session:
+        if state == "stopped" or not self.session:
             # the connect record changes without a subprocess: connect.py writes it the
             # moment it binds, and only then is a name worth asking for. A record that
             # never lands (a connect from before this server started, on a machine whose
@@ -316,6 +316,8 @@ class Server:
                     self._last_connect_at = at
                 if named:
                     with self.lock:
+                        if named != self.session:
+                            self.pending, self.inform, self.read = [], [], []
                         self.session = named
                     self.child_gen += 1
                     self.start_hold(self.child_gen)
