@@ -386,10 +386,15 @@ That is the whole of leaving: removing this machine from a workspace is a plain 
 no flag, and the workspace keeps serving its other machines.
 
 With `--machine`, once no workspace is left on this machine, it also takes the machine's agent
-down: its jobs (the agent's and the updater's), its release root and tools kit, the keys, worker
-credentials, logs and claude-code-proxy instances it provisioned, the session-kit links it placed
-in `~/.local/bin`, and any credentials left for workspaces whose checkouts are gone — each
-revoked on the platform before its file goes. Wrappers a person built by hand stay, named. It
+down. It stops the agent's jobs, gate runs and claude-code-proxy instances, revokes each
+credential on the platform before its file goes, and removes the jobs and their backups, the
+release root and tools kit, the agent's data, state, cache and logs, its temporary scratch, the
+session-kit links in `~/.local/bin`, the roots under `~/served` and `~/joined`, and
+`~/.config/2mw2lt`. What can stay, each named, with the run failing until it is dealt with and
+run again: a credential whose revocation failed; a served or joined root holding changes, ignored
+files, a stash, unpushed commits or a worktree outside it, or something that is not a repository;
+a path whose removal failed. Commits only a reflog holds, and an initialized submodule's own state,
+are not read: they go with their root. Wrappers a person built by hand stay, named. It
 refuses while the machine's agent still serves another workspace: uninstall that one's checkout
 first. A plain `uninstall` that leaves the machine's agent serving nothing says when `--machine`
 is the next step.

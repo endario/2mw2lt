@@ -204,8 +204,8 @@ hear first — see [Read the blocked-on line, the ledger and escalations](#read-
   busily it writes, once per engagement. Ask it what it is doing; the brief that never asked it to
   announce is the one to fix.
 - **`push-quiet`**, a signal: a card the session executes and has not said done for, merged or not,
-  last moved 90 minutes ago (`signals.push_quiet.*`), once per card and quiet spell. Routed
-  `escalate`, the default, the session was told at 45 minutes and you hear it only if nothing moved
+  last moved 30 minutes ago (`signals.push_quiet.*`), once per card and quiet spell. Routed
+  `escalate`, the default, the session was told at 15 minutes and you hear it only if nothing moved
   the card since. Moved is the
   session's newest act on it, named in `progress_kind`: a branch claimed, a push heard, a gate it
   commissioned, a checkpoint or an announce bound to the card, a wait for it registered or come due

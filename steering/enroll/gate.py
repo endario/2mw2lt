@@ -320,7 +320,7 @@ def go_gate(ws: Path, session: str, flags, kind: str, what: str, extra: dict, re
         body["fast"] = True
     this = retry_id or occurrence()
     print(f"id {this}", file=sys.stderr)
-    uncertain, lever, request_ended = False, "", False
+    uncertain, lever, request_ended, refused = False, "", False, False
     try:
         answer = session_routes.write("/gates", body, this, session_routes.SESSION_CARRIER, token)
         # Awaiting records the request, not yet a round pinned to an observed head.
@@ -344,7 +344,7 @@ def go_gate(ws: Path, session: str, flags, kind: str, what: str, extra: dict, re
         else:
             uncertain, reply = True, refusal.retry("Go answered the commission without naming it")
     except session_routes.Refused as e:
-        uncertain = not session_routes.settled(e)
+        uncertain, refused = not session_routes.settled(e), True
         holding = _commission_id(e.detail) if e.code in ("already-commissioned", "queued-already") else None
         if holding:
             # A first reply that was lost leaves the commission made: Go names it, so its status can be read.
@@ -359,7 +359,7 @@ def go_gate(ws: Path, session: str, flags, kind: str, what: str, extra: dict, re
     if uncertain:
         # Go answers the same key with the commission it made, or makes it once if it never arrived.
         print(f"the commission may have landed: send it again with --retry={this} to learn which", file=sys.stderr)
-    return 1 if request_ended or reply.startswith("REJECTED") else 0
+    return 1 if request_ended or refused or reply.startswith("REJECTED") else 0
 
 
 # How many pages of a pull request's gates a read walks, so a cursor that repeats cannot loop.
@@ -616,7 +616,7 @@ def go_carry(ws: Path, session: str, flags, pr: int, retry_id: str | None) -> in
     waited_until = time.monotonic() + CARRY_UNOBSERVED_WAIT
     while True:
         print(f"id {this}", file=sys.stderr)
-        uncertain = False
+        uncertain, refused = False, False
         try:
             answer = session_routes.write("/gates/carries", body,
                                          this, session_routes.SESSION_CARRIER, token)
@@ -635,7 +635,7 @@ def go_carry(ws: Path, session: str, flags, pr: int, retry_id: str | None) -> in
                 sleep(CARRY_UNOBSERVED_POLL)
                 this = occurrence()
                 continue
-            uncertain = not session_routes.settled(e)
+            uncertain, refused = not session_routes.settled(e), True
             if not uncertain and e.code == "carry-head" and "holds the pass already" in (e.detail or ""):
                 # The pass already covers this head, most often the platform's own carry of a pure
                 # merge: the thing this send asked for holds, so nothing is refused (#9022).
@@ -655,7 +655,7 @@ def go_carry(ws: Path, session: str, flags, pr: int, retry_id: str | None) -> in
     print(display_reply(reply))
     if uncertain:
         print(f"the carry may have landed: send it again with --retry={this} to learn which", file=sys.stderr)
-    return 1 if reply.startswith("REJECTED") else 0
+    return 1 if refused or reply.startswith("REJECTED") else 0
 
 
 def observed_head(detail: str) -> str | None:

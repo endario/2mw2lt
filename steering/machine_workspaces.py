@@ -141,9 +141,22 @@ def locked(where: Path):
     fd = os.open(where / ".lock", os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX)
+        # `uninstall --machine` holds this lock for its whole act and removes the registry, its lock
+        # among it, last: a writer that waited out that act holds a lock no other writer can see.
+        try:
+            same = os.path.samestat(os.fstat(fd), os.lstat(where / ".lock"))
+        except FileNotFoundError:
+            same = False
+        if not same:
+            raise Removed(f"{where} was removed while this waited for its lock: this machine was uninstalled "
+                          "meanwhile; install again")
         yield
     finally:
         os.close(fd)
+
+
+class Removed(OSError):
+    """The registry, removed by `uninstall --machine` while a writer waited on its lock."""
 
 
 def write(where: Path, authority: str, entry: Entry) -> Path:
