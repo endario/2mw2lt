@@ -6024,6 +6024,7 @@ MovingRead = typing.TypedDict("MovingRead", {
     "resting": "list[MovingSession] | None",
     "parked": "int",
     "accounts": "list[MovingAccount] | None",
+    "may_write": "bool",
 })
 
 # MovingSession is one enrolled session: who it is, what it runs on, how it stands and since when,
@@ -7509,12 +7510,13 @@ RetireRecord = typing.TypedDict("RetireRecord", {
 
 # SessionOrigin is where a session epoch runs and what launched it (#5026), read from its launch
 # and its current incarnation's targeting record. LaunchedBy is nil when no launch started it;
-# Tmux and VSCode are nil where no current record says the session runs there.
+# Tmux, VSCode and App are nil where no current record says the session runs there.
 SessionOrigin = typing.TypedDict("SessionOrigin", {
     "launched_by": "OriginLauncher | None",
     "provenance": "str",
     "tmux": "OriginTmux | None",
     "vscode": "OriginVSCode | None",
+    "app": "typing.NotRequired[OriginApp | None]",
 })
 
 # OriginLauncher is who asked for the launch: the seat or a goal's steward, by its session's name,
@@ -7536,6 +7538,12 @@ OriginTmux = typing.TypedDict("OriginTmux", {
 # OriginVSCode is the VS Code a session runs in, by the base name of its user data directory.
 OriginVSCode = typing.TypedDict("OriginVSCode", {
     "app": "str",
+})
+
+# OriginApp is the desktop app a session runs under, by its bundle identifier, as its machine's
+# agent read it off the session's process chain: one of AppBundles.
+OriginApp = typing.TypedDict("OriginApp", {
+    "bundle": "str",
 })
 
 # SessionVitals is what a session epoch's latest reading says of it (#4756). ObservedAt is when its
@@ -7992,6 +8000,7 @@ TargetingRecord = typing.TypedDict("TargetingRecord", {
     "user_data_dir": "typing.NotRequired[str]",
     "app_pid": "typing.NotRequired[int]",
     "tmux_attached": "typing.NotRequired[bool | None]",
+    "app_bundle": "typing.NotRequired[str]",
 })
 
 TargetingAnswer = typing.TypedDict("TargetingAnswer", {

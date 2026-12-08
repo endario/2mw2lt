@@ -47,11 +47,41 @@
         "recorded",
         "history",
         "spends-signin",
-        "frames-by-tool"
+        "frames-by-tool",
+        "brain-role"
       ],
       "session_env": [
         "CODEX_THREAD_ID",
         "CODEX_SESSION_ID"
+      ],
+      "model_efforts": [
+        {
+          "model": "gpt-6.2-sol",
+          "efforts": [
+            "low",
+            "medium",
+            "high",
+            "xhigh"
+          ]
+        },
+        {
+          "model": "gpt-6.2-astra",
+          "efforts": [
+            "low",
+            "medium",
+            "high",
+            "xhigh"
+          ]
+        },
+        {
+          "model": "gpt-6.1-terra",
+          "efforts": [
+            "low",
+            "medium",
+            "high",
+            "xhigh"
+          ]
+        }
       ],
       "efforts": [
         "low",
