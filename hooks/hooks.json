@@ -96,6 +96,17 @@
         ]
       }
     ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if [ -z \"${PLUGIN_ROOT:-}\" ] || [ -n \"${CLAUDE_PROJECT_DIR:-}\" ]; then exit 0; fi; exec \"${STEERING_PYTHON:-python3}\" \"${PLUGIN_ROOT}/steering/enroll/codex_pending.py\"",
+            "timeout": 3
+          }
+        ]
+      }
+    ],
     "UserPromptSubmit": [
       {
         "hooks": [

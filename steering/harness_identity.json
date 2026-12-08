@@ -45,6 +45,7 @@
       "can": [
         "launch",
         "recorded",
+        "history",
         "spends-signin",
         "frames-by-tool"
       ],

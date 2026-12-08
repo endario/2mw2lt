@@ -298,6 +298,7 @@ TOOLS = {
     ]},
     "armed": {"bare": False, "forms": [{"topic": None, "usage": "[--help]", "example": "armed --help"}]},
     "codex_observe": {"bare": False, "forms": [{"topic": None, "usage": "[--help]", "example": "codex_observe --help"}]},
+    "codex_pending": {"bare": False, "forms": [{"topic": None, "usage": "[--help]", "example": "codex_pending --help"}]},
     "container_guard": {"bare": False, "forms": [{"topic": None, "usage": "[--help]", "example": "container_guard --help"}]},
     "decide": {"bare": False, "forms": [{"topic": None, "usage": "[--help]", "example": "decide --help"}]},
     "delete_guard": {"bare": False, "forms": [{"topic": None, "usage": "[--help]", "example": "delete_guard --help"}]},
