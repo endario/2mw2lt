@@ -88,10 +88,16 @@ def common_root(anchor: Path, timeout: float | None = None) -> Path:
     common = _common_dir(anchor, timeout)
     if common is not None:
         return common.parent
+    env = {name: value for name, value in os.environ.items() if name not in _REDIRECTIONS}
     out = subprocess.run(["git", "-C", str(anchor), "rev-parse", "--path-format=absolute", "--git-common-dir"],
-                         capture_output=True, text=True, check=True, timeout=timeout)
+                         capture_output=True, text=True, check=True, timeout=timeout, env=env)
     return Path(out.stdout.strip()).parent
 
+
+# Inherited from a caller, as from git itself in a linked worktree, these answer for the caller's
+# repository instead of the directory asked about (#12254). `gitenv` in machine/ drops the same.
+_REDIRECTIONS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
+                 "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_CEILING_DIRECTORIES")
 
 # Each changes where git looks or what it accepts, so a lookup that honours none is asked of git.
 _GIT_ENV = ("GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_CEILING_DIRECTORIES",

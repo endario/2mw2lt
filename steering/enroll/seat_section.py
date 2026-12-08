@@ -75,12 +75,15 @@ def live_burns(items: list[dict], now: datetime) -> list[str]:
 def go_read(path: str, flags: dict[str, str]) -> tuple[str, dict] | None:
     """(This session's name, Go's answer to `path` on its own carrier); None when the read did not
     answer."""
+    import door
     import session_routes
+    ws = None
     try:
         ws = connect.required_workspace_root(connect.project_dir(), timeout=2.0)
         session, token = connect.own_enrolment(ws, connect.provider_session(flags))
         return session, session_routes.get(path, token)
-    except (connect.Refused, session_routes.Refused, session_routes.Unsent):
+    except (connect.Refused, session_routes.Refused, session_routes.Unsent) as why:
+        door.record("seat_section", f"{path} was not read: {why}", ws)
         return None
 
 

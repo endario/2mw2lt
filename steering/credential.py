@@ -14,6 +14,7 @@ import dataclasses
 import errno
 import fcntl
 import hashlib
+import itertools
 import json
 import os
 import threading
@@ -283,11 +284,19 @@ def entry_for(url: str) -> Path | None:
     if enroll_dir not in sys.path:
         sys.path.insert(0, enroll_dir)
     from door import split
-    for p in sorted(home().glob("*.json")) if home().is_dir() else []:
-        d = _read(p)
-        if d is None:
-            continue
-        door = d["door"].rstrip("/")
+    files = sorted(home().glob("*.json")) if home().is_dir() else []
+
+    def doors(former: bool):
+        for p in files:
+            d = _read(p)
+            if d is None or not isinstance(d.get("door"), str):
+                continue
+            for door in (former_doors(d) if former else [d["door"].rstrip("/")]):
+                yield p, door
+
+    # A door a move left keeps the lineage it carried for a stream still addressed there, never
+    # ahead of an enrolment the door itself holds: those are read only when no enrolment matches.
+    for p, door in itertools.chain(doors(False), doors(True)):
         if not (url == door or url.startswith(door + "/")):
             continue
         root, workspace = split(door)
@@ -301,6 +310,57 @@ def entry_for(url: str) -> Path | None:
             continue
         return p
     return None
+
+
+def _origin(url: str) -> tuple[str, str]:
+    parts = urllib.parse.urlsplit(url)
+    return parts.scheme.lower(), parts.netloc.lower()
+
+
+def _workspace_door(url: object) -> str | None:
+    """`url` without a trailing slash when it is a workspace's door, else None."""
+    if not isinstance(url, str) or not url:
+        return None
+    import sys
+    enroll_dir = str(Path(__file__).resolve().parent / "enroll")
+    if enroll_dir not in sys.path:
+        sys.path.insert(0, enroll_dir)
+    from door import split
+    try:
+        _origin(url)
+        return url.rstrip("/") if split(url.rstrip("/"))[1] is not None else None
+    except (ValueError, SystemExit):
+        return None
+
+
+def history(d: dict) -> tuple[list[str], int]:
+    """The doors a move carried this lineage from, oldest first, and how many of its recorded former
+    doors are not workspace doors at all. A move changes a door's path alone, so a recorded door on
+    another origin than the lineage's own is none of them; one bad entry is skipped, never taken as
+    the whole history's answer."""
+    door = _workspace_door(d.get("door"))
+    if door is None:
+        return [], 0
+    named, malformed = [], 0
+    if isinstance(d.get("formerly"), list):
+        named = list(d["formerly"])
+    elif "formerly" in d:
+        malformed += 1
+    if "moved_from" in d:
+        named.append(d["moved_from"])
+    out: list[str] = []
+    for w in named:
+        was = _workspace_door(w)
+        if was is None:
+            malformed += 1
+        elif _origin(was) == _origin(door) and out[-1:] != [was]:
+            out.append(was)
+    return out, malformed
+
+
+def former_doors(d: dict) -> list[str]:
+    """The doors a move carried this lineage from, oldest first (`history`)."""
+    return history(d)[0]
 
 
 def transport_for_url(url: str) -> str:

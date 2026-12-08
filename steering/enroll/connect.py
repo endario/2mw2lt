@@ -817,7 +817,7 @@ def toolchain_line(environ, home: Path) -> str | None:
     its environment lacks them: a launched worker is given them by its launch, a session a person
     opened by hand is not, and its own `go` may be one the fixture refuses."""
     env = home / ".local" / "share" / "2mw2lt-agent" / "tools" / "env"
-    if environ.get("COORDINATION_PG_PREFIX") or not env.is_file():
+    if not env.is_file() or all(environ.get(k) for k in ("COORDINATION_PG_PREFIX", "COORDINATION_CADDY", "GOTOOLCHAIN")):
         return None
     return f"toolchain: . {shlex.quote(str(env))} before running coordination's guards"
 

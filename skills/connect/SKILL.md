@@ -358,7 +358,7 @@ For a proposal the brain should triage:
 `registered: ask …` means the question is registered, not answered. The answer returns as a
 directive naming the console user who gave it. Post the ruling's words and date on the issue
 it decides. If unanswered after an hour, raise the same question through your harness's user
-question tool.
+question tool, unless you hold the seat.
 
 Rollouts are the brain's decision: send it the rollout needed, its proving check and your
 recommendation, rather than an owner ask.

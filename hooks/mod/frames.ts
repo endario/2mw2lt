@@ -634,7 +634,7 @@ export const SEAT_TOOLS: Record<string, SeatTool> = {
     build: a => ({ client: 'say', stdin: `answer: token @lease ${str(a, 'episode')} ${str(a, 'verdict')} because ${str(a, 'because')}` }),
   },
   say: {
-    description: 'Seat only: speak to the owner on the Direct line, as the brain: first, again, or about a say they sent. Each call is one message. Never to answer a frame: reading one acknowledged it, and a snapshot is answered with the answer tool.',
+    description: 'Seat only: speak to the owner on the Direct line, as the brain: first, again, or about a say they sent. Each call is one message. Never to acknowledge a frame: reading one did that, and a snapshot is answered with the answer tool. A say carrying a directive is a request, open until you name its id in request.',
     fields: { text: text('What you say.'), request: word('The id of the owner\'s say this is about, if it is about one.') },
     required: ['text'],
     build: a => ({ client: 'reply',

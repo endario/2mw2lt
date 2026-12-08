@@ -72,7 +72,8 @@ The Claude Code module counts pending informs in its quiet status line. Signal c
 setting change affects future notices. The session kick and cache-warm stay `act`; the snapshot is `act` only when
 something waits on the seat.
 
-Reading acknowledges the frames handed over; no reply is owed. When a turn changes nothing the
+Reading acknowledges the frames handed over; no reply is owed, save to a say carrying `directive`,
+a member's request. When a turn changes nothing the
 owner knows, end with no closing text on Claude Code. Where the harness requires text, emit only
 `NO_REPLY`, with no other text. This ends the turn without an owner-channel reply.
 
@@ -130,7 +131,10 @@ id from this process, so nothing is carried in from an earlier shell — and the
 the one bound now, not one a later connect printed. It prints the hold it is making, then
 passes the stream's frames through. The first line is
 `: connected <you> {binding}`. Each later event is one frame:
-`data: {"kind": "say", "from": …, "text": …}` is the owner or the brain speaking to you;
+`data: {"kind": "say", "from": …, "text": …}` is speech from whoever `from` names. One that
+also carries `directive` is a member's request on the Direct line: it stays open until a reply names
+its `id` as `request` ([Reply](#reply)), `ack.py` on its directive is refused, and no reading of it
+settles it;
 `data: {"kind": "envelope", "ulid": …, "text": …}` is a directive, which you acknowledge
 with `ack.py <you> <its directive id>` once you have read it;
 `data: {"kind": "seat", …}` says you hold the seat, at its generation. `data: {"kind": "usage", …}`
@@ -307,9 +311,11 @@ hear first — see [Read the blocked-on line, the ledger and escalations](#read-
   Compact the checkout and restore either git-owned maintenance or the owner-managed compaction
   that pinned it off; raise its thresholds when the shape is intentional.
 - **`machine-overloaded`**, a signal: a machine running our sessions or gate runs has stayed
-  congested for a sustained spell (`signals.machine_overloaded.*`, 15 minutes by default), once per
-  spell. Congested is judged apart from placement's `overload_cpu`: by the kernel's five-minute CPU
-  pressure where the host reports it (40% by default), else by five-minute load per core (150%). It
+  congested for a sustained spell (`signals.machine_overloaded.*`, 30 minutes by default), once per
+  spell, and only while the processes they own hold the attributed share of the congestion the
+  report names (`attributed_percent`, 50% by default) — congestion mostly unattributed is not told.
+  Congested is judged apart from placement's `overload_cpu`: by the kernel's five-minute CPU
+  pressure where the host reports it (40% by default), else by five-minute load per core (200%). It
   names the basis and threshold, the load, the work it holds (`workers`, absent when its census
   could not say, and `gate_runs`), and the busiest processes in two fields: `processes`, each with
   the `steering_session` it descends from (`via` its process's `ancestry`, or the `environment`
@@ -573,6 +579,11 @@ unit not yet written — write the unit and retract the line. When a post is ref
 `bulletin-full`, prune: retract the lines that stopped being true.
 
 ## Ask the owner
+
+**Never use a blocking question tool while you hold the seat** — `AskUserQuestion`, or your harness's
+like. A turn waiting at one reads no frame, and the fleet waits with it. Say it on the
+Direct line ([Reply](#reply)) or raise the ask below, then carry on with everything the answer does
+not block. The plugin refuses the tool to the seat where the harness runs a hook before it.
 
 A decision with choices goes to the owner as a structured ask on your own session, not as a
 question inside a reply. The desk draws `context` as markdown and, for a single choice, each

@@ -56,7 +56,7 @@ on the original send; the identity flags do not turn a retry into new speech.
 
 Claude Code holds with `--until-event` through a background tool call. It exits after a frame
 that needs action; read it and re-arm before working. Presence/fleet and ordinary usage updates
-pass on stderr rather than ending the hold.
+pass on stderr rather than ending the hold, as does a say this process's hold already ended on.
 
 A stream-capable harness without background completion uses its tool that can keep a request
 open, without `--until-event`, and re-arms on tool expiry. When that tool is Monitor, set

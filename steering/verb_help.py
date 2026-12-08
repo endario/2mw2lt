@@ -297,6 +297,7 @@ TOOLS = {
     "container_guard": {"bare": False, "forms": [{"topic": None, "usage": "[--help]", "example": "container_guard --help"}]},
     "decide": {"bare": False, "forms": [{"topic": None, "usage": "[--help]", "example": "decide --help"}]},
     "delete_guard": {"bare": False, "forms": [{"topic": None, "usage": "[--help]", "example": "delete_guard --help"}]},
+    "question_guard": {"bare": False, "forms": [{"topic": None, "usage": "[--help]", "example": "question_guard --help"}]},
     "trap_guard": {"bare": False, "forms": [
         {"topic": None, "usage": "[--help]", "example": "trap_guard --help"},
         {"topic": "--merge-grant", "usage": "--merge-grant <owner/repo>", "example": "trap_guard --merge-grant example/repo"},

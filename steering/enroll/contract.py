@@ -6003,6 +6003,7 @@ MomentumGates = typing.TypedDict("MomentumGates", {
 # by the team's number and the reader's own label, and carries no account, machine or credential id.
 MovingRead = typing.TypedDict("MovingRead", {
     "sessions": "list[MovingSession] | None",
+    "resting": "list[MovingSession] | None",
     "parked": "int",
     "accounts": "list[MovingAccount] | None",
 })
@@ -6016,6 +6017,9 @@ MovingSession = typing.TypedDict("MovingSession", {
     "model_maker": "str | None",
     "rarity": "str | None",
     "enrolled_at": "str",
+    "machine_name": "str | None",
+    "account": "MovingSessionAccount | None",
+    "parked": "bool",
     "activity": "str | None",
     "since": "str | None",
     "stale": "bool",
@@ -6029,6 +6033,13 @@ MovingSession = typing.TypedDict("MovingSession", {
     "thinking_since": "str | None",
     "background": "int | None",
     "cards": "list[MovingCard] | None",
+})
+
+# MovingSessionAccount names the account a session spends, as MovingAccount names one.
+MovingSessionAccount = typing.TypedDict("MovingSessionAccount", {
+    "vendor": "str",
+    "number": "int | None",
+    "label": "str | None",
 })
 
 # MovingCard is a card a session executes, by its wire id and name; Done is whether the session has
@@ -6071,6 +6082,30 @@ MovingWindow = typing.TypedDict("MovingWindow", {
 # MovingWaste is a window's waste state alone.
 MovingWaste = typing.TypedDict("MovingWaste", {
     "state": "str",
+})
+
+# MovingMachines is GET /moving/machines: the workspace's machines as the phone's Fleet draws them,
+# with whether the fleet is held.
+MovingMachines = typing.TypedDict("MovingMachines", {
+    "items": "list[MovingMachine] | None",
+    "more": "bool",
+    "read_at": "str",
+    "held": "MovingHold | None",
+})
+
+# MovingMachine is one machine: the fleet read's own FleetMachine, carrying only what the phone
+# draws — no machine, host, registration or account id, every nested root counted in NestedOmitted
+# rather than named — and the workers its host runs against the cap it applied, nil where the host
+# states none.
+MovingMachine = typing.TypedDict("MovingMachine", {
+    "machine": "FleetMachine",
+    "workers": "HostWorkers | None",
+})
+
+# MovingHold is who holds the fleet and why.
+MovingHold = typing.TypedDict("MovingHold", {
+    "name": "str",
+    "why": "str",
 })
 
 ApproveDeviceRequest = typing.TypedDict("ApproveDeviceRequest", {
@@ -9862,6 +9897,7 @@ ROUTES = frozenset({
     "POST /{team}/{workspace}/api/v1/models/cost",
     "GET /{team}/{workspace}/api/v1/momentum",
     "GET /{team}/{workspace}/api/v1/moving",
+    "GET /{team}/{workspace}/api/v1/moving/machines",
     "POST /{team}/{workspace}/api/v1/names",
     "GET /{team}/{workspace}/api/v1/needs",
     "POST /{team}/{workspace}/api/v1/needs",

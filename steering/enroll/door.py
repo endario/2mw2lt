@@ -389,11 +389,51 @@ def configured_door() -> str:
     return ""
 
 
-def recorded_override() -> None:
-    """Refuse a `STEERING_DOOR` override that is not the door the workspace records.
+def _not_moved_from(recorded: str, override: str) -> str | None:
+    """None when `override` is a door the lineage enrolled at `recorded` moved from, else why not.
 
-    A direct session request carries that session's token, minted at the recorded door; an
-    environment override may name another authority, but never receive it. Under `ANCHOR` the
+    A session launched before its workspace moved still carries that door in its environment; it
+    still answers for this workspace, and presents the lineage the move carried. Each refusal says
+    which it is, an enrolment to repair or an override to correct."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    import credential  # noqa: E402
+    held = credential.path_for(recorded)
+    try:
+        d = json.loads(held.read_text())
+    except FileNotFoundError:
+        return f"no credential is kept for {recorded} to show it moved from {override}"
+    except OSError as e:
+        return f"the credential kept for {recorded} cannot be read ({e.strerror or e})"
+    except ValueError:
+        return f"the credential kept for {recorded} is not a record"
+    if not isinstance(d, dict):
+        return f"the credential kept for {recorded} is not a record"
+    if d.get("door") is None:
+        return f"the credential kept for {recorded} names no door"
+    if not isinstance(d["door"], str):
+        return f"the credential kept for {recorded} names its door as something other than a URL"
+    if d["door"].rstrip("/") != recorded.rstrip("/"):
+        return f"the credential kept for {recorded} names another door, {d['door']}"
+    if credential._origin(override) != credential._origin(recorded):
+        return f"{override} is on another origin than {recorded}, which no move crosses"
+    doors, malformed = credential.history(d)
+    for was in doors:
+        try:
+            if authority(was) == authority(override):
+                return None
+        except InvalidDoor:
+            continue
+    if malformed:
+        return f"the credential kept for {recorded} records no move from {override}, and {malformed} of its recorded former doors are not doors"
+    return f"the credential kept for {recorded} records no move from {override}"
+
+
+def recorded_override() -> None:
+    """Refuse a `STEERING_DOOR` override that is neither the door the workspace records nor one its
+    lineage moved from.
+
+    A direct session request carries that session's token; an environment override may name
+    another authority, but never receive it. Under `ANCHOR` the
     override is already no authority's answer: the anchored workspace's record is the door.
     """
     if ANCHOR.get() is not None:
@@ -413,8 +453,8 @@ def recorded_override() -> None:
         recorded_authority, override_authority = authority(recorded), authority(override)
     except InvalidDoor as e:
         raise InvalidDoor(f"door-override: {e}") from None
-    if recorded_authority != override_authority:
-        raise InvalidDoor(f"door-override: STEERING_DOOR names {override}, and the workspace at {ws} is enrolled at {recorded}")
+    if recorded_authority != override_authority and (why := _not_moved_from(recorded, override)):
+        raise InvalidDoor(f"door-override: STEERING_DOOR names {override}, and the workspace at {ws} is enrolled at {recorded} ({why})")
 
 
 class InvalidDoor(SystemExit):

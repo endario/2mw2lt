@@ -19,8 +19,11 @@ OWED = frozenset({"say", "room"})
 
 
 def owed_id(frame: object) -> str | None:
-    """The id a reader receipts for this frame, or None when the spool cannot be owing it."""
-    if isinstance(frame, dict) and frame.get("kind") in OWED and isinstance(frame.get("id"), str):
+    """The id a reader receipts for this frame, or None when the spool cannot be owing it. A member's
+    request is a say carrying its directive: the holder's answer settles it, and a receipt of it is
+    refused `received-not-a-say`."""
+    if (isinstance(frame, dict) and frame.get("kind") in OWED and isinstance(frame.get("id"), str)
+            and "directive" not in frame):
         return frame["id"] or None
     return None
 

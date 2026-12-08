@@ -84,6 +84,16 @@
             "timeout": 5
           }
         ]
+      },
+      {
+        "matcher": "^(AskUserQuestion|request_user_input)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "for R in \"${PLUGIN_ROOT:-}\" \"${CLAUDE_PLUGIN_ROOT:-}\"; do if [ -n \"$R\" ] && [ -f \"$R/steering/enroll/question_guard.py\" ]; then exec \"${STEERING_PYTHON:-python3}\" \"$R/steering/enroll/question_guard.py\"; fi; done; exit 0",
+            "timeout": 10
+          }
+        ]
       }
     ],
     "UserPromptSubmit": [

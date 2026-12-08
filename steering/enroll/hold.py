@@ -217,6 +217,38 @@ def last_seat(frames: Path) -> int | None:
     return None
 
 
+def say_key(rid: str, line: str) -> str | None:
+    """What names one handing-over of a say, or None for any other line. It is the process's that was
+    handed it: a replacement never read it. A member's request keeps its id when it is addressed
+    again, under a new directive, and that one wakes again."""
+    frame = _frame(line)
+    if not frame or frame.get("kind") != "say" or not frame.get("id"):
+        return None
+    return f"{rid} {frame['id']} {frame.get('directive') or ''}".rstrip()
+
+
+def handed_path(frames: Path) -> Path:
+    """The says `--until-event` has ended on. Not the frame record: a plugin's hold records says
+    nobody was handed, and the record's trimming would forget one a stream still replays."""
+    return frames.with_suffix(".handed")
+
+
+def handed_before(frames: Path) -> list[str]:
+    try:
+        return handed_path(frames).read_text(errors="replace").splitlines()
+    except OSError:
+        return []
+
+
+def remember_handed(frames: Path, key: str) -> None:
+    """Appended, so that two holds at once each keep the other's."""
+    try:
+        with os.fdopen(os.open(handed_path(frames), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "a") as f:
+            f.write(f"{key}\n")
+    except OSError as e:
+        print(f"cannot remember the say handed over, so its replay ends the next hold too: {e}", file=sys.stderr)
+
+
 def wake_mode(argv: list[str]) -> tuple[str | None, list[str]]:
     """(`plugin` when `--wake plugin` is given, `plugin-frames` when `--wake plugin-frames` is;
     else None; the arguments without it)."""
@@ -554,6 +586,7 @@ def hold(port: str, session: str, token: str, rid: str, frames: Path, until: boo
     wait = REOPEN_AFTER
     seen = last_exclusion(frames)
     seated = last_seat(frames)
+    handed = handed_before(frames) if until else []
     pending = {}
     recorded = recording(frames)
     if plugin and recorded is None:
@@ -618,6 +651,12 @@ def hold(port: str, session: str, token: str, rid: str, frames: Path, until: boo
                         seen = None if lifted(line) else seen if found is None else found
                         if (generation := seat_of(line)) is not None:
                             seated = generation
+                        # A stream replays a say until it is settled, which a refused receipt
+                        # never does and a request's only its answer: once handed over, it ends
+                        # no further hold, or the session re-arms into it forever.
+                        key = say_key(rid, line)
+                        if until and key in handed:
+                            wakes = False
                         if plugin:
                             frame = _frame(line)
                             if frame is None:
@@ -646,6 +685,8 @@ def hold(port: str, session: str, token: str, rid: str, frames: Path, until: boo
                         if until:
                             for buffered in pending.values():
                                 say_read(port, session, buffered)
+                            if key:
+                                remember_handed(frames, key)
                             return 0
             except urllib.error.HTTPError as e:
                 try:
