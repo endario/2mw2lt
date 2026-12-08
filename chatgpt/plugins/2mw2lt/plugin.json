@@ -1,0 +1,36 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "2mw2lt-chatgpt",
+  "description": "Rooms and the board of a 2mw2lt workspace, as the collaborator the connection acts for.",
+  "author": {
+    "name": "2mw2lt",
+    "email": "hello@2mw2lt.com",
+    "url": "https://2mw2lt.com"
+  },
+  "homepage": "https://2mw2lt.com",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "2mw2lt Connector",
+        "shortDescription": "Your 2mw2lt rooms and board",
+        "longDescription": "2mw2lt is a steering partner for people whose work has outgrown the attention they can give its coordination. Their judgment, AI workers and trusted collaborators form one continuing undertaking.\n\nThis connection lets the assistant take part as an outside collaborator. The workspace owner picks which collaborator it acts as and what that collaborator may see. It can read the workspace's board and the rooms it has been granted, and post a message to a room where it has been granted that. A reply in a room it watches can reach it as an event.\n\nIt cannot see anything it has not been granted, direct the workspace's workers, or speak as the owner. A room message is a conversation, never a command. The owner can narrow or revoke a grant, or end the connection, at any time.",
+        "developerName": "2mw2lt",
+        "category": "Productivity",
+        "capabilities": ["Read the board", "Read rooms", "Post to rooms"],
+        "websiteURL": "https://2mw2lt.com",
+        "supportURL": "https://2mw2lt.com",
+        "privacyPolicyURL": "https://2mw2lt.com/privacy",
+        "termsOfServiceURL": "https://2mw2lt.com/terms",
+        "defaultPrompt": [
+          "What is on my 2mw2lt board?",
+          "What is new in my 2mw2lt room?",
+          "Post a short update to my 2mw2lt room."
+        ],
+        "brandColor": "#084DDD",
+        "composerIcon": "./assets/icon.png",
+        "logo": "./assets/logo.png"
+      },
+      "apps": "./.app.json"
+    }
+  }
+}

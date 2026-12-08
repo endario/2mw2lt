@@ -19,7 +19,10 @@ import { world, begin, never } from './world'
 const SEAT_ARGS: Record<string, Record<string, unknown>> = {
   relay: { to: 'amber', text: 'take #12' },
   dispose: { item: '01ROW', reason: 'the row was answered' },
+  promote: { item: '01ROW', reason: 'only the owner can decide it' },
+  'answer-ask': { item: '01ROW', choices: 'Friday' },
   'out-of-band': { item: '01ROW', channel: 'the owner\'s chat, 2026-11-13T09:00Z', words: 'ship it' },
+  'propose-close': { rows: '07595200-1740-53dd-9fdf-b1ede1b7b027 superseded' },
   retire: { worker: 'teal', reason: 'its card landed' },
   wake: { target: 'amber', reason: 'dark for an hour' },
   respond: { session: 'teal', need: '07595200-1740-53dd-9fdf-b1ede1b7b027', choice: 'deny', reason: 'the target is a variable' },

@@ -60,7 +60,9 @@ _RAW_FORMS = {
     "authorship": ["authorship: token <lease token> establish <session> epoch <n> model <model> because <evidence>", "authorship: token <lease token> abandon <session> epoch <n> because <reason>"],
     "dispose": ["dispose: token <lease token> <item id> <reason>"],
     "promote": ["promote: token <lease token> <item id> <reason>"],
+    "answer-ask": ["answer-ask: token <lease token> <item id> <words>", "answer-ask: token <lease token> <item id> choose <label>"],
     "out-of-band": ["out-of-band: token <lease token> <item id> via <channel>: <the owner's words>"],
+    "propose-close": ["propose-close: token <lease token> then one line per row: <item id> <why>"],
     "backlog": ["backlog: token <lease token>"],
     "detach": ["detach: <session> token <t> [handover <checkpoint id> or abandon <reason>]"],
     "rebind": ["rebind: <session> machine_id <stable id>"],
@@ -69,7 +71,7 @@ _RAW_FORMS = {
 
 _AUDIENCE = {
     **{verb: "session" for verb in ("announce", "blocked", "wait", "done", "recommend", "ask", "claim", "taking", "declare", "checkpoint", "holds", "enroll", "bind", "ack", "say", "detach", "gate")},
-    **{verb: "seat" for verb in ("note", "launch", "withdraw", "relay", "retire", "card", "effort", "wake", "control", "rehome", "park", "interrupt", "respond", "cancel", "keep", "unkeep", "peak-override", "peak-override-end", "answer", "regroup", "intervened", "roster", "lift", "floor", "gate-cancel", "authorship", "dispose", "promote", "out-of-band", "backlog")},
+    **{verb: "seat" for verb in ("note", "launch", "withdraw", "relay", "retire", "card", "effort", "wake", "control", "rehome", "park", "interrupt", "respond", "cancel", "keep", "unkeep", "peak-override", "peak-override-end", "answer", "regroup", "intervened", "roster", "lift", "floor", "gate-cancel", "authorship", "dispose", "promote", "answer-ask", "out-of-band", "propose-close", "backlog")},
     "rebind": "operator",
     "supersede": "operator",
 }
@@ -125,7 +127,9 @@ _EXAMPLES = {
     "authorship": ["authorship: token <lease token> establish violet epoch 1 model opus-5.5 because its transcript names the model", "authorship: token <lease token> abandon violet epoch 1 because no transcript or launch record names its model"],
     "dispose": ["dispose: token <lease token> 010101010101010101010101 handled"],
     "promote": ["promote: token <lease token> 010101010101010101010101 owner decision needed"],
+    "answer-ask": ["answer-ask: token <lease token> 010101010101010101010101 hold it until the release is out", "answer-ask: token <lease token> 010101010101010101010101 choose Friday"],
     "out-of-band": ["out-of-band: token <lease token> 010101010101010101010101 via the owner's chat: ship it Friday, watched"],
+    "propose-close": ["propose-close: token <lease token>\n00000000-0000-4000-8000-000000000001 the release it names shipped"],
     "backlog": ["backlog: token <lease token>"],
     "detach": ["detach: violet token <t> handover 0b5f3c1e-4a2d-4c8e-9f10-2a3b4c5d6e7f"],
     "rebind": ["rebind: violet machine_id macbook"],

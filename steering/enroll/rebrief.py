@@ -31,6 +31,7 @@ sys.path.insert(0, str(HERE))
 
 CAP = 10_000
 FETCH_TIMEOUT = 3.0  # seconds; the session's start waits on it
+SEAT_TIMEOUT = 1.5  # seconds for each of the seat's reads; the hook's own limit is 10, with the checkpoint's 3
 REBUILD = "Rebuild what you need from your card, its pull request and its issue before acting."
 CLEARED_FOR = 60  # seconds a clear's SessionEnd waits for the SessionStart that follows it
 
@@ -130,7 +131,51 @@ def context(payload: dict, ws: Path, records: dict[str, dict]) -> str | None:
     session = _session(payload, records) if source == "compact" else None
     if session is None:
         return None
-    return "Your context was compacted. " + _handed(ws, session, records)
+    return _within("Your context was compacted. " + _handed(ws, session, records),
+                   _seat(session, (records.get(session) or {}).get("token")))
+
+
+def _within(handed: str, seat: tuple[str, str] | None) -> str:
+    """The checkpoint, then the seat's rulings where the session holds the seat: in full where both
+    stay within `CAP`, else the command that prints the rulings, so the checkpoint is never cut."""
+    if seat is None:
+        return handed
+    full, pointer = seat
+    whole = f"{handed}\n\n{full}"
+    return whole if len(whole) <= CAP else f"{handed}\n\n{pointer}"
+
+
+def _seat(session: str, token: str | None) -> tuple[str, str] | None:
+    """(the seat's standing rulings, the line that says how to read them) for a session that holds
+    the seat, as `seat_section.py` prints them, or why they could not be read; None for one that
+    does not, or when the door does not say. A harness with no prompt of its own for them, as
+    Claude's module has, loses them in a compaction with the rest."""
+    if not token:
+        return None
+    import seat_section
+    import session_routes
+    command = f"`{hooks.PYTHON_FORM} {HERE / 'seat_section.py'}`"
+    try:
+        seat = session_routes.read_now("/seat", token, SEAT_TIMEOUT)
+    except (Exception, SystemExit):  # noqa: BLE001 — most sessions hold no seat; one that does reads its checkpoint
+        return None
+    if seat.get("holder") != session:
+        return None
+    pointer = f"You hold the seat: read its standing rulings with {command}."
+    try:
+        items = session_routes.read_now("/knowledge/units", token, SEAT_TIMEOUT).get("items")
+        if not isinstance(items, list):
+            raise ValueError("the knowledge units answered no list")
+    except (Exception, SystemExit) as e:  # noqa: BLE001
+        line = f"You hold the seat; its standing rulings could not be read ({e}): read them with {command}."
+        return line, line
+    try:
+        accounts = session_routes.read_now("/accounts", token, SEAT_TIMEOUT).get("items")
+        from datetime import datetime, timezone
+        burns = seat_section.live_burns(accounts, datetime.now(timezone.utc)) if isinstance(accounts, list) else None
+    except (Exception, SystemExit):  # noqa: BLE001 — the section says the burns went unread
+        burns = None
+    return seat_section.compose(items, burns), pointer
 
 
 def _handed(ws: Path, session: str, records: dict[str, dict]) -> str:

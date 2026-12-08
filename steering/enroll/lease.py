@@ -58,6 +58,11 @@ _NEED = re.compile(r"^(?P<verb>dispose|promote):\s*token\s+@lease\s+(?P<item>\S+
 # times ("13:20Z") hold a colon but no colon-space, and the owner's words, which the ruling keeps
 # for good, read whole whatever prose they carry.
 _OUT_OF_BAND = re.compile(r"^out-of-band:\s*token\s+@lease\s+(?P<item>\S+)\s+via\s+(?P<rest>.+)$", re.S)
+# The seat's answer to a session's ask on its queue (#12278): choices first, one to a line as
+# `choose <label>`, then any words of its own.
+_ANSWER_ASK = re.compile(r"^answer-ask:\s*token\s+@lease\s+(?P<item>\S+)\s+(?P<rest>.+)$", re.S)
+# The owner's rows the seat proposes to close (#12255): one row to a line, its id and why.
+_PROPOSE_CLOSE = re.compile(r"^propose-close:\s*token\s+@lease[ \t]*\n(?P<rows>.+)$", re.S)
 # A launch on Go: the machine is the `machine` `GET /sessions` lists, a registration `GET /machines`
 # lists (`m-<id>`), or the name a machine's census reports (quoted when it has a space). Within an
 # explicit vendor, the account is its team number, the team owner's label, or the vendor's own id,
@@ -149,7 +154,7 @@ _REGROUP_USAGE = "regroup: token @lease because <why reconsider now>"
 _INTERVENED = re.compile(r"^intervened:\s*token\s+@lease\s+(?P<card>[0-9a-f]{1,24})\s+(?P<cause>\S+)\s+(?P<why>\S.*?)\s*$", re.S)
 _INTERVENED_CAUSES = ("unheard", "stalled", "dead", "conflict", "queue-red", "ceiling", "stale-card", "release-red", "other")
 # Every lease verb `go_say` sends to Go, so a refusal of another names what this client takes.
-GO_VERBS = tuple(sorted({"authorship", "backlog", "cancel", "dispose", "floor", "gate-cancel", "intervened", "launch", "lift", "out-of-band", "promote", "relay", "roster",
+GO_VERBS = tuple(sorted({"answer-ask", "authorship", "backlog", "cancel", "dispose", "floor", "gate-cancel", "intervened", "launch", "lift", "out-of-band", "promote", "propose-close", "relay", "roster",
                          "withdraw", "answer", "regroup", *_ACTION, *_KEEP_USAGE, *_PEAK}))
 # The paths `go_post` takes: each is the seat's own command, translated to the route Go serves.
 POST_TARGETS = ("/steering/seat/read", "/steering/brain/reply", "/steering/brain/attach",
@@ -184,8 +189,12 @@ def go_say(rec: dict, line: str, key: str) -> tuple[int, str, bool]:
     verb = line.partition(":")[0]
     if verb in ("dispose", "promote"):
         return _go_need(rec, verb, line)
+    if verb == "answer-ask":
+        return _go_answer_ask(rec, line)
     if verb == "out-of-band":
         return _go_out_of_band(rec, line)
+    if verb == "propose-close":
+        return _go_propose_close(rec, line, key)
     if verb == "launch":
         return _go_launch(rec, line, key)
     if verb == "withdraw":
@@ -250,6 +259,39 @@ def go_say(rec: dict, line: str, key: str) -> tuple[int, str, bool]:
     return 0, said, False
 
 
+def _go_answer_ask(rec: dict, line: str) -> tuple[int, str, bool]:
+    """`answer-ask:` on Go: the seat's answer to a session's ask, which returns to the asker."""
+    import refusal
+    import session_routes
+    m = _ANSWER_ASK.match(line)
+    if not m:
+        return 2, refusal.use("answer-ask", "malformed answer-ask: invocation"), False
+    lines = m["rest"].strip().split("\n")
+    choices = []
+    while lines and lines[0].startswith("choose "):
+        choices.append(lines.pop(0)[len("choose "):].strip())
+    words = "\n".join(lines).strip()
+    try:
+        need = str(uuid.UUID(m["item"]))
+    except ValueError:
+        return 2, refusal.use("answer-ask", f"{m['item']} is not a Needs You row's id"), False
+    try:
+        said = session_routes.seat_answer_ask(rec["session"], rec["token"], need, choices, words)
+    except session_routes.NotSeated as why:
+        return 1, GO_NOT_SEATED.format(why=why), False
+    except session_routes.Unsent as e:
+        return 1, refusal.retry(str(e)), True
+    except session_routes.Refused as e:
+        if (stale := session_routes.unrepairable(e, rec["session"])) is not None:
+            return 1, stale, False
+        if e.code in SEAT_LOST:
+            return 1, GO_NOT_SEATED.format(why=e), False
+        if session_routes.settled(e):
+            return 1, refusal.answered("answer-ask", e), False
+        return 1, refusal.retry(str(e)), True
+    return 0, said, False
+
+
 def _go_out_of_band(rec: dict, line: str) -> tuple[int, str, bool]:
     """`out-of-band:` on Go: one of the owner's rows closed with the answer the owner gave
     somewhere else (#6325), recorded as a ruling on their behalf."""
@@ -277,6 +319,43 @@ def _go_out_of_band(rec: dict, line: str) -> tuple[int, str, bool]:
             return 1, GO_NOT_SEATED.format(why=e), False
         if session_routes.settled(e):
             return 1, refusal.answered("out-of-band", e), False
+        return 1, refusal.retry(str(e)), True
+    return 0, said, False
+
+
+def _go_propose_close(rec: dict, line: str, key: str) -> tuple[int, str, bool]:
+    """`propose-close:` on Go: one ask listing the owner's rows the seat would close; only the
+    owner's answer to it closes them (#12255)."""
+    import refusal
+    import session_routes
+    m = _PROPOSE_CLOSE.match(line)
+    rows = []
+    for text in (m["rows"].splitlines() if m else []):
+        if not text.strip():
+            continue
+        item, _, why = text.strip().partition(" ")
+        try:
+            need = str(uuid.UUID(item))
+        except ValueError:
+            return 2, refusal.use("propose-close", f"{item} is not a Needs You row's id"), False
+        if not why.strip():
+            return 2, refusal.use("propose-close", f"{item} says no why"), False
+        rows.append({"need": need, "why": " ".join(why.split())})
+    if not rows:
+        return 2, refusal.use("propose-close", "malformed propose-close: invocation"), False
+    try:
+        said = session_routes.seat_propose_close(rec["session"], rec["token"], rows, key)
+    except session_routes.NotSeated as why:
+        return 1, GO_NOT_SEATED.format(why=why), False
+    except session_routes.Unsent as e:
+        return 1, refusal.retry(str(e)), True
+    except session_routes.Refused as e:
+        if (stale := session_routes.unrepairable(e, rec["session"])) is not None:
+            return 1, stale, False
+        if e.code in SEAT_LOST:
+            return 1, GO_NOT_SEATED.format(why=e), False
+        if session_routes.settled(e):
+            return 1, refusal.answered("propose-close", e), False
         return 1, refusal.retry(str(e)), True
     return 0, said, False
 
@@ -908,6 +987,8 @@ def go_reply(rec: dict, obj: dict, occurrence: str | None) -> tuple[int, str]:
     named = "request" if "request" in obj else "key" if "key" in obj else None
     request = obj.get(named) if named else None
     if request is not None:
+        if isinstance(request, str) and request.startswith("say-"):
+            request = request[len("say-"):]  # the key an injected brain is given the say under
         try:
             request = str(uuid.UUID(request)) if isinstance(request, str) else None
         except ValueError:

@@ -65,14 +65,20 @@ JSON
 `--card` names the card the checkpoint is of, by its wire id, and the session must execute the card:
 a `handover` naming its card is what a launch onto the card takes it over by (#9295).
 
-A Claude Code session with the plugin hands the note over with the `mcp__2mw2lt__checkpoint` tool
-(`{boundary, text, card?, learned?, mirror?}`) instead of this command. A session whose shell has no
-`CLAUDE_PLUGIN_ROOT` — Codex and every harness besides Claude Code — runs the same verb through the
+A Claude Code session with the plugin, and a Codex thread whose plugin lists the tool, hands the note
+over with the `mcp__2mw2lt__checkpoint` tool (`{boundary, text, card?, learned?, mirror?}`) instead of
+this command. Any other session whose shell has no `CLAUDE_PLUGIN_ROOT` runs the same verb through the
 workspace's stable launcher, the one path every harness shares and a Codex session's grant allows
 without a dialog:
 
 ```bash
 "${STEERING_PYTHON:-python3}" <workspace>/.claude/steering-launch.py exec checkpoint <your session> <boundary> --text-file <note file> [--card <card's wire id>] [--learned-file "$learned"] [--mirror <pull request or issue URL>]
+```
+
+A Codex session's checkpoint before it compacts is the same verb at the `context` boundary:
+
+```bash
+"${STEERING_PYTHON:-python3}" <workspace>/.claude/steering-launch.py exec checkpoint <your session> context --text-file <note file>
 ```
 
 The platform scans the note for credentials and keeps it for the workspace's retention.

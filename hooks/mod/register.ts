@@ -1532,7 +1532,7 @@ async function fallBack($: EngineInterface, session: string, missed: string[]) {
 // pack's allowed). Asked at each turn's start, since a session can outlive more than one release
 // (one did that day, 0.9.108 to 0.9.110): what is kept is what each recorded install was found to
 // be. The two packs' tools are read again each turn, and a read that fails is not kept: a pack
-// caught before its frames.ts is unpacked is asked again next turn, not said unreadable for the
+// caught before its tools.ts is unpacked is asked again next turn, not said unreadable for the
 // process's life.
 let staleTold = ''
 let behindKnown = ''
@@ -1588,7 +1588,7 @@ async function tellStale($: EngineInterface, turn: string) {
   const installed = await stale($)
   if (!installed || staleTold === turn) return
   staleTold = turn
-  const text = (path: string) => $.fs.read(`${path}/hooks/mod/frames.ts`).then(String, () => undefined)
+  const text = (path: string) => $.fs.read(`${path}/hooks/mod/tools.ts`).then(String, () => undefined)
   const [mine, theirs] = await Promise.all([text($.plugin.root), text(installed.path)])
   await append($, staleTurn(version, installed, mine !== undefined && theirs !== undefined ? packsDiff(mine, theirs) : undefined))
 }

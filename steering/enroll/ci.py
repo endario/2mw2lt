@@ -8,8 +8,9 @@ the conformance, serve's fence on a real systemd — and never the whole suite, 
 are refused. The tests your
 change touches you spot-run where you sit (a test file, a `-run` pattern, one guard); the pool
 takes the parts too wide for that and the guards your OS cannot run. `run --merge-scope` reads
-the branch's change from `main` with the queue's own table and dispatches exactly what its paths
-name, the merge tier's parts only, and refused on a head without a passed 2mw2lt/review. Once per passed head,
+the branch's change from `main` and dispatches what the queue's own table names of the merge tier,
+with the parts that run the changed packages' nightly tests (documentation/ci/14 §7); it is refused
+on a head without a passed 2mw2lt/review. Once per passed head,
 after `ship it` and never per round, the session dispatches the named parts that hold the
 guards its changed paths read, and that run passes before ready or merge (the owner, 2026-12-06;
 documentation/ci/14 §7). `status` reads a run once; `log` prints a failed
@@ -140,6 +141,33 @@ def review_passed(repo: str, at: str) -> str | None:
     return f"its {REVIEW} is {held[0]}" if held else f"it holds no {REVIEW}"
 
 
+def scoped(script: Path, here: Path, at: str) -> subprocess.CompletedProcess:
+    """A scope script's answer for this head's change from its merge-base with `origin/main`."""
+    base = subprocess.run(["git", "-C", str(here), "merge-base", at, "refs/remotes/origin/main"],
+                          capture_output=True, text=True, timeout=10)
+    if base.returncode != 0 or not base.stdout.strip():
+        raise ValueError("origin/main is not here to scope the change from: fetch it, then run")
+    p = subprocess.run(["bash", str(script), base.stdout.strip(), at],
+                       capture_output=True, text=True, timeout=60, cwd=str(here))
+    if p.returncode != 0:
+        raise ValueError(f"{script.name} did not answer: {(p.stderr.strip() or p.stdout.strip())[:200]}")
+    return p
+
+
+def dispatch_scope(here: Path, at: str) -> tuple[list[str], list[str], bool]:
+    """The shards, chunks and conformance that run the nightly tests of the packages this head
+    touches, which the merge tier skips: dispatch-scope.sh (documentation/ci/14 §7). A checkout
+    from before it owes none."""
+    script = here / ".github/scripts/dispatch-scope.sh"
+    if not script.is_file():
+        return [], [], False
+    said = dict(line.partition("=")[::2] for line in scoped(script, here, at).stdout.splitlines())
+    if said.get("conformance") not in ("true", "false") or "shards" not in said or "chunks" not in said:
+        raise ValueError("dispatch-scope.sh answered without its shards, chunks and conformance")
+    return ([n for n in said["shards"].split(",") if n], [n for n in said["chunks"].split(",") if n],
+            said["conformance"] == "true")
+
+
 def merge_scope(here: Path, at: str) -> tuple[bool, str]:
     """What the merge tier runs for this head's change from `main`, as the queue's own group will
     read it: merge-scope.sh, the one table a merge group reads (documentation/ci/18 §6), run here
@@ -149,14 +177,7 @@ def merge_scope(here: Path, at: str) -> tuple[bool, str]:
     script = here / ".github/scripts/merge-scope.sh"
     if not script.is_file():
         raise ValueError("this checkout has no .github/scripts/merge-scope.sh; --merge-scope needs the merge tier's own table")
-    base = subprocess.run(["git", "-C", str(here), "merge-base", at, "refs/remotes/origin/main"],
-                          capture_output=True, text=True, timeout=10)
-    if base.returncode != 0 or not base.stdout.strip():
-        raise ValueError("origin/main is not here to scope the change from: fetch it, then run")
-    p = subprocess.run(["bash", str(script), base.stdout.strip(), at],
-                       capture_output=True, text=True, timeout=60, cwd=str(here))
-    if p.returncode != 0:
-        raise ValueError(f"merge-scope.sh did not answer: {(p.stderr.strip() or p.stdout.strip())[:200]}")
+    p = scoped(script, here, at)
     steering = parts = None
     for line in p.stdout.splitlines():
         if line.startswith("steering="):
@@ -343,12 +364,15 @@ def run(ws: Path, here: Path, repo: str, session: str, flags, picked: dict, retr
                 return 1
             try:
                 steering, merge_parts = merge_scope(here, at)
+                shards_owed, chunks_owed, conformance = dispatch_scope(here, at)
             except ValueError as why:
                 print(str(why), file=sys.stderr)
                 return 1
-            if not steering and not merge_parts:
-                print("nothing this change touches runs in the merge tier; nothing to dispatch — "
-                      "the queue's group still runs the checks on its commits")
+            shards_owed = ["merge"] * steering + shards_owed
+            chunks_owed = ["merge"] * bool(merge_parts) + chunks_owed
+            if not shards_owed and not chunks_owed and not conformance:
+                print("nothing this change touches runs in the merge tier or holds a nightly test; nothing to "
+                      "dispatch — the queue's group still runs the checks on its commits")
                 return 0
             held = review_passed(repo, at)
             if held is not None:
@@ -358,9 +382,9 @@ def run(ws: Path, here: Path, repo: str, session: str, flags, picked: dict, retr
                       "to it. Until then, spot-run what you touch",
                       file=sys.stderr)
                 return 1
-            picked = {"shards": "merge" if steering else "none",
-                      "chunks": "merge" if merge_parts else "none",
-                      "conformance": "false"}
+            picked = {"shards": ",".join(shards_owed) or "none",
+                      "chunks": ",".join(chunks_owed) or "none",
+                      "conformance": "true" if conformance else "false"}
         shards, chunks = known_parts(here)
         inputs = {"head": at, "session": session}
         named = []

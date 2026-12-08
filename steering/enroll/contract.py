@@ -352,6 +352,7 @@ ListedAccountUsage = typing.TypedDict("ListedAccountUsage", {
     "peak_windows": "typing.NotRequired[list[PeakWindowRead] | None]",
     "peak_override": "typing.NotRequired[PeakOverrideRead | None]",
     "resets_by": "str | None",
+    "burn_scope": "typing.NotRequired[str | None]",
     "stopped_by_login": "str | None",
     "stopped_at": "str | None",
     "halted_at": "str | None",
@@ -585,18 +586,23 @@ AccountResetStated = typing.TypedDict("AccountResetStated", {
     "resets_at": "str | None",
 })
 
-# AccountBurn is the body of POST /accounts/burn: start a targeted manual burn, or stop it.
+# AccountBurn is the body of POST /accounts/burn: start a targeted manual burn, or stop it. Scope
+# is the reach a start carries; absent it keeps the account's last reach, first defaulting to workspace,
+# the narrowest reach every manager may choose. A stop always ends the reach its start captured.
 AccountBurn = typing.TypedDict("AccountBurn", {
     "vendor": "str",
     "account_id": "str",
     "burn": "bool",
+    "scope": "typing.NotRequired[str | None]",
 })
 
-# AccountBurnStated answers with the captured end, null when the burn is stopped.
+# AccountBurnStated answers with the captured end, null when the burn is stopped, and the reach the
+# burn carries or carried.
 AccountBurnStated = typing.TypedDict("AccountBurnStated", {
     "vendor": "str",
     "account_id": "str",
     "burn_by": "str | None",
+    "scope": "str",
 })
 
 # AccountConcurrencyUsage is an account's concurrency limit as it binds — the owner's stated cap,
@@ -2287,7 +2293,7 @@ AgentGateBody = typing.TypedDict("AgentGateBody", {
 # which the gate reads as it was sent; `given` is the answer as the vendor gave it, and `reviewer`
 # the vendor, model and evidence of the run that judged.
 #
-# `draining` rides beside `unavailable`: the machine drains for an update, so the gate waits again
+# `draining` rides beside `unavailable`: the machine drains, for an update or by its owner, so the gate waits again
 # with no judge declined (8449 design, decision 3). A door that does not know it reads the
 # unavailable as it always has.
 AgentGateResult = typing.TypedDict("AgentGateResult", {
@@ -2396,15 +2402,25 @@ AgentPromptSettlement = typing.TypedDict("AgentPromptSettlement", {
 })
 
 # NeedRaiseBody is a session's need to the owner (EL4 decision 7): an ask, offering options when
-# it has choices, or a recommendation, whose question is its proposal and which offers none.
+# it has choices, or a recommendation, whose question is its proposal and which offers none. The
+# seat's ask may instead be Closes alone (#12255): the owner's rows it would close, for which the
+# platform writes the question and the options.
 NeedRaiseBody = typing.TypedDict("NeedRaiseBody", {
     "kind": "str",
     "card": "typing.NotRequired[str]",
-    "question": "str",
+    "question": "typing.NotRequired[str]",
     "context": "typing.NotRequired[str]",
     "options": "typing.NotRequired[list[NeedOptionDTO] | None]",
     "multi": "typing.NotRequired[bool]",
     "allow_other": "typing.NotRequired[bool]",
+    "closes": "typing.NotRequired[list[NeedCloseDTO] | None]",
+})
+
+# NeedCloseDTO is one of the owner's rows the seat proposes to close, and why, on one line.
+NeedCloseDTO = typing.TypedDict("NeedCloseDTO", {
+    "need": "str",
+    "why": "str",
+    "outcome": "typing.NotRequired[str]",
 })
 
 # NeedTransitionBody moves or closes a need (EL4 decision 7): promote, return, dispose or dismiss
@@ -2468,6 +2484,7 @@ NeedDTO = typing.TypedDict("NeedDTO", {
     "ruling": "typing.NotRequired[str]",
     "return": "typing.NotRequired[NeedReturn | None]",
     "origin": "typing.NotRequired[NeedOrigin | None]",
+    "closes": "typing.NotRequired[list[NeedCloseDTO] | None]",
 })
 
 NeedOrigin = typing.TypedDict("NeedOrigin", {
@@ -2480,6 +2497,7 @@ NeedOptionDTO = typing.TypedDict("NeedOptionDTO", {
     "label": "str",
     "description": "typing.NotRequired[str]",
     "recommended": "typing.NotRequired[bool]",
+    "selected": "typing.NotRequired[bool]",
 })
 
 NeedPromoted = typing.TypedDict("NeedPromoted", {
@@ -3590,7 +3608,7 @@ DigestEntry = typing.TypedDict("DigestEntry", {
     "source": "DigestSource",
 })
 
-# DigestSource names the row an entry was read from: a directive or a need, by its id.
+# DigestSource names the row an entry was read from: a directive, a need or a setting change, by its id.
 DigestSource = typing.TypedDict("DigestSource", {
     "kind": "str",
     "ref": "str",
@@ -6033,6 +6051,7 @@ MovingSession = typing.TypedDict("MovingSession", {
     "thinking_since": "str | None",
     "background": "int | None",
     "cards": "list[MovingCard] | None",
+    "capabilities": "list[str] | None",
 })
 
 # MovingSessionAccount names the account a session spends, as MovingAccount names one.
@@ -6095,11 +6114,20 @@ MovingMachines = typing.TypedDict("MovingMachines", {
 
 # MovingMachine is one machine: the fleet read's own FleetMachine, carrying only what the phone
 # draws — no machine, host, registration or account id, every nested root counted in NestedOmitted
-# rather than named — and the workers its host runs against the cap it applied, nil where the host
-# states none.
+# rather than named — the workers its host runs against the cap it applied, nil where the host states
+# none, and the logins this reader may drain.
 MovingMachine = typing.TypedDict("MovingMachine", {
     "machine": "FleetMachine",
     "workers": "HostWorkers | None",
+    "logins": "list[MovingLogin] | None",
+})
+
+# MovingLogin is one hardware and OS user of a machine, which is what a take-back takes.
+MovingLogin = typing.TypedDict("MovingLogin", {
+    "number": "int",
+    "registration": "typing.NotRequired[str]",
+    "leaving": "bool",
+    "work": "int",
 })
 
 # MovingHold is who holds the fleet and why.
@@ -6724,6 +6752,7 @@ PushSubscriptionKeys = typing.TypedDict("PushSubscriptionKeys", {
 PushSubscriptionAnswer = typing.TypedDict("PushSubscriptionAnswer", {
     "id": "str",
     "revision": "int",
+    "sign_in_bound": "typing.NotRequired[bool]",
 })
 
 # PushSubscriptionList is GET /push/subscriptions: the reader's own active subscriptions, never
@@ -8268,8 +8297,8 @@ UnderstudyRate = typing.TypedDict("UnderstudyRate", {
 
 # SessionWait is what a session waits for (steering/verb_grammar.py parse_status): a pull
 # request's merge or its next gate verdict, a time, or a workflow run it dispatched on a head of a
-# branch (documentation/ci/14); told once it holds, or at its recheck that it has not. Recheck 0 is
-# the default.
+# branch (documentation/ci/14); told once it holds, or at its recheck that it has not, except a
+# merge observed still open, which keeps waiting. Recheck 0 is the default.
 SessionWait = typing.TypedDict("SessionWait", {
     "kind": "str",
     "repo": "typing.NotRequired[str]",

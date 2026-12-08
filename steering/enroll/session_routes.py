@@ -439,29 +439,10 @@ def checkpoint(token: str, body: dict, session: str = "") -> tuple[str, bool]:
     return f"checkpointed: {got['id']} {body['boundary']}" + (f" dropped: {dropped}" if dropped else ""), False
 
 
-def checkpoint_now(session: str, token: str, timeout: float) -> dict | None:
-    """The session's latest checkpoint at its current epoch, or None: one ask, for a hook that must
-    answer within `timeout` whatever the door does. Raises `Refused` or `Unsent` as `get` does."""
-    req = urllib.request.Request(_base() + f"/sessions/{urllib.parse.quote(session, safe='')}/checkpoints?epoch=current&limit=1",
-                                 headers=session_headers(token))
-    try:
-        with door.open_direct(req, timeout) as r:
-            newest = json.loads(r.read() or b"{}").get("checkpoints") or []
-    except urllib.error.HTTPError as e:
-        problem = _problem(e)
-        raise _refused(e, problem) from None
-    except (urllib.error.URLError, OSError, TimeoutError, http.client.HTTPException, ValueError) as e:
-        raise Unsent(f"{_base()}: no answer ({e})") from None
-    return newest[0] if newest else None
-
-
-def due_now(session: str, token: str, timeout: float) -> dict:
-    """What the session's engagements owe an announce and what its Stop hook is to do (doc 203 D5):
-    one bounded ask of `GET /sessions/{session}/due`, on the session's own enrolment, answered only
-    about itself. Raises `Refused` or `Unsent` as `checkpoint_now` does; a caller with its own
-    stand-downs treats both as no answer."""
-    req = urllib.request.Request(_base() + f"/sessions/{urllib.parse.quote(session, safe='')}/due",
-                                 headers=session_headers(token))
+def read_now(path: str, token: str, timeout: float) -> dict:
+    """One ask of `path` on the session's own enrolment, for a hook that must answer within
+    `timeout` whatever the door does: never asked again. Raises `Refused` or `Unsent` as `get` does."""
+    req = urllib.request.Request(_base() + path, headers=session_headers(token))
     try:
         with door.open_direct(req, timeout) as r:
             return json.loads(r.read() or b"{}")
@@ -470,6 +451,22 @@ def due_now(session: str, token: str, timeout: float) -> dict:
         raise _refused(e, problem) from None
     except (urllib.error.URLError, OSError, TimeoutError, http.client.HTTPException, ValueError) as e:
         raise Unsent(f"{_base()}: no answer ({e})") from None
+
+
+def checkpoint_now(session: str, token: str, timeout: float) -> dict | None:
+    """The session's latest checkpoint at its current epoch, or None: one ask, for a hook that must
+    answer within `timeout` whatever the door does. Raises `Refused` or `Unsent` as `get` does."""
+    newest = read_now(f"/sessions/{urllib.parse.quote(session, safe='')}/checkpoints?epoch=current&limit=1",
+                      token, timeout).get("checkpoints") or []
+    return newest[0] if newest else None
+
+
+def due_now(session: str, token: str, timeout: float) -> dict:
+    """What the session's engagements owe an announce and what its Stop hook is to do (doc 203 D5):
+    one bounded ask of `GET /sessions/{session}/due`, on the session's own enrolment, answered only
+    about itself. Raises `Refused` or `Unsent` as `checkpoint_now` does; a caller with its own
+    stand-downs treats both as no answer."""
+    return read_now(f"/sessions/{urllib.parse.quote(session, safe='')}/due", token, timeout)
 
 
 def checkpoint_read(session: str, token: str, which: str) -> tuple[str, dict | None]:
@@ -1257,6 +1254,25 @@ def seat_need(session: str, token: str, kind: str, need: str, reason: str = "", 
     if kind == "out-of-band":
         return f"answered out of band: {need}"
     return f"{kind}d: {need}"
+
+
+def seat_answer_ask(session: str, token: str, need: str, choices: list, words: str) -> str:
+    """The holder answers a session's ask on its queue (`POST /needs/{need}/transitions`), keyed by
+    the answer itself, so a rerun after a lost answer is answered from the first. Raises
+    `NotSeated`, `Refused` or `Unsent`."""
+    seat_generation(session, token)
+    body = {"kind": "answer", "choices": choices, "text": words}
+    write(f"/needs/{need}/transitions", body, _own_key("seat.need", session, need, "answer", words, *choices), SESSION_CARRIER, token)
+    return f"answered: {need}"
+
+
+def seat_propose_close(session: str, token: str, rows: list, key: str) -> str:
+    """The holder puts the owner's rows it would close to the owner as one ask (`POST /needs`), which
+    the owner's answer alone acts on. Keyed by the line's own key. Raises `NotSeated`, `Refused` or
+    `Unsent`."""
+    seat_generation(session, token)
+    answer = write("/needs", {"kind": "ask", "closes": rows}, key, SESSION_CARRIER, token)
+    return f"proposed: {answer['need']['id']}, {len(rows)} to close once the owner answers"
 
 
 def seat_launch(session: str, token: str, body: dict, key: str) -> str:

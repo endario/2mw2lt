@@ -202,8 +202,9 @@ rerun passes and the flake is recorded; one that fails twice is a defect to fix,
 `ship it` and the dispatch below, then merge it. Once per passed head, after `ship it` and never per round, dispatch the
 named parts that hold the guards your changed paths read (`ci.py <session> run --shards … --chunks …`);
 that run passes before the pull request is marked ready or merged (the owner, 2026-12-06).
-`--merge-scope` names the merge tier's parts and is refused on a head without a passed review, but its
-nightly-only guards are not in it, so name the parts from your change. A change no guard reads
+`--merge-scope` names the merge tier and the changed Go and console packages' nightly parts from your
+diff, and is refused on a head without a passed review; steering's other nightly guards, the browser
+ones included, are not in it, so name their shard. A change no guard reads
 owes no dispatch, and a pool that cannot take it now is said in your report,
 the pull request then merging on your spot-runs. A passed review, your spot-runs and that run are the
 merge gate; what they miss can land on `main`, which the nightly or the release finds, and the brain

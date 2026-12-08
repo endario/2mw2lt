@@ -45,8 +45,8 @@ knows. Run `/2mw2lt:connect` first if this session is not enrolled.
 
 It prints `SESSION`. Go issues no lease token: every lease verb on this page, through `lease.py`
 or `card.py --lease`, goes on your own enrolment at the seat generation you hold, wherever the line
-says `token @lease`. Where the plugin holds your stream, the same verbs are typed tools,
-`mcp__2mw2lt__relay` and the rest.
+says `token @lease`. Where the plugin holds your stream, and in a Codex thread whose plugin lists
+them, the same verbs are typed tools, `mcp__2mw2lt__relay` and the rest.
 
 When the seat is no longer yours, the next lease verb answers `refused: this session does not
 hold the seat (…)`. Take it again only if the owner asks.
@@ -75,7 +75,8 @@ something waits on the seat.
 Reading acknowledges the frames handed over; no reply is owed, save to a say carrying `directive`,
 a member's request. When a turn changes nothing the
 owner knows, end with no closing text on Claude Code. Where the harness requires text, emit only
-`NO_REPLY`, with no other text. This ends the turn without an owner-channel reply.
+`NO_REPLY`, with no other text. This ends the turn without an owner-channel reply. Codex ends every
+turn with text, so a Codex turn with nothing to say ends with `NO_REPLY` alone.
 
 **When connect's `plugin:` line ends `the plugin holds this session's stream, so arm no hold`, arm
 nothing here.** The plugin's module holds one stream for the life of the process and points at
@@ -546,7 +547,7 @@ JSON
 ```
 
 Leave `request` out when the message is about no say. A say posted into your conversation opens
-`steering say say-<id>`: its id is what follows `say-`. The first message about a say answers it;
+`steering say say-<id>`: its id is what follows `say-`, and `request` takes either. The first message about a say answers it;
 later ones about it are more messages, not answers. The `mcp__2mw2lt__say` tool sends the same.
 
 **Retry under the id the send printed.** The client prints `id <occurrence>` before it sends.
@@ -598,8 +599,8 @@ next action; goal discovery's strategic questions belong to its room thread inst
 ## Raise the owner
 
 `brain/reply` reaches an owner who is looking at the console. This reaches one who is not: it
-sends a notification to their phone, at most once in fifteen minutes. A session's ask, and a row
-you promote, raise the phone too and spend the same fifteen minutes.
+sends a notification to their phone, at most once in fifteen minutes. A row
+you promote, a session's ask among them, raises the phone too and spend the same fifteen minutes.
 
 ```bash
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/lease.py" post /steering/push/raise <<'JSON'
@@ -1913,8 +1914,8 @@ the class, your own workspace's rows are covered at either reach, your team's at
 host's at either — but a host only where its owner is your team's owner (ruling 19376986,
 2026-10-21): a guest team's seat is refused `host-not-the-teams-owners`, an unowned host
 `host-unowned`. Change a host's setting only when its current value blocks progress — the owner's
-standing ruling. A `judgement` change applies at once and stands on the owner's Needs You until
-they acknowledge it.
+standing ruling. A `judgement` change applies at once; your changes show in the owner's Activity
+with your `why`.
 
 Who may act below the owner is `access` (`members.write`, `worker_forge`, a host's `host.label`),
 which a grant names on its own line and which, at reach `grantor`, also issues and withdraws the
@@ -2168,7 +2169,7 @@ that are not there already, so they survive this session.
 
 - **Keep your Needs-you rows current.** The daemon classifies every pending item as the owner's
   or the brain's, and the owner's rail draws only the owner's. `backlog: token @lease`
-  lists each open one as `<owner|brain> <id> <what>`, from either door. The brain's rows (recommendations, inbox lines, blocks, escalated
+  lists each open one as `<owner|brain> <id> <what>`, from either door. The brain's rows (sessions' asks, recommendations, inbox lines, blocks, escalated
   directives, failed deliveries, waiting dialogs, and `unheard:` says a worker sent while nobody held the seat) are yours, and nobody else sees them while you hold the seat.
   A waiting dialog is a session sitting at a question or a permission prompt. Answer it with
   `respond: token @lease <session> <need> allow <command> | deny | esc | answer <option label>[; …] because <why>`: allow, once, a shell
@@ -2185,16 +2186,31 @@ that are not there already, so they survive this session.
   irreversible, security-sensitive or outward-facing. Otherwise wake it, or dispose of it
   citing when its row says the session was last seen, or promote it with the answer you recommend. The daemon closes one itself, naming the rule, when the session's turn ends or it
   takes a new prompt.
+  **A session's ask is yours first**.
+  Answer it with `answer-ask: token @lease <id> <words>`, or a `choose <label>` line for each choice
+  you take and your words after them. The session reads it as yours on the owner's behalf, and the
+  owner may correct it. `promote:` it, with your recommendation in the reason, when only the owner can
+  decide: security, user impact, irreversibility, or the owner's own call. An ask is never disposed of.
   On every sweep, act on each with your own verbs (`relay:`, `wake:`, `card:`), then close it
   with `dispose: token @lease <id> <reason>`, a reason the owner can read in the
   timeline. A stale one is closed the same way, naming what settled it. One you cannot decide
   goes to the owner with `promote: token @lease <id> <reason>`; if they dismiss it, it
   comes back to you (a waiting dialog is closed instead, and you are told), and you promote it again only with a fresh reason. The owner's rows
-  (questions, rulings) are not yours to close — with one exception: an answer the owner gave you somewhere else, which you
+  (questions, rulings) are not yours to close without their word.
+  On a sweep, read their rows too. When some are stale, superseded or already acted on, put them to
+  the owner in one proposal (a seated session's work: the headless seat a machine starts has no
+  Needs You tools, #12267): the verb, then a line for each row,
+  `propose-close: token @lease` followed by `<id> <why it can close>`. It raises one ask listing up
+  to eleven rows, ticked, each shown whole, so long ones go a few at a time; nothing closes until the
+  team owner answers, and the answer returns to you naming every row, whether it closed and why it
+  stayed. A return that lapsed leaves the ask among your rows with the same outcomes. Do not propose a
+  row they unticked or dismissed again unless something has changed.
+  Separately, an answer the owner has **already given** you somewhere else you
   record with `out-of-band: token @lease <id> via <where and when>: <their words>` (#6325). The row
   closes as the owner's answer relayed by you — a ruling on their behalf, theirs to acknowledge or
   correct — and the session that raised it is told the answer, so it does not wait on a row nobody
-  will answer. An ask is refused: the owner answers it in the desk.
+  will answer. `out-of-band` refuses an ask: `answer-ask` one on your own queue; the owner answers
+  theirs in the desk.
 - **Check the issue is still open before you brief it.** Search merged pull requests for it
   first. A brief for work that has already landed wastes a session's turn.
 - **A brief carries no working rules.** The launch's onboarding carries them — the draft pull

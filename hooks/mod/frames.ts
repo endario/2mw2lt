@@ -1,10 +1,13 @@
 // What the module reads and writes as text: hold.py's frame lines, the frame recording, the
 // fixed rows it may append, and the version floor. Nothing here touches `$`.
 
+// Spelled with its extension: the console's tests load this file under Node, which resolves no bare import.
+import { TOOLS } from './tools.ts'
+
 export type Line = { id: string | null; seq?: number; kind: string; wakes: boolean; inform?: boolean; hold?: string; session?: string; why?: string; retry?: boolean; remedy?: string }
 
 export const POINTER_TOOL = 'mcp__2mw2lt__frames'
-export const POINTER = `Call ${POINTER_TOOL}.`
+export const POINTER = `Call ${POINTER_TOOL}.\nIf a hook timeout refuses the call, retry it rather than ending the turn.`
 export const CHECKPOINT = 'Compaction is near. Write your checkpoint with mcp__2mw2lt__checkpoint now.'
 export const FLOOR = [2, 1, 289] as const
 
@@ -219,100 +222,48 @@ export function behind(loaded: string, root: string, recorded: readonly Install[
 
 // ---------------------------------------------------------------------------
 // Which tools differ between two packs. The engine lets a hooks module import only its own files,
-// so the installed pack's definitions cannot be loaded as code; read as the text of its frames.ts,
-// they still say which tools' own definitions differ. Every tool this pack registers is stated in
-// that one file (a pack from before this change states its frames tool in register.ts, so nothing
-// is claimed of that tool for it), each as its own text: a change made through a helper or a
-// constant that entries share differs in no entry, and is not claimed.
+// so the installed pack's definitions cannot be loaded as code; but its tools.ts holds every tool
+// this pack registers as JSON after its export line (#12043), so it is read as data, and each tool
+// is compared as its own whole definition. A pack from before tools.ts holds none to read.
 
 export type ToolDiff = { changed: string[]; added: string[]; gone: string[]; alike?: boolean }
-type Table = { whole: string; entries: Map<string, string> | undefined }
-export type PackTools = { frames?: string; checkpoint?: string; seat?: Table; timer?: Table }
+export type PackTools = { frames: string; checkpoint: string; seat: Map<string, string>; timer: Map<string, string> }
 const TOOL_PREFIX = 'mcp__2mw2lt__'
 
-// A const's object literal as the source wrote it: from its export line to the `}` that ends it at
-// the margin, or the export line alone where it is written on one line. Nothing where there is none.
-function blockOf(source: string, name: string): string | undefined {
-  const lines = source.split('\n')
-  const at = lines.findIndex(l => new RegExp(`^export const ${name}\\b`).test(l))
-  if (at < 0) return undefined
-  if (!lines[at]!.endsWith('{')) return lines[at]
-  const end = lines.findIndex((l, i) => i > at && l.startsWith('}'))
-  return end < 0 ? undefined : lines.slice(at, end + 1).join('\n')
-}
-
-// A table's entries by key: one begins at each line of the table's first indent that is `<key>: {`
-// and nothing else, and runs to the next. Nothing where the table is not written so, and the whole
-// table is compared in its place.
-function entriesOf(whole: string): Map<string, string> | undefined {
-  const lines = whole.split('\n').slice(1, -1)
-  const unit = lines.find(l => l.trim() !== '')?.match(/^\s*/)?.[0]
-  if (!unit) return undefined
-  const out = new Map<string, string>()
-  let key: string | undefined
-  const held: string[] = []
-  const start = (l: string) => {
-    const rest = l.startsWith(unit) && !l.startsWith(`${unit} `) && !l.startsWith(`${unit}\t`) ? l.slice(unit.length) : ''
-    const m = /^(\S.*):\s*\{\s*$/.exec(rest)
-    if (!m) return undefined
-    return m[1]!.replace(/^(['"])(.*)\1$/, '$2')
-  }
-  for (const l of lines) {
-    const began = start(l)
-    if (began !== undefined) {
-      if (key !== undefined) out.set(key, held.join('\n'))
-      key = began
-      held.length = 0
-    }
-    if (key !== undefined) held.push(l)
-  }
-  if (key !== undefined) out.set(key, held.join('\n'))
-  return out.size ? out : undefined
-}
-
-const tableOf = (source: string, name: string): Table | undefined => {
-  const whole = blockOf(source, name)
-  return whole === undefined ? undefined : { whole, entries: entriesOf(whole) }
-}
-
-// The tools a pack's frames.ts states: each tool's own definition, as the source wrote it.
-export function packTools(source: string): PackTools {
-  return { frames: blockOf(source, 'FRAMES_TOOL'), checkpoint: blockOf(source, 'CHECKPOINT_TOOL'),
-           seat: tableOf(source, 'SEAT_TOOLS'), timer: tableOf(source, 'TIMER_TOOLS') }
+// The tools a pack's tools.ts states, each as its definition's JSON; nothing where it states none.
+export function packTools(source: string): PackTools | undefined {
+  const at = /^export const TOOLS\b[^=\n]*= /m.exec(source)
+  if (!at) return undefined
+  let t: Record<string, unknown>
+  try { t = JSON.parse(source.slice(at.index + at[0].length)) } catch { return undefined }
+  const table = (v: unknown) => v !== null && typeof v === 'object' && !Array.isArray(v)
+    ? new Map(Object.entries(v as Record<string, unknown>).map(([k, d]) => [k, JSON.stringify(d)])) : undefined
+  const seat = table(t.seat), timer = table(t.timer)
+  if (t.frames === undefined || t.checkpoint === undefined || !seat || !timer) return undefined
+  return { frames: JSON.stringify(t.frames), checkpoint: JSON.stringify(t.checkpoint), seat, timer }
 }
 
 // Which tools differ between the pack this process loaded (`mine`) and the installed one
-// (`theirs`), by the names the model calls them. Only what both packs state in the same place is
-// compared: a tool one pack's file does not hold where the other's does was moved, not added or
-// gone, and is not claimed. A table that does not split into entries on both sides is compared
-// whole, under its own name. Nothing read answers undefined.
-export function toolDiff(mine: PackTools, theirs: PackTools): ToolDiff | undefined {
+// (`theirs`), by the names the model calls them. Nothing read answers undefined.
+export function toolDiff(mine: PackTools | undefined, theirs: PackTools | undefined): ToolDiff | undefined {
+  if (!mine || !theirs) return undefined
   const out: ToolDiff = { changed: [], added: [], gone: [] }
-  let read = 0
-  const both = (name: string, a: string | undefined, b: string | undefined) => {
-    if (a === undefined || b === undefined) return
-    read++
-    if (a !== b) out.changed.push(name)
-  }
-  both(`${TOOL_PREFIX}frames`, mine.frames, theirs.frames)
-  both(`${TOOL_PREFIX}checkpoint`, mine.checkpoint, theirs.checkpoint)
-  for (const [table, label] of [['seat', "the seat's tools"], ['timer', "the timer's tools"]] as const) {
+  if (mine.frames !== theirs.frames) out.changed.push(`${TOOL_PREFIX}frames`)
+  if (mine.checkpoint !== theirs.checkpoint) out.changed.push(`${TOOL_PREFIX}checkpoint`)
+  for (const table of ['seat', 'timer'] as const) {
     const a = mine[table], b = theirs[table]
-    if (!a || !b) continue
-    if (!a.entries || !b.entries) { both(label, a.whole, b.whole); continue }
-    for (const name of new Set([...a.entries.keys(), ...b.entries.keys()])) {
-      const x = a.entries.get(name), y = b.entries.get(name)
-      if (x === undefined) { read++; out.added.push(TOOL_PREFIX + name) }
-      else if (y === undefined) { read++; out.gone.push(TOOL_PREFIX + name) }
-      else both(TOOL_PREFIX + name, x, y)
+    for (const name of new Set([...a.keys(), ...b.keys()])) {
+      const x = a.get(name), y = b.get(name)
+      if (x === undefined) out.added.push(TOOL_PREFIX + name)
+      else if (y === undefined) out.gone.push(TOOL_PREFIX + name)
+      else if (x !== y) out.changed.push(TOOL_PREFIX + name)
     }
   }
-  return read ? out : undefined
+  return out
 }
 
-// What differs between two packs' frames.ts as written: the tools whose own definitions differ,
-// and `alike` when the two files are the same text, in which case no definition stated there does.
-// Nothing read answers undefined.
+// What differs between two packs' tools.ts as written: the tools whose definitions differ, and
+// `alike` when the two files are the same text. Nothing read answers undefined.
 export function packsDiff(mine: string, theirs: string): ToolDiff | undefined {
   const tools = toolDiff(packTools(mine), packTools(theirs))
   return tools === undefined ? undefined : { ...tools, alike: mine === theirs }
@@ -322,18 +273,16 @@ export function packsDiff(mine: string, theirs: string): ToolDiff | undefined {
 // it runs. The clients are named rather than a skill: a skill's text is the loaded pack's too, so
 // the installed pack's skills directory is where their current words are.
 export function staleTurn(loaded: string, installed: Install, tools: ToolDiff | undefined): string {
-  const file = `${installed.path}/hooks/mod/frames.ts`
+  const file = `${installed.path}/hooks/mod/tools.ts`
   const list = (xs: readonly string[]) => xs.join(', ')
   const differing = tools === undefined
     ? `Which of them differ could not be read from ${file}.`
-    : tools.alike
-      ? `The installed pack's frames.ts, where this pack states its tools, is the same text as the loaded one's, so no definition stated there differs.`
-      : !tools.changed.length && !tools.added.length && !tools.gone.length
-        ? `No one tool's own definition differs, though the installed pack's frames.ts does: each entry is compared as its own text, so a change made through a helper or a constant that entries share shows in none. Read ${file} before trusting a schema.`
-        : `Tools ${[tools.changed.length ? `whose own definitions differ: ${list(tools.changed)}` : '',
-                            tools.added.length ? `new in ${installed.version}: ${list(tools.added)}` : '',
-                            tools.gone.length ? `gone since ${loaded}: ${list(tools.gone)}` : ''].filter(Boolean).join('; ')}. `
-          + `Their current definitions are in ${file}.`
+    : tools.alike || (!tools.changed.length && !tools.added.length && !tools.gone.length)
+      ? `The installed pack's tools.ts, where this pack states its tools, defines each of them as the loaded one's does.`
+      : `Tools ${[tools.changed.length ? `whose own definitions differ: ${list(tools.changed)}` : '',
+                          tools.added.length ? `new in ${installed.version}: ${list(tools.added)}` : '',
+                          tools.gone.length ? `gone since ${loaded}: ${list(tools.gone)}` : ''].filter(Boolean).join('; ')}. `
+        + `Their current definitions are in ${file}.`
   return `2mw2lt: this session's typed 2mw2lt tools are from plugin ${loaded}, and ${installed.version} is installed. `
     + `Claude Code registers a plugin's tools when a process loads it, so they stay ${loaded}'s until the session loads its plugins again: resume or restart it. `
     + `Until then, run the current verbs through the Python clients in Bash (verb.py, say.py, lease.py, checkpoint.py and timer.py under steering/enroll), `
@@ -496,150 +445,68 @@ export type SeatCall = { client: 'say'; stdin: string } | { client: 'reply'; std
 // call over it is refused at the tool, naming the field the model wrote, never the wire name
 // Go's body gives it (#9362).
 type Field = { type: 'string' | 'integer' | 'boolean' | 'array'; description: string; word?: boolean; lines?: boolean; enum?: string[]; max?: number }
-type SeatTool = { description: string; fields: Record<string, Field>; required: string[]; oneOf?: string[]; refuse?: (a: Record<string, unknown>) => string | null; build: (a: Record<string, unknown>) => SeatCall }
 
-const str = (a: Record<string, unknown>, k: string) => String(a[k] ?? '')
-const word = (description: string): Field => ({ type: 'string', description, word: true })
-const text = (description: string): Field => ({ type: 'string', description })
-// A field that keeps its lines: the client reads stdin whole as one verb, so a newline is text.
-const paragraphs = (description: string): Field => ({ type: 'string', description, lines: true })
+// Every tool is data in tools.ts (#12043), which the Codex plugin's frames server reads too, so a
+// call is built and refused by reading it rather than by code of its own. A condition is a field's
+// name, true when the field is given and not blank; `{ any: [...] }`, when one of them is; or an
+// object whose fields must hold exactly those values. A piece is literal text, a field's value
+// ('' when absent), `$if` with what follows when its condition holds or fails, `$join` of pieces
+// as one, `$spread` of a list field's items, or `$lines`: each non-blank line of a field after
+// its prefix. A verb line is its pieces joined; an argv is its pieces as they stand. A JSON body
+// is its template with each `$field` filled, as text where the field is a string, and a key whose
+// field is absent left out.
+export type Cond = string | { any: string[] } | { [field: string]: string | number | boolean }
+export type Piece = string | { $field: string } | { $if: Cond; then: Piece[]; else?: Piece[] } | { $join: Piece[] }
+  | { $spread: string } | { $lines: string; prefix: string }
+type Template = string | number | boolean | null | Template[] | { [key: string]: Template }
+// A rule refuses a call whose `when` holds (always, when it names none) and whose `need` fails.
+type Rule = { when?: Cond; need?: Cond; refused: string }
+// `readOnly` marks a tool that changes nothing, which Codex's approval lets through unasked.
+type Fields = { description: string; fields: Record<string, Field>; required: string[]; oneOf?: string[]; rules?: Rule[]; readOnly?: boolean }
+type SeatTool = Fields & { call: { client: 'say'; line: Piece[] } | { client: 'reply'; json: Template } | { client: 'card'; argv: Piece[] } }
+type TimerTool = Fields & { call: { argv: Piece[]; json?: Template } }
+type Schema = { type: 'object'; properties: Record<string, unknown>; required?: string[]; additionalProperties: boolean }
+export type ToolTable = { frames: { description: string; inputSchema: Schema }; checkpoint: { description: string; inputSchema: Schema };
+                          seat: Record<string, SeatTool>; timer: Record<string, TimerTool> }
 
-export const SEAT_TOOLS: Record<string, SeatTool> = {
-  relay: {
-    description: 'The seat, or a goal\'s steward for a session its launches started: relay a directive to a session. The daemon frames the seat\'s as on the owner\'s behalf, and a steward\'s as its own, within the seat\'s bounds.',
-    fields: { to: word('The session to direct.'), epoch: { type: 'integer', description: 'The session\'s enrolment epoch, when it must be that one.' }, checkpoint: word('A checkpoint\'s id, when the session takes over from it: the daemon hands it the checkpoint\'s text after the directive, so do not paste the text.'), text: paragraphs('The directive, naming the card. Paragraphs and lists keep their lines, and the session reads it as markdown.') },
-    required: ['to', 'text'],
-    build: a => ({ client: 'say', stdin: `relay: token @lease to ${str(a, 'to')}${a.epoch !== undefined ? `@${str(a, 'epoch')}` : ''}${a.checkpoint !== undefined ? ` checkpoint ${str(a, 'checkpoint')}` : ''} ${str(a, 'text')}` }),
-  },
-  dispose: {
-    description: 'Seat only: close one of the brain\'s Needs You rows, with a reason the owner can read.',
-    fields: { item: word('The row\'s id.'), reason: text('Why it is closed.') },
-    required: ['item', 'reason'],
-    build: a => ({ client: 'say', stdin: `dispose: token @lease ${str(a, 'item')} ${str(a, 'reason')}` }),
-  },
-  'out-of-band': {
-    description: 'Seat only: record on one of the owner\'s Needs You rows the answer the owner gave somewhere else (#6325). The row closes as the owner\'s answer relayed by you — a ruling on their behalf, theirs to acknowledge or correct, never a seat dismissal — and the session that raised it is told, so it does not wait on a row nobody will answer. An ask is refused: the owner answers it in the desk.',
-    fields: { item: word('The row\'s id.'), channel: text('Where the owner gave the answer, and when: such as "the owner\'s chat, 2026-10-13T13:20Z".'), words: text('The owner\'s decision as they gave it.') },
-    required: ['item', 'channel', 'words'],
-    build: a => ({ client: 'say', stdin: `out-of-band: token @lease ${str(a, 'item')} via ${str(a, 'channel')}: ${str(a, 'words')}` }),
-  },
-  retire: {
-    description: 'The seat, or a goal\'s steward for a session its launches started: retire a session, ending its process and its enrolment. Refused while it has unpublished work. The line is the Go form, `retire: <session> because <reason>`, so the reason is required; the incumbent\'s `on <node>` form is not one this client sends.',
-    fields: { worker: word('The worker\'s session.'), reason: text('Why it is retired.') },
-    required: ['worker', 'reason'],
-    build: a => ({ client: 'say', stdin: `retire: token @lease ${str(a, 'worker')} because ${str(a, 'reason')}` }),
-  },
-  wake: {
-    description: 'The seat, or a goal\'s steward for a session its launches started: wake a session that has gone dark.',
-    fields: { target: word('The session to wake.'), reason: text('Why.') },
-    required: ['target', 'reason'],
-    build: a => ({ client: 'say', stdin: `wake: token @lease ${str(a, 'target')} because ${str(a, 'reason')}` }),
-  },
-  respond: {
-    description: 'Seat only: answer the dialog a session waits at, the one its Needs You row names (doc 212). allow lets a shell command run once, never always, given whole in command exactly as the dialog shows it: allow what the session\'s card plainly needs and least privilege covers; deny refuses the call with your reason as its message and the turn goes on; esc refuses it and ends the turn; answer chooses a question\'s drawn options, one label per question in the order asked. Promote what is the owner\'s to decide: irreversible, security-sensitive or outward-facing.',
-    fields: { session: word('The session waiting at the dialog.'), need: word('The Needs You row\'s id that names the dialog.'),
-              choice: { type: 'string', enum: ['allow', 'deny', 'esc', 'answer'], description: 'What you answer.' },
-              labels: text('For answer: the chosen option labels as the question drew them, one per question in order, separated by "; ". A label carrying the sentence\'s own separators writes them percent-encoded: ";" as %3B, a space "because" touches as %20, "%" as %25.'),
-              command: text('For allow: the shell command, byte for byte as the dialog shows it; the session\'s hook allows the call only when it runs exactly this. A space "because" touches writes %20, whitespace at either end %20, %09, %0A or %0D, and "%" writes %25.'),
-              reason: text('Why: the session reads it with a deny, and the act keeps it with an allow for the owner to audit.') },
-    required: ['session', 'need', 'choice', 'reason'],
-    refuse: a => (a.choice === 'answer') !== (a.labels !== undefined && str(a, 'labels').trim() !== '') ? 'labels go with answer, and only with answer'
-      : (a.choice === 'allow') !== (a.command !== undefined && str(a, 'command') !== '') ? 'a command goes with allow, and only with allow' : null,
-    build: a => ({ client: 'say', stdin: `respond: token @lease ${str(a, 'session')} ${str(a, 'need')} ${str(a, 'choice')}${a.choice === 'answer' ? ` ${str(a, 'labels')}` : a.choice === 'allow' ? ` ${str(a, 'command')}` : ''} because ${str(a, 'reason')}` }),
-  },
-  rehome: {
-    description: 'Seat only: move a stopped Claude Code session to another account on the same machine, keeping its conversation. Name the account as for a launch, by its number under its vendor (Anthropic when vendor is not given), and the model and effort it resumes on, in that vendor\'s own ids; without them it resumes on the launcher\'s defaults. compact runs /compact on the account it leaves first; without_checkpoint, only with compact, skips the checkpoint that compact otherwise requires.',
-    fields: { session: word('The session to move.'), vendor: word('The account\'s vendor, such as zai; Anthropic when not given.'),
-              account: word('The account to move it to: the team\'s number for it, or its id.'),
-              model: word('The model it resumes on, in its vendor\'s own ids, such as glm-5.3.'),
-              effort: { type: 'string', enum: ['low', 'medium', 'high', 'xhigh', 'max'], description: 'The effort it resumes at.' },
-              compact: { type: 'boolean', description: 'Compact the session before it moves.' },
-              without_checkpoint: { type: 'boolean', description: 'Compact without a current checkpoint.' }, reason: text('Why.') },
-    required: ['session', 'account', 'reason'],
-    refuse: a => a.without_checkpoint === true && a.compact !== true ? 'without_checkpoint is only with compact' : null,
-    build: a => ({ client: 'say', stdin: `rehome: token @lease ${str(a, 'session')} to${a.vendor !== undefined ? ` vendor ${str(a, 'vendor')}` : ''} ${str(a, 'account')}${
-      a.model !== undefined ? ` model ${str(a, 'model')}` : ''}${a.effort !== undefined ? ` effort ${str(a, 'effort')}` : ''}${a.compact === true
-      ? (a.without_checkpoint === true ? ' compact without checkpoint' : ' compact') : ''} because ${str(a, 'reason')}` }),
-  },
-  park: {
-    description: 'The seat, or a goal\'s steward for a session its launches started: park an idle Claude Code session: its process stops and frees its worker slot, its enrolment, cards and queued messages stay, and a wake resumes it with its conversation. Refused unless idle. The park stands an hour unless until says otherwise; then you are told it is over.',
-    fields: { session: word('The session to park.'), until: word('When the park ends: a time (RFC 3339) or a duration such as 45m or 2h.'), reason: text('What needs its slot.') },
-    required: ['session', 'reason'],
-    build: a => ({ client: 'say', stdin: `park: token @lease ${str(a, 'session')}${a.until !== undefined ? ` until ${str(a, 'until')}` : ''} because ${str(a, 'reason')}` }),
-  },
-  keep: {
-    description: 'The seat, or a goal\'s steward for a session its launches started: keep a finished session idle on purpose, because work in its territory is expected soon. Name the plan as the reason; the keep stands half an hour unless until says otherwise, and work placed on the session ends it.',
-    fields: { session: word('The session to keep.'), until: word('When the keep ends: a time (RFC 3339) or a duration such as 45m or 2h.'), reason: text('The work expected in its territory, and when.') },
-    required: ['session', 'reason'],
-    build: a => ({ client: 'say', stdin: `keep: token @lease ${str(a, 'session')}${a.until !== undefined ? ` until ${str(a, 'until')}` : ''} because ${str(a, 'reason')}` }),
-  },
-  unkeep: {
-    description: 'The seat, or a goal\'s steward for a session its launches started: clear the keep on a session.',
-    fields: { session: word('The kept session.') },
-    required: ['session'],
-    build: a => ({ client: 'say', stdin: `unkeep: token @lease ${str(a, 'session')}` }),
-  },
-  series_floor: {
-    description: 'Seat only: set the rung a gate series\'s rounds are held to — a review\'s by its pull request, a critique\'s by its branch — any rung from uncommon, over its card\'s floor and the asks made before it. A queued round takes it at its next offer without commissioning again; one offered or running keeps its floor. A card retier made later governs again.',
-    fields: { kind: { type: 'string', description: 'The series: a review or a critique.', enum: ['review', 'critic'] }, repo: word('The repository, owner/name.'),
-              pr: { type: 'integer', description: 'The pull request, for a review.' }, branch: word('The branch, for a critique.'),
-              floor: { type: 'string', description: 'The rung.', enum: ['uncommon', 'rare', 'epic', 'legendary'] }, reason: text('Why the series stands there.') },
-    required: ['kind', 'repo', 'floor', 'reason'],
-    refuse: a => a.kind === 'review' ? (a.pr === undefined ? 'a review series names its pr' : null) : (a.branch === undefined ? 'a critique series names its branch' : null),
-    build: a => ({ client: 'say', stdin: `floor: token @lease ${str(a, 'kind')} ${str(a, 'repo')} ${a.kind === 'review' ? `pr ${str(a, 'pr')}` : `branch ${str(a, 'branch')}`} ${str(a, 'floor')} ${str(a, 'reason')}` }),
-  },
-  gate_cancel: {
-    description: 'Seat only: cancel a gate round in your workspace, whoever commissioned it, while it is queued, awaiting its head or running, with a reason the round keeps. A card\'s executor withdraws a round its departed commissioner left with gate.py cancel, without you.',
-    fields: { gate: word('The commission\'s id.'), reason: { type: 'string', description: 'Why the round is cancelled.', max: 177 } },
-    required: ['gate', 'reason'],
-    build: a => ({ client: 'say', stdin: `gate-cancel: token @lease ${str(a, 'gate')} because ${str(a, 'reason')}` }),
-  },
-  card_reclassify: {
-    description: 'Seat only: correct a card\'s name, track, significance, state, priority or major mark.',
-    fields: { card: word('The card.'), field: { type: 'string', description: 'What to correct.', enum: ['name', 'track', 'significance', 'state', 'priority', 'major'] },
-              value: text('The new value; for track a lane id or off-track.'), why: text('Why.') },
-    required: ['card', 'field', 'value', 'why'],
-    build: a => ({ client: 'card', argv: ['reclassify', str(a, 'card'), str(a, 'field'), str(a, 'value'), str(a, 'why')] }),
-  },
-  card_retire: {
-    description: 'Seat only: retire a card that no longer describes real work.',
-    fields: { card: word('The card.'), why: text('Why.') },
-    required: ['card', 'why'],
-    build: a => ({ client: 'card', argv: ['retire', str(a, 'card'), str(a, 'why')] }),
-  },
-  card_scope: {
-    description: 'Seat only: make placed work a card. The card is yours to execute unless executor names another session.',
-    fields: { name: text('The card\'s name.'), track: word('Its lane.'), anchors: { type: 'array', description: 'Anchors, as resolves:<n> or advances:<n>.' },
-              major: { type: 'boolean', description: 'Declare the work major.' }, card: word('The card id to scope under, to retry one.'),
-              executor: word('The session that runs it, when that is not you.'),
-              criticality: { type: 'string', description: 'Triage: how much breaks if the work is wrong.', enum: ['critical', 'major', 'minor', 'trivial'] },
-              size: { type: 'string', description: 'Triage: how large the work is.', enum: ['S', 'M', 'L', 'XL'] } },
-    required: ['name', 'track'],
-    build: a => ({ client: 'card', argv: ['scope', ...(a.card !== undefined ? ['--card', str(a, 'card')] : []), str(a, 'name'), str(a, 'track'),
-                                         ...(a.executor !== undefined ? ['--executor', str(a, 'executor')] : []),
-                                         ...((a.anchors as unknown[] | undefined) ?? []).map(String), ...(a.major === true ? ['major'] : []),
-                                         ...(a.criticality !== undefined || a.size !== undefined ? [`triage:${str(a, 'criticality')},${str(a, 'size')}`] : [])] }),
-  },
-  card_session: {
-    description: 'Seat only: name a session as a card\'s executor or planned one.',
-    fields: { card: word('The card.'), session: word('The session.'), role: { type: 'string', description: 'Its role.', enum: ['executor', 'planned'] } },
-    required: ['card', 'session', 'role'],
-    build: a => ({ client: 'card', argv: ['session', str(a, 'card'), str(a, 'session'), str(a, 'role')] }),
-  },
-  answer: {
-    description: 'Seat only: answer a snapshot or a regroup by its episode once you have reviewed it: acted, saying what you did, or considered, saying why nothing needed you. This is how a snapshot is answered, never by speaking to the owner.',
-    fields: { episode: word('The episode the signal carries.'), verdict: { type: 'string', description: 'What you did with it.', enum: ['acted', 'considered'] },
-              because: { type: 'string', description: 'What you did, or why nothing needed you, in at most 2000 characters.', max: 2000 } },
-    required: ['episode', 'verdict', 'because'],
-    build: a => ({ client: 'say', stdin: `answer: token @lease ${str(a, 'episode')} ${str(a, 'verdict')} because ${str(a, 'because')}` }),
-  },
-  say: {
-    description: 'Seat only: speak to the owner on the Direct line, as the brain: first, again, or about a say they sent. Each call is one message. Never to acknowledge a frame: reading one did that, and a snapshot is answered with the answer tool. A say carrying a directive is a request, open until you name its id in request.',
-    fields: { text: text('What you say.'), request: word('The id of the owner\'s say this is about, if it is about one.') },
-    required: ['text'],
-    build: a => ({ client: 'reply',
-                   stdin: JSON.stringify({ lease_token: '@lease', text: str(a, 'text'), ...(a.request !== undefined ? { request: str(a, 'request') } : {}) }) }),
-  },
+export const SEAT_TOOLS = TOOLS.seat
+export const TIMER_TOOLS = TOOLS.timer
+// The `frames` tool and the checkpoint tool, as this pack registers them.
+export const FRAMES_TOOL = TOOLS.frames
+export const CHECKPOINT_TOOL = TOOLS.checkpoint
+
+type Args = Record<string, unknown>
+const given = (a: Args, k: string) => a[k] !== undefined && a[k] !== null
+const present = (a: Args, k: string) => given(a, k) && String(a[k]).trim() !== ''
+
+export function holds(c: Cond, a: Args): boolean {
+  if (typeof c === 'string') return present(a, c)
+  if (Array.isArray(c.any)) return c.any.some(k => present(a, k))
+  return Object.entries(c).every(([k, v]) => a[k] === v)
+}
+
+export function pieces(ps: Piece[], a: Args): string[] {
+  return ps.flatMap((p): string[] => typeof p === 'string' ? [p]
+    : '$field' in p ? [given(a, p.$field) ? String(a[p.$field]) : '']
+    : '$if' in p ? pieces(holds(p.$if, a) ? p.then : p.else ?? [], a)
+    : '$join' in p ? [pieces(p.$join, a).join('')]
+    : '$spread' in p ? ((a[p.$spread] as unknown[] | undefined) ?? []).map(String)
+    : String(a[p.$lines] ?? '').split('\n').filter(Boolean).map(l => p.prefix + l))
+}
+
+function filled(t: Template, a: Args, fields: Record<string, Field>): Template | undefined {
+  if (Array.isArray(t)) return t.map(x => filled(x, a, fields)).filter((x): x is Template => x !== undefined)
+  if (t === null || typeof t !== 'object') return t
+  if (typeof t.$field === 'string') {
+    const k = t.$field
+    return !given(a, k) ? undefined : fields[k]?.type === 'string' ? String(a[k]) : a[k] as Template
+  }
+  const out: { [key: string]: Template } = {}
+  for (const [k, v] of Object.entries(t)) {
+    const x = filled(v, a, fields)
+    if (x !== undefined) out[k] = x
+  }
+  return out
 }
 
 export function seatSchema(name: string) {
@@ -660,8 +527,7 @@ const schemaOf = (t: { fields: Record<string, Field>; required: string[] }) => (
 // lines is the verb's last, which lease.py reads to the end of stdin, so only a newline and a tab pass.
 const CONTROL = /[\u0000-\u001f\u007f]/
 const CONTROL_BUT_LINES = /[\u0000-\u0008\u000b-\u001f\u007f]/
-type Judged = { fields: Record<string, Field>; required: string[]; oneOf?: string[]; refuse?: (a: Record<string, unknown>) => string | null }
-function judge(name: string, t: Judged, args: Record<string, unknown>): true | { refused: string } {
+function judge(name: string, t: Fields, args: Args): true | { refused: string } {
   for (const k of t.required) if (args[k] === undefined || args[k] === '') return { refused: `${k} is required` }
   if (t.oneOf && t.oneOf.filter(k => args[k] !== undefined && args[k] !== '').length !== 1) return { refused: `${name} takes one of ${t.oneOf.join(' or ')}` }
   for (const [k, v] of Object.entries(args)) {
@@ -677,17 +543,21 @@ function judge(name: string, t: Judged, args: Record<string, unknown>): true | {
     if (f.enum && !f.enum.includes(String(v))) return { refused: `${k} is one of ${f.enum.join(', ')}` }
     if (f.type === 'integer' && !Number.isInteger(v)) return { refused: `${k} is a whole number` }
   }
-  const why = t.refuse?.(args)
-  if (why) return { refused: why }
+  for (const r of t.rules ?? []) {
+    if ((r.when === undefined || holds(r.when, args)) && (r.need === undefined || !holds(r.need, args))) return { refused: r.refused }
+  }
   return true
 }
 
-export function seatCall(name: string, args: Record<string, unknown>): SeatCall | { refused: string } {
+export function seatCall(name: string, args: Args): SeatCall | { refused: string } {
   const t = SEAT_TOOLS[name]
   if (!t) return { refused: `no seat tool ${name}` }
   const j = judge(name, t, args)
   if (j !== true) return j
-  return t.build(args)
+  const c = t.call
+  return c.client === 'say' ? { client: 'say', stdin: pieces(c.line, args).join('') }
+    : c.client === 'reply' ? { client: 'reply', stdin: JSON.stringify(filled(c.json, args, t.fields)) }
+    : { client: 'card', argv: pieces(c.argv, args) }
 }
 
 // lease.py prints this as its last line when a send may have been registered: the same line goes
@@ -712,34 +582,9 @@ export function entryRefusal(agentId: string | undefined, origin: string, tool: 
     + `The plugin cannot show the permission dialog; run the same verb through ${entry.client} in Bash, where it applies.`
 }
 
-// The `frames` tool as this pack registers it, stated with the others so one file says every tool a
-// pack registers (#11894).
-export const FRAMES_TOOL = {
-  description: 'Read the frames waiting for this session, each with its daemon-written from: line. Reading is the acknowledgement: what it returns is acknowledged, so a frame that needs nothing gets no reply and no further call.',
-  inputSchema: { type: 'object', properties: {}, additionalProperties: false },
-}
-
 // The checkpoint tool (#6324): checkpoint.py's arguments, the text for its stdin and the lessons
 // for its --learned-file, or why the call is refused. checkpoint.py judges the text and the lessons.
-export const CHECKPOINT_BOUNDARIES = ['spec-settled', 'unit-done', 'context', 'handover', 'exit']
-export const CHECKPOINT_TOOL = {
-  description: "Hand this session's checkpoint to the platform, which scans and keeps its text (/2mw2lt:checkpoint says what goes in it). "
-    + 'With mirror, the same text is posted as a comment on that pull request or issue once the platform has kept it.',
-  inputSchema: {
-    type: 'object',
-    properties: {
-      boundary: { type: 'string', enum: CHECKPOINT_BOUNDARIES, description: 'The boundary this checkpoint is written at.' },
-      text: { type: 'string', maxLength: 8192, description: 'The note, as /2mw2lt:checkpoint lays it out: at most 8192 bytes.' },
-      learned: { type: 'array', description: 'At most eight lessons: each one rule and the mistake it prevents, scoped to repository paths or "*".',
-                 items: { type: 'object', properties: { text: { type: 'string' }, scope: { type: 'array', items: { type: 'string' } } },
-                          required: ['text', 'scope'], additionalProperties: false } },
-      mirror: { type: 'string', description: 'A GitHub pull request or issue URL to post the note on.' },
-      card: { type: 'string', pattern: '^[0-9a-f]{1,24}$', description: "The card this checkpoint is of, by its wire id or a unique prefix of one; the session must execute the card. A handover naming its card is what a launch onto the card takes it over by." },
-    },
-    required: ['boundary', 'text'],
-    additionalProperties: false,
-  },
-}
+export const CHECKPOINT_BOUNDARIES = (CHECKPOINT_TOOL.inputSchema.properties.boundary as { enum: string[] }).enum
 export function checkpointCall(args: Record<string, unknown>): { boundary: string; text: string; learned?: string; mirror?: string; card?: string } | { refused: string } {
   for (const k of Object.keys(args)) if (!['boundary', 'text', 'learned', 'mirror', 'card'].includes(k)) return { refused: `checkpoint takes no ${k}` }
   const { boundary, text, learned, mirror, card } = args
@@ -757,63 +602,6 @@ export function checkpointCall(args: Record<string, unknown>): { boundary: strin
 // judges the shape again at the door, and refuses here first only what needs no send to see. This
 // build has at and after timers only — cron, conditions, move and re-address are not implemented.
 export type TimerCall = { argv: string[]; stdin?: string }
-type TimerTool = { description: string; fields: Record<string, Field>; required: string[]; oneOf?: string[]; build: (a: Record<string, unknown>) => TimerCall }
-
-const whenOf = (a: Record<string, unknown>) => a.at !== undefined ? { at: str(a, 'at') } : { after_seconds: a.after_seconds }
-const fileArgv = (verb: string, a: Record<string, unknown>, ...before: string[]) => [verb, ...before, '--json-file', '-', ...(a.seat === true ? ['--seat'] : [])]
-
-export const TIMER_TOOLS: Record<string, TimerTool> = {
-  timer_list: {
-    description: 'List this workspace\'s timers, with the cursor the next page takes.',
-    fields: { limit: { type: 'integer', description: 'Rows to read.' }, next: word('The cursor the previous page named.') },
-    required: [],
-    build: a => ({ argv: ['list', ...(a.limit !== undefined ? ['--limit', String(a.limit)] : []), ...(a.next !== undefined ? ['--next', str(a, 'next')] : [])] }),
-  },
-  timer_read: {
-    description: 'Read one timer by its id.',
-    fields: { timer: word('The timer\'s id.') },
-    required: ['timer'],
-    build: a => ({ argv: ['read', str(a, 'timer')] }),
-  },
-  timer_lodge: {
-    description: 'Lodge a timer that fires once, addressed to yourself, the seat, or a named session. The text is your own words for the moment it fires: receipt is the door\'s, and the answer is a frame when it does. This build takes at (RFC 3339) or after_seconds only — cron and conditions are not in it.',
-    fields: {
-      text: paragraphs('The timer\'s own words: what to do when it fires.'),
-      target: { type: 'string', description: 'Who the firing addresses.', enum: ['self', 'seat', 'session'] },
-      target_session: word('The session it addresses, when target is session.'),
-      at: word('When it fires, as RFC 3339.'),
-      after_seconds: { type: 'integer', description: 'Seconds from now until it fires.' },
-      seat: { type: 'boolean', description: 'Send on the seat\'s route, at the generation this session holds; refused when it does not hold the seat.' },
-    },
-    required: ['text', 'target'],
-    oneOf: ['at', 'after_seconds'],
-    build: a => ({ argv: fileArgv('lodge', a), stdin: JSON.stringify({ text: str(a, 'text'),
-      target: { kind: str(a, 'target'), ...(a.target_session !== undefined ? { session: str(a, 'target_session') } : {}) }, when: whenOf(a) }) }),
-  },
-  timer_cancel: {
-    description: 'Cancel a timer, at the revision the read named.',
-    fields: { timer: word('The timer\'s id.'), revision: { type: 'integer', description: 'The revision the read named.' },
-              seat: { type: 'boolean', description: 'Send on the seat\'s route, at the generation this session holds.' } },
-    required: ['timer', 'revision'],
-    build: a => ({ argv: fileArgv('cancel', a, str(a, 'timer')), stdin: JSON.stringify({ revision: a.revision, action: 'cancel' }) }),
-  },
-  timer_snooze: {
-    description: 'Snooze a timer to a later moment, at the revision the read named.',
-    fields: { timer: word('The timer\'s id.'), revision: { type: 'integer', description: 'The revision the read named.' },
-              at: word('When it fires next, as RFC 3339.'), after_seconds: { type: 'integer', description: 'Seconds from now until it fires next.' },
-              seat: { type: 'boolean', description: 'Send on the seat\'s route, at the generation this session holds.' } },
-    required: ['timer', 'revision'],
-    oneOf: ['at', 'after_seconds'],
-    build: a => ({ argv: fileArgv('snooze', a, str(a, 'timer')), stdin: JSON.stringify({ revision: a.revision, action: 'snooze', when: whenOf(a) }) }),
-  },
-  timer_answer: {
-    description: 'Answer a timer that fired: acted, saying what you did, or considered, saying why nothing needed you. The delivery id is the history\'s, exact.',
-    fields: { delivery: word('The delivery id the firing\'s history named.'), verdict: { type: 'string', description: 'What you did with it.', enum: ['acted', 'considered'] },
-              because: paragraphs('What you did, or why nothing needed you.'), seat: { type: 'boolean', description: 'Send on the seat\'s route, at the generation this session holds.' } },
-    required: ['delivery', 'verdict', 'because'],
-    build: a => ({ argv: fileArgv('answer', a), stdin: JSON.stringify({ delivery: str(a, 'delivery'), verdict: str(a, 'verdict'), because: str(a, 'because') }) }),
-  },
-}
 
 export function timerSchema(name: string) {
   return schemaOf(TIMER_TOOLS[name]!)
@@ -824,7 +612,7 @@ export function timerCall(name: string, args: Record<string, unknown>): TimerCal
   if (!t) return { refused: `no timer tool ${name}` }
   const j = judge(name, t, args)
   if (j !== true) return j
-  return t.build(args)
+  return { argv: pieces(t.call.argv, args), ...(t.call.json !== undefined ? { stdin: JSON.stringify(filled(t.call.json, args, t.fields)) } : {}) }
 }
 
 export const TIMER_ENTRY: Entry = { own: "a timer verb is the session's own", verbs: 'the timer tools', client: 'timer.py' }

@@ -22,6 +22,7 @@ import sys
 import threading
 import time
 import traceback
+from collections.abc import Callable
 from pathlib import Path
 
 ROOT = Path(os.environ.get("ZCODE_PLUGIN_ROOT") or Path(__file__).resolve().parents[1])
@@ -29,10 +30,10 @@ sys.path.insert(0, str(ROOT / "steering"))
 sys.path.insert(0, str(ROOT / "steering" / "enroll"))
 
 import holder  # noqa: E402
+import mcp_stdio  # noqa: E402
 import zcode_binding  # noqa: E402
 from local_workspace import workspace_root  # noqa: E402
 
-PROTOCOL = "2025-06-18"
 KEEP_S = 2.0          # the keeper's cadence: the connect watch and the stopped check
 SESSION_S = 30.0      # how often a held session is asked it is still the enrolled one
 REFRESH_S = 60.0      # the module's claim refresh
@@ -81,6 +82,7 @@ class Server:
         self.inform: list[str] = []
         self.read: list[str] = []
         self.unsettled: list[tuple[list[str], int]] = []   # receipts that did not arrive, and tries
+        self.unreported: list[str] = []      # what the last call's settling could not report
         self.hold_state: dict = {"state": "starting"}
         self.child_gen = 0
         self.stopping = threading.Event()
@@ -347,17 +349,18 @@ class Server:
 
     # -- the frames tool ---------------------------------------------------------------
 
-    def frames(self) -> str:
-        """The module's `tool.call` for frames: the pending frames' text, their envelopes
-        acked only once the text is on its way back. A say is settled the same way, by the
-        receipt this tool sends as it returns it (#7136): the hold recorded it into this
-        plugin's hands, and only this return says the session read it. A receipt that does not
-        arrive withholds nothing: the text is returned, and the receipt is sent again on the
-        next call, where a refused call left the session reading nothing (#7396)."""
+    def frames(self) -> tuple[str, Callable[[], None] | None]:
+        """The module's `tool.call` for frames: the pending frames' text, and what settles them
+        once that text has been written back: their envelopes acked, their says receipted
+        (#7136), the seat read posted. A receipt that does not arrive withholds nothing: the
+        receipt is sent again on the next call (#7396), and that call says what was not
+        reported."""
         with self.lock:
             pending, session, owing = list(self.pending), self.session, list(self.unsettled)
+            told, self.unreported = self.unreported, []
+        said = f"(not reported after the last frames call: {'; '.join(told)})\n\n" if told else ""
         if not session or not (pending or owing):
-            return "No steering frame is waiting."
+            return said + "No steering frame is waiting.", None
         asked = self.run(["python3", str(ROOT / "steering/enroll/hold.py"),
                           "--frame-path", session])
         recording = ""
@@ -369,36 +372,47 @@ class Server:
         text, envelopes, says, found, directives, generation = _pick(recording, pending)
         fresh = [["ack.py", session, ulid] for ulid in envelopes] + \
             [["hold.py", "--read-say", session, sid] for sid in says]
-        failures, unsettled = [], []
-        for argv, tries in [o for o in owing if o[0] not in fresh] + [(f, 0) for f in fresh]:
-            done = self.run(["python3", str(ROOT / "steering/enroll" / argv[0]), *argv[1:]])
-            if done.returncode != 0:
-                failures.append(f"{' '.join([argv[0], *argv[1:-2], argv[-1]])} exited {done.returncode}")
-                if tries + 1 < RECEIPT_TRIES:
-                    unsettled.append((argv, tries + 1))
         with self.lock:
-            self.unsettled = unsettled
             self.pending = [i for i in self.pending if i not in found]
             self.inform = [i for i in self.inform if i not in found]
             self.read = (self.read + found)[-READ_KEPT:]
             self._write_ledger()
-        if failures:
-            text = (text + "\n\n" if text else "") + \
-                f"(the read was not reported, and is sent again on the next frames call: {'; '.join(failures)})"
-        if directives or generation is not None:
-            body = json.dumps({"directives": directives,
-                               **({"seat_generation": generation} if generation is not None
-                                  else {})})
-            posted = self.run(["python3", str(ROOT / "steering/enroll/lease.py"),
-                               "--provider", "zcode", "--provider-session", self.psession,
-                               "post", "/steering/seat/read"], stdin=body)
-            if posted.returncode != 0:
-                # The envelopes are acked, so the text is shown whatever the seat post said:
-                # dropping it here would lose a directive nobody can return again.
-                why = posted.stdout.strip() or posted.stderr.strip()
-                return f"{text}\n\n(refused: foreground seat read: {why})" if text else \
-                    f"refused: foreground seat read: {why}"
-        return text or "No steering frame is waiting."
+
+        def attempt(argv: list[str], stdin: str | None = None):
+            """The client's answer, or why it gave none: a settle that raised would settle nothing."""
+            try:
+                return self.run(argv, stdin=stdin), ""
+            except (subprocess.SubprocessError, OSError) as e:
+                return None, f"did not finish ({type(e).__name__})"
+
+        def settle() -> None:
+            failures, unsettled = [], []
+            for argv, tries in [o for o in owing if o[0] not in fresh] + [(f, 0) for f in fresh]:
+                done, why = attempt(["python3", str(ROOT / "steering/enroll" / argv[0]), *argv[1:]])
+                if done is None or done.returncode != 0:
+                    again = tries + 1 < RECEIPT_TRIES
+                    failures.append(f"{' '.join([argv[0], *argv[1:-2], argv[-1]])} "
+                                    f"{why or f'exited {done.returncode}'}"
+                                    + (", sent again on this call" if again else ", not sent again"))
+                    if again:
+                        unsettled.append((argv, tries + 1))
+            if directives or generation is not None:
+                body = json.dumps({"directives": directives,
+                                   **({"seat_generation": generation} if generation is not None
+                                      else {})})
+                posted, why = attempt(["python3", str(ROOT / "steering/enroll/lease.py"),
+                                       "--provider", "zcode", "--provider-session", self.psession,
+                                       "post", "/steering/seat/read"], stdin=body)
+                if posted is None or posted.returncode != 0:
+                    failures.append(f"the foreground seat read was refused: "
+                                    f"{why or posted.stdout.strip() or posted.stderr.strip()}")
+            for failure in failures:
+                self.log(f"frames: {failure}")
+            with self.lock:
+                self.unsettled = unsettled
+                self.unreported += failures
+
+        return said + (text or "No steering frame is waiting."), settle
 
     # -- lifecycle ---------------------------------------------------------------------
 
@@ -463,11 +477,9 @@ def _pick(recording: str, pending: list[str]):
     return "\n".join(out), envelopes, says, found, directives, generation
 
 
-def handle(method: str, params: dict, server: Server) -> dict:
+def handle(method: str, params: dict, server: Server) -> dict | mcp_stdio.Reply:
     if method == "initialize":
-        return {"protocolVersion": params.get("protocolVersion", PROTOCOL),
-                "capabilities": {"tools": {}},
-                "serverInfo": {"name": "2mw2lt", "version": _version()}}
+        return mcp_stdio.initialized(params, _version())
     if method == "ping":
         return {}
     if method == "tools/list":
@@ -496,7 +508,8 @@ def handle(method: str, params: dict, server: Server) -> dict:
                        "if it keeps refusing")
             return {"content": [{"type": "text", "text": f"refused: this plugin serves no "
                                                         f"zcode session here: {why}"}]}
-        return {"content": [{"type": "text", "text": server.frames()}]}
+        text, settle = server.frames()
+        return mcp_stdio.Reply({"content": [{"type": "text", "text": text}]}, then=settle)
     raise ValueError(method)
 
 
@@ -542,23 +555,7 @@ def main() -> int:
     threading.excepthook = lambda died: server.broke(
         f"the {died.thread.name if died.thread else 'unnamed'} thread", died.exc_value)
     threading.Thread(target=keep_starting, args=(server,), daemon=True, name="start").start()
-    for line in sys.stdin:
-        if not line.strip():
-            continue
-        try:
-            msg = json.loads(line)
-        except ValueError:
-            continue
-        if "method" not in msg or msg.get("id") is None:   # a notification is never answered
-            continue
-        try:
-            result = handle(msg["method"], msg.get("params") or {}, server)
-            answer = {"jsonrpc": "2.0", "id": msg["id"], "result": result}
-        except ValueError:
-            answer = {"jsonrpc": "2.0", "id": msg["id"],
-                      "error": {"code": -32601, "message": f"no method {msg['method']}"}}
-        sys.stdout.write(json.dumps(answer) + "\n")
-        sys.stdout.flush()
+    mcp_stdio.serve(lambda method, params: handle(method, params, server))
     server.stopping.set()
     return 0
 

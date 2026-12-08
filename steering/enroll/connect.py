@@ -932,7 +932,10 @@ def forge_grant(ws: Path) -> tuple[str, bool]:
         hooks.refresh_launcher(codex_rules.shared(ws))
         return codex_rules.write(ws), False
     except OSError as e:
-        return f"forge grant: not written, so Codex asks before the forge verb and each checkpoint save: {e}", True
+        import codex_hooks
+        why = (f"Codex's {codex_hooks.sandbox()} sandbox keeps this thread from writing {e.filename or 'it'}"
+               if codex_hooks.sandbox() and isinstance(e, PermissionError) else e)
+        return f"forge grant: not written, so Codex asks before the forge verb and each checkpoint save: {why}", True
 
 
 def main(argv: list[str]) -> int:

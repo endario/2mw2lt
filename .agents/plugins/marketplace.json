@@ -1,0 +1,32 @@
+{
+  "name": "2mw2lt",
+  "interface": {
+    "displayName": "2mw2lt"
+  },
+  "plugins": [
+    {
+      "name": "2mw2lt",
+      "source": {
+        "source": "local",
+        "path": "./"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    },
+    {
+      "name": "2mw2lt-chatgpt",
+      "source": {
+        "source": "local",
+        "path": "./chatgpt/plugins/2mw2lt"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

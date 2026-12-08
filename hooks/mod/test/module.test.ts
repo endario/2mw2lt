@@ -21,6 +21,11 @@ test('the floor admits 2.1.289 and later, and nothing older', async () => {
   expect(atLeast('2.0.999')).toBe(false)
 })
 
+test('the frames pointer says to retry a call a hook timeout refused', async () => {
+  expect(POINTER).toContain('hook timeout refuses')
+  expect(POINTER).toContain('retry')
+})
+
 const ENVELOPE = '{"kind":"envelope","id":"e1","ulid":"01JENV","from":"from: the seat","text":"do it"}'
 const SAY = '{"kind":"say","id":"f1","from":"session peer","text":"hello"}'
 const USAGE = '{"kind":"usage","id":"u1","account":1}'
@@ -2188,12 +2193,24 @@ test('seatCall: a snapshot is answered by its episode, acted or considered, with
   expect(seatSchema('answer').properties.because).toMatchObject({ maxLength: 2000 })
 })
 
+test('seatCall: an answer to an ask sends each choice on its own line, then the words', async () => {
+  expect(seatCall('answer-ask', { item: 'i1', choices: 'Friday\nWatched', words: 'after the release' }))
+    .toEqual({ client: 'say', stdin: 'answer-ask: token @lease i1\nchoose Friday\nchoose Watched\nafter the release' })
+  expect(seatCall('answer-ask', { item: 'i1' })).toEqual({ refused: 'choices or words is required' })
+})
+
 test('seatCall: an out-of-band answer names the row, where it was given, and the words', async () => {
   expect(seatCall('out-of-band', { item: 'i1', channel: "the owner's chat, 13:20Z", words: 'ship it Friday' }))
     .toEqual({ client: 'say', stdin: `out-of-band: token @lease i1 via the owner's chat, 13:20Z: ship it Friday` })
   expect(seatCall('out-of-band', { item: 'i1', channel: 'chat' })).toEqual({ refused: 'words is required' })
   expect(seatCall('out-of-band', { item: 'i1', words: 'ship it Friday' })).toEqual({ refused: 'channel is required' })
   expect(seatCall('out-of-band', { channel: 'chat', words: 'ship it Friday' })).toEqual({ refused: 'item is required' })
+})
+
+test('seatCall: a close proposal sends one line per row under the verb', async () => {
+  expect(seatCall('propose-close', { rows: 'i1 superseded by #12\ni2 already answered' }))
+    .toEqual({ client: 'say', stdin: 'propose-close: token @lease\ni1 superseded by #12\ni2 already answered' })
+  expect(seatCall('propose-close', {})).toEqual({ refused: 'rows is required' })
 })
 
 test('seatCall: a park names its until only when given, and needs a reason', async () => {

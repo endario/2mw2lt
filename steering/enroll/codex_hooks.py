@@ -7,6 +7,7 @@ those hashes; this asks `codex app-server` for `hooks/list` rather than computin
 from __future__ import annotations
 
 import json
+import os
 import queue
 import subprocess
 import threading
@@ -96,10 +97,20 @@ def line(entry: dict, update: str) -> tuple[str, bool]:
     return f"hooks: Codex runs {len(ours) - len(held) - len(off)} of the plugin's {len(ours)} hooks; " + "; ".join(parts), True
 
 
+def sandbox() -> str:
+    """The sandbox Codex runs this command in (`CODEX_SANDBOX`, `seatbelt` on a Mac), or "" when none:
+    a thread under `workspace-write` may write nothing outside its workspace, so neither Codex's own
+    app-server nor a rule under `$CODEX_HOME` can be written from it."""
+    return os.environ.get("CODEX_SANDBOX", "")
+
+
 def report(cwd: Path, update: str, codex: str = "codex") -> tuple[str, bool]:
     """Never raises: the line is a report, and an answer of a shape Codex has not sent before must
     not fail the connect it rides on."""
     try:
         return line(listed(cwd, codex), update)
     except Exception as e:  # noqa: BLE001
+        if sandbox() and "ended before answering" in str(e):
+            return (f"hooks: not asked: Codex's {sandbox()} sandbox keeps its own app-server from starting in this "
+                    f"thread ({e}); /hooks in Codex shows whether they run"), True
         return f"hooks: could not ask Codex whether it runs the plugin's hooks: {type(e).__name__}: {e}", True

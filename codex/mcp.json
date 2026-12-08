@@ -3,7 +3,8 @@
     "2mw2lt": {
       "command": "./codex/frames",
       "cwd": ".",
-      "default_tools_approval_mode": "approve",
+      "default_tools_approval_mode": "auto",
+      "tools": { "frames": { "approval_mode": "approve" } },
       "env_vars": ["HOME", "PATH", "CODEX_HOME", "STEERING_PYTHON", "XDG_CONFIG_HOME"],
       "startup_timeout_sec": 20,
       "tool_timeout_sec": 60

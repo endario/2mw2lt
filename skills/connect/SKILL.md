@@ -280,6 +280,14 @@ text and a delivery id, and you answer with that exact id — `acted` or `consid
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/timer.py" <session> history <timer id>
 ```
 
+A lodge body names its words, its addressee and its moment; a reminder to yourself targets `self`,
+never your own session by name:
+
+```bash
+echo '{"text": "check the pool run", "target": {"kind": "self"}, "when": {"after_seconds": 1800}}' |
+  "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/timer.py" <session> lodge --json-file -
+```
+
 `--seat` on a mutation sends it on the seat's route at the generation you hold, and grants
 nothing else: a session that does not hold the seat is told so. This build takes `at` and
 `after_seconds` only — cron, conditions, move and re-address are refused outright, never
@@ -287,7 +295,8 @@ accepted and left inert.
 
 ## Speak
 
-**Try the brain first.** `say` reaches the brain or a peer; `ask` reaches the owner.
+**Try the brain first.** `say` reaches the brain or a peer; `ask` is a question for a decision,
+which the brain answers or passes to the owner.
 `recommend` is a proposal the brain triages, not speech and not proof the owner was asked.
 
 To the brain a say is a report: it starts no turn, and the brain reads it with the next frame
@@ -333,10 +342,11 @@ settle.
 The `speak:` line `connect.py` printed is the say to the brain, with this harness's flags filled
 in. Add `--to <their session>` after `say.py` to reach a peer instead.
 
-## Ask the owner
+## Ask for a decision
 
-Reserve an ask for decisions the owner keeps: security, production, irreversible actions and
-direction. **Use a structured ask when there are choices.** Keep the question short, put the
+An ask reaches the brain first, which answers it or passes it to the owner; with no brain to take
+it, it is the owner's. Reserve one for a decision you cannot make: security, production,
+irreversible actions and direction. **Use a structured ask when there are choices.** Keep the question short, put the
 background in `context` as markdown (the desk renders it), give each option an actionable `label` and a `description` of its
 consequence, and mark the recommended option with `recommended: true`. The console presents
 single-choice options as answer buttons; `multi: true` waits for a combined submission.
@@ -356,7 +366,7 @@ For a proposal the brain should triage:
 ```
 
 `registered: ask …` means the question is registered, not answered. The answer returns as a
-directive naming the console user who gave it. Post the ruling's words and date on the issue
+directive naming who gave it: the console user, or the brain on the owner's behalf. Post the ruling's words and date on the issue
 it decides. If unanswered after an hour, raise the same question through your harness's user
 question tool, unless you hold the seat.
 
@@ -401,7 +411,7 @@ is the nightly's and a release's — `--all` and `all` are refused, and the nigh
 A guard that fails reruns once, wherever it runs, and a pass there is a recorded flake; a guard that fails twice, a loaded run's included, is a defect in that guard, to fix.
 
 ```bash
-"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/ci.py" <session> run --merge-scope  # only the merge tier parts; nightly-only guards are not in it
+"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/ci.py" <session> run --merge-scope  # once, after ship it: the merge tier plus the changed Go and console packages' nightly tests
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/ci.py" <session> run --shards rest1,mac --chunks httpapi-1  # once, after ship it: the parts holding the guards your paths read; --conformance from a Mac
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/ci.py" <session> status <run>
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/ci.py" <session> log <run> [--guard <label>]
@@ -412,13 +422,14 @@ a passed review, your spot-runs of the tests your change touches, by name, and o
 parts holding the guards your paths read, made once after `ship it` and passed before ready or merge
 (the owner, 2026-12-06, amending 2026-12-04); a change no guard reads owes
 none, and a pool that cannot take it now is said in your report, the pull request then merging on
-your spot-runs. Name the parts from the change, not from the merge tier alone: the nightly-only
-guards are not in it.
-`run --merge-scope` reads your branch's change from `main` with the merge queue's own table
-(`merge-scope.sh`) and dispatches exactly the merge tier its paths name — the steering merge shard,
-the Go merge chunk narrowed to its parts. Reach for it after `ship it`: on a head
+your spot-runs.
+`run --merge-scope` reads your branch's change from `main` and dispatches the merge tier the queue's
+own table (`merge-scope.sh`) names, plus the parts running the changed packages' nightly tests
+(`dispatch-scope.sh`): the conformance and `mac` for `machine/` and `credentialscan/`, the changed
+coordination chunks, and `console-scripts` for the console, `coordination/test` and the host's edge files. Steering's other nightly guards, the browser ones included, are not in it: name
+their shard with `--shards`. Reach for it after `ship it`: on a head
 without a passed `2mw2lt/review` it is refused, naming what would let it run (a round passing that
-head, or `gate.py <session> carry <pr>`). A change the tier never reads names nothing. Its verdict arrives
+head, or `gate.py <session> carry <pr>`). A change neither reads names nothing. Its verdict arrives
 on your stream from `wait <id>`:
 `passed on <head>`, `failed on <head>: <jobs>: <guards>`, or why it judged nothing; a job no runner
 has taken in 15 minutes is told once, and you decide whether to keep waiting or

@@ -35,6 +35,7 @@ LAUNCHER = HERE / "launch.py"      # the file installed into a workspace, not th
 LAUNCH_NAME = "steering-launch.py"  # what it is called once it is there
 TOKENS = ("steering-observe-token",)
 TIMEOUT = 5  # seconds; the sender's own budget is 4
+PRE_TIMEOUT = 600  # seconds: Claude Code's command-hook default, for a loaded machine's Python start
 DECIDE_TIMEOUT = 3600  # seconds; the deciding hook waits for the console, and its own wait ends first.
 # 3.6's measurement (#4823, design §12): the wait holds through 585 s under 600 and through 3,580 s
 # under 3,600 with the observe hook beside, the dialog answerable throughout; 86,400 is accepted
@@ -63,6 +64,24 @@ def command(workspace: Path, verb: str) -> str:
 def handler(workspace: Path, verb: str) -> dict:
     return {"type": "command", "command": command(workspace, verb),
             "timeout": DECIDE_TIMEOUT if verb == "decide" else TIMEOUT}
+
+
+def observe_handler(workspace: Path, event: str) -> dict:
+    """The observation hook for one event. PreToolUse stays synchronous: the permission dialog
+    consumes the call it records moments later, and no consumer orders a late pre-hook against
+    the tool's close. Its timeout is the harness default instead of the five seconds the other
+    observers get, so a loaded machine's Python start delays the call rather than refusing it."""
+    h = handler(workspace, "observe")
+    if event == "PreToolUse":
+        h["timeout"] = PRE_TIMEOUT
+    return h
+
+
+def observe_shape(workspace: Path, event: str, h: dict) -> bool:
+    """Whether a wired handler has this event observer's shape, apart from the workspace path its
+    command spells: the path can differ through a symlink without the wiring being stale."""
+    want = observe_handler(workspace, event)
+    return h.get("type") == want["type"] and h.get("timeout") == want["timeout"] and h.get("async") == want.get("async")
 
 
 # `<…>/plugins/cache/<marketplace>/<plugin>/<version>/steering/enroll/<script>.py`. Everything
@@ -174,7 +193,7 @@ def short(doc: dict, workspace: Path, sender: Path = SENDER) -> set[str]:
     # workspace path is in that string, and one reached through a symlink spells it differently
     # (`/var` and `/private/var` on macOS), which read a fully wired workspace as running none
     # of the pack and rewrote its settings on every connect.
-    def verbs(groups: object) -> set[str]:
+    def verbs(event: str, groups: object) -> set[str]:
         out = set()
         for e in groups if isinstance(groups, list) else []:
             for h in (e.get("hooks", []) if isinstance(e, dict) else []):
@@ -185,12 +204,18 @@ def short(doc: dict, workspace: Path, sender: Path = SENDER) -> set[str]:
                 if script is None or Path(script).name != LAUNCH_NAME:
                     continue
                 parts = shlex.split(h["command"])   # `_command_path` lexed it already
-                if len(parts) == 3:
-                    out.add(parts[2])
+                if len(parts) != 3:
+                    continue
+                # The entry's shape is part of the wiring too. A pre-tool observer still on the
+                # five-second budget is present by name but can refuse every tool call on a slow
+                # start, so it counts as missing the repaired one.
+                if parts[2] == "observe" and not observe_shape(workspace, event, h):
+                    continue
+                out.add(parts[2])
         return out
     want = pack(workspace)
     return {f"{ev}:{v}" for ev, groups in want.items()
-            for v in verbs(groups) - verbs(doc.get("hooks", {}).get(ev))}
+            for v in verbs(ev, groups) - verbs(ev, doc.get("hooks", {}).get(ev))}
 
 
 def launcher_stale(doc: dict, workspace: Path, sender: Path = SENDER) -> bool:
@@ -286,7 +311,7 @@ def repin(workspace: Path, sender: Path = SENDER) -> Path | None:
 
 
 def pack(workspace: Path) -> dict:
-    out = {ev: [{"hooks": [handler(workspace, "observe")]}] for ev in sorted(supervision.ADMITTED)}
+    out = {ev: [{"hooks": [observe_handler(workspace, ev)]}] for ev in sorted(supervision.ADMITTED)}
     out["Stop"].append({"hooks": [handler(workspace, "readout")]})  # doc 30 §3: its own handler, not a branch in the adapter
     # The re-arm is the plugin's own Stop entry's (doc 203 D10): one gate for the hold and the
     # announce, carried by every session that loads the plugin — the owner's hand-opened ones
