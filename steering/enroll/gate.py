@@ -688,6 +688,8 @@ def carry_decided(pr: int, at: str, answer: dict, token: str) -> str:
             return f"carried: {said}; its status could not be read ({e}): {told}"
         state = read.get("state") or state
         if state == "settled":
+            if own := read.get("own"):
+                said += f", over {len(own)} of your commits no reviewer saw ({' '.join(c[:7] for c in own)})"
             return f"carried: {said}; review status posted"
         if state == "failed":
             return refusal.refuse(f"review status not posted on {at[:12]}: {read.get('check')}", send="/2mw2lt:gate")

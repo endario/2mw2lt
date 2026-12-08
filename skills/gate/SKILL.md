@@ -146,10 +146,11 @@ the branch's worktree:
 ```
 
 After `ship it`, never rebase. To bring the branch up to date, merge `origin/main` into the passed
-head, resolve any conflicts inside that merge commit, push, and carry. Once `main` has moved, only
-that pure merge carries. A commit of your own before it, a renumbered migration included, is
-refused `serial-not-served` (measured on #5595), as is a rebase that changes anything, and then
-only another round can pass the head. Where a merge adapted the passed change beyond its conflicts,
+head, resolve any conflicts inside that merge commit, push, and carry. Your own commits after the
+pass carry too, on your word, and the carry's status names them as unreviewed: keep them to the
+round's own fixes, and commission a round for anything else. One carry takes them on one side of
+one merge of `main`, so carry after each merge. A head refused `serial-not-served` takes another
+round. Where a merge adapted the passed change beyond its conflicts,
 `review <pr number> --resolution` commissions that round on the adaptation alone: its reviewer reads
 only what the head changes beyond Git's replay of the pass, and a floor the series asked for steps
 down a rung; sent before GitHub delivers the head it names, it is refused `head-not-observed`, so send
@@ -165,7 +166,7 @@ when all are. A path in both `review.exclude` and `review.light.full` is left ou
 combined with `--resolution`.
 
 For new coordination migrations, follow the repository convention.
-Resolve duplicate versions before the first round; renaming a migration after a pass costs a round.
+Resolve duplicate versions before the first round.
 Commission another round when judgment warrants it. A docs-only
 pull request needs a review too, since a critique sets no status. Remaining serial proof gaps are
 tracked in #4287; a proof gap is not an

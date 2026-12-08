@@ -3835,13 +3835,15 @@ GateCarryAnswer = typing.TypedDict("GateCarryAnswer", {
 })
 
 # GateCarryRead is a carry and where its status stands: its effect's state, pending, sent or
-# uncertain until its decision, settled once posted, or failed with the check that refused it.
+# uncertain until its decision, settled once posted, or failed with the check that refused it. Own
+# are the author's commits the carried head holds that no reviewer saw.
 GateCarryRead = typing.TypedDict("GateCarryRead", {
     "id": "str",
     "repo": "str",
     "pr": "int",
     "head": "str",
     "proof": "str",
+    "own": "list[str] | None",
     "state": "str",
     "check": "str | None",
 })

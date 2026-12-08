@@ -427,7 +427,7 @@ your spot-runs.
 `run --merge-scope` reads your branch's change from `main` and dispatches the merge tier the queue's
 own table (`merge-scope.sh`) names, plus the parts running the changed packages' nightly tests
 (`dispatch-scope.sh`): the conformance and `mac` for `machine/` and `credentialscan/`, the changed
-coordination chunks, and `console-scripts` for the console, `coordination/test` and the host's edge files. Steering's other nightly guards, the browser ones included, are not in it: name
+coordination chunks, and `console-scripts` where `.github/part-inputs.tsv` declares a changed path as its input. Steering's other nightly guards, the browser ones included, are not in it: name
 their shard with `--shards`. Reach for it after `ship it`: on a head
 without a passed `2mw2lt/review` it is refused, naming what would let it run (a round passing that
 head, or `gate.py <session> carry <pr>`). A change neither reads names nothing. Its verdict arrives
@@ -453,9 +453,8 @@ another one. Fix verified findings, push and commission the next round. `ship it
 gate; mark ready only then, and merge it (`/2mw2lt:gate`). After `ship it` the platform
 owns the merge too: its reconciler enqueues a passed head its author readied, and when `main` has
 moved it merges `origin/main` in and carries the pass itself — a conflict is handed back to you to
-resolve, never resolved by the platform. Never rebase after a pass: the platform's merge of
-`origin/main` into the passed head is the one carry, and any other commit of yours past a pass, a
-migration renumber included, costs a round.
+resolve, never resolved by the platform. Never rebase after a pass. Your own commits past it carry
+too, and the status names them as unreviewed (`/2mw2lt:gate`).
 
 ## Checkpoint and leave
 

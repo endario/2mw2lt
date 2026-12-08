@@ -551,13 +551,15 @@ test('the platform\'s own interrupt of a stuck turn tells the model to carry on,
   expect(note).not.toContain('wait for what you are asked next')
 })
 
-test('interruptNote keeps the desk wording for a person, the seat and a steward, and not for the platform', () => {
+test('interruptNote names the desk or the phone for a held stop, and neither for the platform', () => {
   const desk = (from: string) => interruptNote(from, 0, 0)
   const held = 'Your turn was interrupted from the desk. Do not carry on with it; wait for what you are asked next.'
   for (const from of ['console user alice, member of the team', 'the brain, session s-brain, on the owner\'s behalf',
     'session s-steward, steward of goal g1, within the seat\'s bounds', 'the workspace capability']) {
     expect(desk(from)).toBe(`from: ${from}\n\n${held}`)
   }
+  const phone = 'console user alice, member of the team, from the phone'
+  expect(desk(phone)).toBe(`from: ${phone}\n\n${held.replace('the desk', 'the phone')}`)
   const platform = interruptNote(PLATFORM_FROM, 2, 1, true)
   expect(platform).toBe(`from: the platform's own\n\nYour turn was ended because it had taken no step for a while; nobody at the desk stopped it. The 2 commands it was running were ended. A command it was running could not be ended and may still be running. A command it was running may not have been ended. Carry on with your card: re-check whatever you were waiting on, and do not wait to be asked.`)
 })
