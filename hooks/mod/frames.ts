@@ -443,8 +443,8 @@ export function asksSeat(kind: string): boolean {
 export type SeatCall = { client: 'say'; stdin: string } | { client: 'reply'; stdin: string } | { client: 'post'; path: string; stdin: string } | { client: 'card'; argv: string[] }
 // `max` is the bound the door's own validation holds the field to, told here in characters so a
 // call over it is refused at the tool, naming the field the model wrote, never the wire name
-// Go's body gives it (#9362).
-type Field = { type: 'string' | 'integer' | 'boolean' | 'array'; description: string; word?: boolean; lines?: boolean; enum?: string[]; max?: number }
+// Go's body gives it (#9362); `maxBytes` is the same for a door that bounds the field's UTF-8 bytes.
+type Field = { type: 'string' | 'integer' | 'boolean' | 'array'; description: string; word?: boolean; lines?: boolean; enum?: string[]; max?: number; maxBytes?: number }
 
 // Every tool is data in tools.ts (#12043), which the Codex plugin's frames server reads too, so a
 // call is built and refused by reading it rather than by code of its own. A condition is a field's
@@ -517,7 +517,7 @@ export function seatSchema(name: string) {
 const schemaOf = (t: { fields: Record<string, Field>; required: string[] }) => ({
   type: 'object' as const,
   properties: Object.fromEntries(Object.entries(t.fields).map(([k, f]) =>
-    [k, { type: f.type, description: f.description, ...(f.enum ? { enum: f.enum } : {}), ...(f.max ? { maxLength: f.max } : {}),
+    [k, { type: f.type, description: f.description, ...(f.enum ? { enum: f.enum } : {}), ...(f.max ?? f.maxBytes ? { maxLength: f.max ?? f.maxBytes } : {}),
           ...(f.type === 'array' ? { items: { type: 'string' } } : {}) }])),
   required: t.required, additionalProperties: false,
 })
@@ -527,6 +527,8 @@ const schemaOf = (t: { fields: Record<string, Field>; required: string[] }) => (
 // lines is the verb's last, which lease.py reads to the end of stdin, so only a newline and a tab pass.
 const CONTROL = /[\u0000-\u001f\u007f]/
 const CONTROL_BUT_LINES = /[\u0000-\u0008\u000b-\u001f\u007f]/
+// Half a UTF-16 pair, which a JSON string can carry and no UTF-8 can.
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/
 function judge(name: string, t: Fields, args: Args): true | { refused: string } {
   for (const k of t.required) if (args[k] === undefined || args[k] === '') return { refused: `${k} is required` }
   if (t.oneOf && t.oneOf.filter(k => args[k] !== undefined && args[k] !== '').length !== 1) return { refused: `${name} takes one of ${t.oneOf.join(' or ')}` }
@@ -536,9 +538,11 @@ function judge(name: string, t: Fields, args: Args): true | { refused: string } 
     const values = Array.isArray(v) ? v : [v]
     for (const x of values) {
       const s = String(x)
+      if (LONE_SURROGATE.test(s)) return { refused: `${k} is not well-formed text` }
       if (f.lines ? CONTROL_BUT_LINES.test(s) : CONTROL.test(s)) return { refused: f.lines ? `${k} carries a control character other than a newline or a tab` : `${k} carries a control character or a newline` }
       if ((f.word || f.type === 'array') && (/\s/.test(s) || s === '')) return { refused: `${k} is one word` }
       if (f.max && [...s].length > f.max) return { refused: `${k} is at most ${f.max} characters` }
+      if (f.maxBytes && utf8.encode(s).length > f.maxBytes) return { refused: `${k} is at most ${f.maxBytes} bytes` }
     }
     if (f.enum && !f.enum.includes(String(v))) return { refused: `${k} is one of ${f.enum.join(', ')}` }
     if (f.type === 'integer' && !Number.isInteger(v)) return { refused: `${k} is a whole number` }

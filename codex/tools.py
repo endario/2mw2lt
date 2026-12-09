@@ -16,6 +16,8 @@ TABLE = ROOT / "hooks" / "mod" / "tools.ts"
 _DECLARED = re.compile(r"^export const TOOLS\b[^=\n]*= ", re.M)
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 _CONTROL_BUT_LINES = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+# Half a UTF-16 pair, which a JSON string can carry and no UTF-8 can: the client's own stdin would fail on it.
+_LONE_SURROGATE = re.compile(r"[\ud800-\udfff]")
 
 
 def table(source: str | None = None) -> dict:
@@ -128,6 +130,8 @@ def judge(name: str, t: dict, a: dict) -> str | None:
             return f"{name} takes no {k}"
         for x in v if isinstance(v, list) else [v]:
             s = text_of(x)
+            if _LONE_SURROGATE.search(s):
+                return f"{k} is not well-formed text"
             if (_CONTROL_BUT_LINES if f.get("lines") else _CONTROL).search(s):
                 return (f"{k} carries a control character other than a newline or a tab" if f.get("lines")
                         else f"{k} carries a control character or a newline")
@@ -135,6 +139,8 @@ def judge(name: str, t: dict, a: dict) -> str | None:
                 return f"{k} is one word"
             if f.get("max") and len(s) > f["max"]:
                 return f"{k} is at most {f['max']} characters"
+            if f.get("maxBytes") and len(s.encode()) > f["maxBytes"]:
+                return f"{k} is at most {f['maxBytes']} bytes"
         if f.get("enum") and text_of(v) not in f["enum"]:
             return f"{k} is one of {', '.join(f['enum'])}"
         if f["type"] == "integer" and not _whole(v):
@@ -149,7 +155,7 @@ def schema(t: dict) -> dict:
     """The input schema the model is given, as the module's `schemaOf` makes it."""
     def prop(f: dict) -> dict:
         return {"type": f["type"], "description": f["description"],
-                **({"enum": f["enum"]} if f.get("enum") else {}), **({"maxLength": f["max"]} if f.get("max") else {}),
+                **({"enum": f["enum"]} if f.get("enum") else {}), **({"maxLength": f.get("max") or f["maxBytes"]} if f.get("max") or f.get("maxBytes") else {}),
                 **({"items": {"type": "string"}} if f["type"] == "array" else {})}
     return {"type": "object", "properties": {k: prop(f) for k, f in t["fields"].items()},
             "required": t["required"], "additionalProperties": False}

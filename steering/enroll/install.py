@@ -1057,6 +1057,24 @@ def agent_answers(port: int, root: Path) -> bool:
     return any(Path(w).resolve() == root.resolve() for w in served)
 
 
+def _gui_domain_missing() -> tuple[bool, str]:
+    """Whether a lent machine's service user (this run's `_service`) has no GUI domain, with what to
+    add to a refusal when the print gave no answer. An SMAppService agent lives only in a login's GUI
+    session, and a service user has no login, so launchctl answers every print under its missing
+    domain with an error that is not 112/113. Any other install may be a login that is only logged
+    out, whose registration returns with it, so its failed lookup stays unknown, as does a print
+    that timed out or could not run (activate.appRegistered)."""
+    if not _service:
+        return False, ""
+    domain = f"gui/{os.getuid()}"
+    try:
+        printed = subprocess.run([os.environ.get("STEERING_AGENT_LAUNCHCTL", "launchctl"), "print", domain],
+                                 text=True, capture_output=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return False, f"; printing {domain} said: {e}"
+    return printed.returncode != 0, ""
+
+
 def hosted_port() -> int | None:
     """The port of the agent 2mw2lt.app registered, as agent.env names it, or None where the app
     registered none. It has no job of its own, and the installer refuses any other port beside it
@@ -1073,8 +1091,11 @@ def hosted_port() -> int | None:
     if looked.returncode in (112, 113):
         return None
     if looked.returncode:
+        missing, note = _gui_domain_missing()
+        if missing:
+            return None
         said = (looked.stderr.strip() or looked.stdout.strip())[-400:]
-        raise Stop(f"{unknown} exited {looked.returncode}" + (f": {said}" if said else ""))
+        raise Stop(f"{unknown} exited {looked.returncode}" + (f": {said}" if said else "") + note)
     settings = Path.home() / ".config" / "2mw2lt" / "agent.env"
     try:
         # Read as the agent reads it: bytes, so a stray byte elsewhere in the file costs nothing.

@@ -61,6 +61,9 @@ _OUT_OF_BAND = re.compile(r"^out-of-band:\s*token\s+@lease\s+(?P<item>\S+)\s+via
 # The seat's answer to a session's ask on its queue (#12278): choices first, one to a line as
 # `choose <label>`, then any words of its own.
 _ANSWER_ASK = re.compile(r"^answer-ask:\s*token\s+@lease\s+(?P<item>\S+)\s+(?P<rest>.+)$", re.S)
+# The seat's own hand-back (doc 229 D4): the holder gives the seat up with a current note, or says
+# because it goes without one. Not `retire:`, which retires a worker session.
+_HAND_BACK = re.compile(r"^hand-back:\s*token\s+@lease(?:\s+because\s+(?P<why>\S.*?))?\s*$", re.S)
 # The owner's rows the seat proposes to close (#12255): one row to a line, its id and why.
 _PROPOSE_CLOSE = re.compile(r"^propose-close:\s*token\s+@lease[ \t]*\n(?P<rows>.+)$", re.S)
 # A launch on Go: the machine is the `machine` `GET /sessions` lists, a registration `GET /machines`
@@ -154,7 +157,7 @@ _REGROUP_USAGE = "regroup: token @lease because <why reconsider now>"
 _INTERVENED = re.compile(r"^intervened:\s*token\s+@lease\s+(?P<card>[0-9a-f]{1,24})\s+(?P<cause>\S+)\s+(?P<why>\S.*?)\s*$", re.S)
 _INTERVENED_CAUSES = ("unheard", "stalled", "dead", "conflict", "queue-red", "ceiling", "stale-card", "release-red", "other")
 # Every lease verb `go_say` sends to Go, so a refusal of another names what this client takes.
-GO_VERBS = tuple(sorted({"answer-ask", "authorship", "backlog", "cancel", "dispose", "floor", "gate-cancel", "intervened", "launch", "lift", "out-of-band", "promote", "propose-close", "relay", "roster",
+GO_VERBS = tuple(sorted({"answer-ask", "authorship", "backlog", "cancel", "dispose", "floor", "gate-cancel", "hand-back", "intervened", "launch", "lift", "out-of-band", "promote", "propose-close", "relay", "roster",
                          "withdraw", "answer", "regroup", *_ACTION, *_KEEP_USAGE, *_PEAK}))
 # The paths `go_post` takes: each is the seat's own command, translated to the route Go serves.
 POST_TARGETS = ("/steering/seat/read", "/steering/brain/reply", "/steering/brain/attach",
@@ -191,6 +194,8 @@ def go_say(rec: dict, line: str, key: str) -> tuple[int, str, bool]:
         return _go_need(rec, verb, line)
     if verb == "answer-ask":
         return _go_answer_ask(rec, line)
+    if verb == "hand-back":
+        return _go_hand_back(rec, line)
     if verb == "out-of-band":
         return _go_out_of_band(rec, line)
     if verb == "propose-close":
@@ -290,6 +295,43 @@ def _go_answer_ask(rec: dict, line: str) -> tuple[int, str, bool]:
             return 1, refusal.answered("answer-ask", e), False
         return 1, refusal.retry(str(e)), True
     return 0, said, False
+
+
+def _go_hand_back(rec: dict, line: str) -> tuple[int, str, bool]:
+    """`hand-back:` on Go: the holder gives up the seat. Go asks a current seat checkpoint of it, or a
+    because, and answers the brief of the seat it leaves. A vacant seat keeps the generation it was
+    held at, so a hand-back sent again after a lost answer goes at that generation under the same key,
+    and Go answers it from the first, without the brief, or refuses a seat this session never left."""
+    import refusal
+    import session_routes
+    m = _HAND_BACK.match(line)
+    if not m:
+        return 2, refusal.use("hand-back", "malformed hand-back: invocation"), False
+    try:
+        seat = session_routes.read_seat(rec["token"])
+        if seat.get("holder") not in (rec["session"], None):
+            raise session_routes.NotSeated("this token does not hold the lease")
+        generation = int(seat["generation"])
+        if seat.get("holder") is None and generation < 1:
+            raise session_routes.NotSeated("nobody has held the seat")
+        answer = session_routes.seat_retire(rec["session"], rec["token"], generation, " ".join((m["why"] or "").split()))
+    except session_routes.NotSeated as why:
+        return 1, GO_NOT_SEATED.format(why=why), False
+    except session_routes.Unsent as e:
+        return 1, refusal.retry(str(e)), True
+    except session_routes.Refused as e:
+        if (stale := session_routes.unrepairable(e, rec["session"])) is not None:
+            return 1, stale, False
+        if e.code in SEAT_LOST or e.code == "seat-lapsed":
+            return 1, GO_NOT_SEATED.format(why=e), False
+        if session_routes.settled(e):
+            return 1, refusal.answered("hand-back", e), False
+        return 1, refusal.retry(str(e)), True
+    said = f"handed back: the seat, at generation {generation}"
+    if answer.get("brief") is None:
+        return 0, f"{said}; answered from the first hand-back, whose answer carried the brief", False
+    text = str(answer["brief"].get("text") or "").strip()
+    return 0, f"{said}\n\n{text}" if text else said, False
 
 
 def _go_out_of_band(rec: dict, line: str) -> tuple[int, str, bool]:

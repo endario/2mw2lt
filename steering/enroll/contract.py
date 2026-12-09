@@ -1453,6 +1453,9 @@ StreamKeepalive = typing.TypedDict("StreamKeepalive", {
 #
 # Prices is the platform's model prices (#10507), the cards whose four rates are set (#10508), the
 # same on every stream owed a policy. The agent answers no receipt for it.
+#
+# Registry is the routes section of the platform's registry (#10142), sent once its route store has
+# been written; before that each agent keeps the gold it was built with.
 StreamPolicy = typing.TypedDict("StreamPolicy", {
     "kind": "str",
     "team": "str",
@@ -1460,6 +1463,16 @@ StreamPolicy = typing.TypedDict("StreamPolicy", {
     "values": "dict[str, typing.Any] | None",
     "host": "typing.NotRequired[PolicyPart | None]",
     "prices": "typing.NotRequired[PricesPart | None]",
+    "registry": "typing.NotRequired[RegistryPart | None]",
+})
+
+# RegistryPart is the routes the registry holds, in its order, the grammar they are written in, and
+# the hex sha256 of their canonical encoding: an agent refuses a schema newer than it reads, and keeps
+# the last part it took. Routes is empty, never absent, once every route has ended.
+RegistryPart = typing.TypedDict("RegistryPart", {
+    "schema": "int",
+    "version": "str",
+    "routes": "list[RegistryRoute] | None",
 })
 
 # PricesPart is the platform's model prices by canonical model id (CanonicalModel), and the version
@@ -1663,6 +1676,7 @@ StreamLaunch = typing.TypedDict("StreamLaunch", {
     "served": "typing.NotRequired[bool]",
     "siblings": "typing.NotRequired[list[LaunchSibling] | None]",
     "unread_siblings": "typing.NotRequired[list[str] | None]",
+    "route": "typing.NotRequired[RegistryRoute | None]",
 })
 
 # StreamGateRun is a gate run offered to this machine, to be judged by Judge. DeadlineAt is when
@@ -2669,6 +2683,13 @@ SeatGeneration = typing.TypedDict("SeatGeneration", {
     "generation": "int",
 })
 
+# SeatRetirement is the body of POST /sessions/{session}/seat/retirement: the generation the holder
+# holds, and the reason it retires without a current seat checkpoint, when it does.
+SeatRetirement = typing.TypedDict("SeatRetirement", {
+    "generation": "int",
+    "because": "typing.NotRequired[str]",
+})
+
 SeatRead = typing.TypedDict("SeatRead", {
     "directives": "typing.NotRequired[list[str] | None]",
     "seat": "typing.NotRequired[bool]",
@@ -2732,6 +2753,14 @@ SeatView = typing.TypedDict("SeatView", {
 # SeatAnswer is a seat command's answer.
 SeatAnswer = typing.TypedDict("SeatAnswer", {
     "status": "str",
+})
+
+# SeatRetireAnswer is a retire's answer: the seat it left, and the brief of that vacant seat, which
+# names the retiring holder as its predecessor: the brief its successor will read. A retry the
+# platform answers from the first carries none, since the seat has moved on.
+SeatRetireAnswer = typing.TypedDict("SeatRetireAnswer", {
+    "status": "str",
+    "brief": "typing.NotRequired[SeatBriefRead | None]",
 })
 
 # DirectiveAnswer is an issued directive's answer.
@@ -5332,11 +5361,12 @@ FleetNoAccount = typing.TypedDict("FleetNoAccount", {
     "registration": "str",
 })
 
-# FleetUnlaunchable is one harness a machine's census said cannot start, its one cause, since
-# when it first did, and which registration said (#7629).
+# FleetUnlaunchable is one harness a machine's census said cannot start, its first cause, its
+# whole checklist, since when it first did, and which registration said (#7629, #12454).
 FleetUnlaunchable = typing.TypedDict("FleetUnlaunchable", {
     "harness": "str",
     "cause": "str",
+    "causes": "typing.NotRequired[list[str] | None]",
     "since": "str",
     "registration": "str",
 })
@@ -5477,6 +5507,14 @@ MachineTakenBack = typing.TypedDict("MachineTakenBack", {
     "state": "str",
     "sessions": "int",
     "replayed": "bool",
+})
+
+# AgentHandBack is a machine handing itself back from the workspace, on its own credential and the
+# uplink it holds: its host's take-back with now, and no other form. It names no machine; the
+# credential that carries it is the machine.
+AgentHandBack = typing.TypedDict("AgentHandBack", {
+    "uplink": "str",
+    "now": "typing.NotRequired[bool]",
 })
 
 # WorkspaceJoinIdentity is the commit identity the joined workspace's root gives its clones: the
@@ -6841,6 +6879,19 @@ Registry = typing.TypedDict("Registry", {
     "cards": "dict[str, ModelCard] | None",
     "ladder": "list[RegistryRating] | None",
     "judges": "list[RegistryJudge] | None",
+    "routes": "list[RegistryRoute] | None",
+})
+
+# RegistryRoute is how a harness reaches a model on a vendor: the id its runtime is handed, the provider
+# template where it has several, and the spec it declares where its own catalog does not list the model.
+RegistryRoute = typing.TypedDict("RegistryRoute", {
+    "harness": "str",
+    "vendor": "str",
+    "model": "str",
+    "wire": "str",
+    "template": "typing.NotRequired[str | None]",
+    "window": "typing.NotRequired[int | None]",
+    "max_output": "typing.NotRequired[int | None]",
 })
 
 # RegistryCarriage is Carriage on the wire.
@@ -6868,6 +6919,7 @@ RegistryJudge = typing.TypedDict("RegistryJudge", {
     "observation": "str",
     "preference": "float",
     "base_model": "typing.NotRequired[str | None]",
+    "maker": "typing.NotRequired[str | None]",
 })
 
 # RegistryPins are the versions of the stores the document was read from.
@@ -6876,6 +6928,7 @@ RegistryPins = typing.TypedDict("RegistryPins", {
     "catalog": "int",
     "catalog_digest": "str",
     "prices": "str",
+    "routes": "int",
 })
 
 # RegistryRead is the registry as it stands, its version and the pins it was read at.
@@ -6887,13 +6940,25 @@ RegistryRead = typing.TypedDict("RegistryRead", {
 
 # RegistryOp is one change to the document: card.set replaces a model's card and card.delete removes
 # it; ladder.rate rates a selector on the platform ladder at a rung with the model a floor starts, or
-# takes it off with the rarity none.
+# takes it off with the rarity none; judge.add catalogues a judge with the evidence a harness reported
+# it as its expected model, and judge.end takes the judge its vendor, tier, final and expected model name
+# out of the catalog; route.set writes a route whole, and route.end takes out the route its harness,
+# vendor and model name.
 RegistryOp = typing.TypedDict("RegistryOp", {
     "op": "str",
     "model": "typing.NotRequired[str]",
     "card": "typing.NotRequired[ModelCard | None]",
     "selector": "typing.NotRequired[str]",
     "rarity": "typing.NotRequired[str]",
+    "judge": "typing.NotRequired[RegistryJudge | None]",
+    "evidence": "typing.NotRequired[RegistryEvidence | None]",
+    "route": "typing.NotRequired[RegistryRoute | None]",
+})
+
+# RegistryEvidence is what a judge's harness reported as the reviewer's model, and where it read it.
+RegistryEvidence = typing.TypedDict("RegistryEvidence", {
+    "model": "str",
+    "model_source": "str",
 })
 
 # RegistryBody changes the registry at base, the version the writer read.
@@ -8277,6 +8342,7 @@ TimerChange = typing.TypedDict("TimerChange", {
     "revision": "int",
     "action": "str",
     "when": "typing.NotRequired[TimerWhen | None]",
+    "because": "typing.NotRequired[str]",
 })
 
 SeatTimerChange = typing.TypedDict("SeatTimerChange", {
@@ -8284,6 +8350,7 @@ SeatTimerChange = typing.TypedDict("SeatTimerChange", {
     "revision": "int",
     "action": "str",
     "when": "typing.NotRequired[TimerWhen | None]",
+    "because": "typing.NotRequired[str]",
 })
 
 TimerAnswer = typing.TypedDict("TimerAnswer", {
@@ -9890,10 +9957,13 @@ LauncherNoAccount = typing.TypedDict("LauncherNoAccount", {
 })
 
 # HarnessUnlaunchable is a harness its machine cannot start now, with the first step it lacks
-# (#7629): a machine-local fact, as LauncherNoAccount is.
+# (#7629): a machine-local fact, as LauncherNoAccount is. Causes is every unmet prerequisite in the
+# check's order (#12454), Cause still the first for readers written before the checklist; an older
+# census that omits it is read as the first cause alone.
 HarnessUnlaunchable = typing.TypedDict("HarnessUnlaunchable", {
     "harness": "str",
     "cause": "str",
+    "causes": "typing.NotRequired[list[str] | None]",
 })
 
 # The names a door `/<team>/<workspace>` is read by: a team's slug, at most TEAM_SLUG_MAX long and
@@ -10193,6 +10263,7 @@ ROUTES = frozenset({
     "POST /{team}/{workspace}/api/v1/sessions/{session}/seat/handover",
     "POST /{team}/{workspace}/api/v1/sessions/{session}/seat/release",
     "POST /{team}/{workspace}/api/v1/sessions/{session}/seat/renewal",
+    "POST /{team}/{workspace}/api/v1/sessions/{session}/seat/retirement",
     "POST /{team}/{workspace}/api/v1/sessions/{session}/seat/takeover",
     "POST /{team}/{workspace}/api/v1/sessions/{session}/seat/timers",
     "POST /{team}/{workspace}/api/v1/sessions/{session}/seat/timers/answers",
@@ -10243,6 +10314,7 @@ ROUTES = frozenset({
     "POST /{team}/{workspace}/steering/agent/gate",
     "POST /{team}/{workspace}/steering/agent/gate/lost",
     "POST /{team}/{workspace}/steering/agent/gate/token",
+    "POST /{team}/{workspace}/steering/agent/handback",
     "POST /{team}/{workspace}/steering/agent/history",
     "POST /{team}/{workspace}/steering/agent/hold",
     "POST /{team}/{workspace}/steering/agent/injected",

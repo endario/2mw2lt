@@ -336,28 +336,41 @@ the screen, so it keeps running with nobody logged in.
 
 When the person lends a Mac to the fleet,
 the agent runs as the hidden service user `_2mw2lt`, and every launch on the machine is sandboxed.
-Nothing is put in the lending person's home, and no GitHub login or checkout is used. Over ssh, as
-an admin, with `_2mw2lt` already made:
+Nothing is put in the lending person's home, and no GitHub login or checkout is used. One command,
+from any machine that reaches the Mac over ssh as an admin there:
 
-1. **Python**, as in step 1 above, run as the service user: `sudo -H -u _2mw2lt uv python install 3.13 --default`.
-2. **The plugin**, at user scope, as the service user, from its own home.
-3. **The engine**, as the service user and with its home:
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/steering/host/darwin/lend.py" --host <admin@mac> lend <owner/name>
+```
 
-   ```bash
-   sudo -H -u _2mw2lt python3 "<its plugin root>/steering/enroll/install.py" --machine-only <owner/name>
-   ```
+On the Mac itself it is `sudo python3 …/lend.py lend <owner/name>`. It makes `_2mw2lt`, proves that
+user cannot enter the lending login's home, installs uv, Python, the Claude CLI and the plugin into
+its home, runs the machine-only install as that user, and writes the boot job, the one file outside
+the service home. A run again resumes. Two things stay the person's:
 
-   It opens no browser. It prints the console page and code: give them to the person who
-   approves, the team's owner, at their own desk. Its last line is `{workspace, door, port, root}`.
-   It drafts no lanes, and no session connects from it: each sandboxed session connects in its own
-   clone.
-4. **At boot**, once: `sudo bash "${CLAUDE_PLUGIN_ROOT}/skills/install/mac-agent-boot.sh" _2mw2lt`.
-   This writes the one file outside the service home.
+- the console page and code the install prints: give them to the team's owner, who approves at
+  their own desk;
+- a Claude account: a 0600 `~/.config/claude-token-<name>.env` in the service home, owned by
+  `_2mw2lt`.
 
-Its own stops: **`… runs as root`**, **`HOME is …`** (run it with `sudo -H`), **`… only macOS
-makes`**, **`<root> names <repository> as its origin`** or **`<root> exists and is not a
-repository`** (move it aside), and **`… does not turn sandboxing on`** (set `enabled = true` in the
-`agent.toml` it names). Every other stop is the ordinary install's.
+Its own stops: **`… only a Mac …`**, **`… runs as root`**, **`… SUDO_USER …`** (run it with `sudo`
+from the lending login), **`_2mw2lt exists and is not the account this makes`**, **`… can reach
+into <home>`** (closing it is an ACL on the lending home, the lending person's call) and **`… no
+Python until its Command Line Tools …`**. The machine-only install's own: **`HOME is …`**,
+**`<root> names <repository> as its origin`** or **`<root> exists and is not a repository`** (move
+it aside), and **`… does not turn sandboxing on`** (set `enabled = true` in the `agent.toml` it
+names). Every other stop is the ordinary install's.
+
+To hand the machine back:
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/steering/host/darwin/lend.py" --host <admin@mac> hand-back
+```
+
+It asks the platform to take the machine back now, waits while its sessions retire and its
+admission is revoked, then disposes of the kept images and removes the boot job and `_2mw2lt` with
+its home. Work in an image that was never pushed goes with it. Until the platform has let go,
+nothing is removed: **`still-leaving`** says what still runs, and a run again picks up.
 
 ## The foreman's key
 

@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import sys
 from collections.abc import Callable, Iterable
+from contextlib import AbstractContextManager, nullcontext
 from typing import TextIO
 
 PROTOCOL = "2025-06-18"
@@ -27,8 +28,9 @@ def initialized(params: dict, version: str) -> dict:
 
 
 def serve(handle: Callable[[str, dict], dict | Reply], lines: Iterable[str] = sys.stdin,
-          out: TextIO = sys.stdout) -> None:
-    """Answer each request with `handle(method, params)`; a method it does not know raises ValueError."""
+          out: TextIO = sys.stdout, busy: AbstractContextManager = nullcontext()) -> None:
+    """Answer each request with `handle(method, params)`; a method it does not know raises ValueError.
+    `busy` is held from a request's handling until its answer is written."""
     for line in lines:
         if not line.strip():
             continue
@@ -39,15 +41,16 @@ def serve(handle: Callable[[str, dict], dict | Reply], lines: Iterable[str] = sy
         if not isinstance(msg, dict) or "method" not in msg or msg.get("id") is None:
             continue   # a notification is never answered
         then = None
-        try:
-            got = handle(msg["method"], msg.get("params") or {})
-            if isinstance(got, Reply):
-                got, then = got.result, got.then
-            answer = {"jsonrpc": "2.0", "id": msg["id"], "result": got}
-        except ValueError:
-            answer = {"jsonrpc": "2.0", "id": msg["id"], "error": {"code": -32601, "message": f"no method {msg['method']}"}}
-        out.write(json.dumps(answer) + "\n")
-        out.flush()
+        with busy:
+            try:
+                got = handle(msg["method"], msg.get("params") or {})
+                if isinstance(got, Reply):
+                    got, then = got.result, got.then
+                answer = {"jsonrpc": "2.0", "id": msg["id"], "result": got}
+            except ValueError:
+                answer = {"jsonrpc": "2.0", "id": msg["id"], "error": {"code": -32601, "message": f"no method {msg['method']}"}}
+            out.write(json.dumps(answer) + "\n")
+            out.flush()
         if then is not None:
             try:
                 then()

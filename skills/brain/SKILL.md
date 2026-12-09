@@ -51,9 +51,18 @@ them, the same verbs are typed tools, `mcp__2mw2lt__relay` and the rest.
 When the seat is no longer yours, the next lease verb answers `refused: this session does not
 hold the seat (…)`. Take it again only if the owner asks.
 
-If your harness keeps memory, keep one line there pointing at [Keep the board](#keep-the-board)
-and the owner's standing instructions under [Keep the brain's own house](#keep-the-brains-own-house),
-so a later brain on this machine starts from them. Memory reinforces this skill and never replaces it.
+The take hands you the seat brief as a `seat-brief` frame: the last note a holder wrote while
+seated and the seat's acts since it, its open timers, the standing rulings, its bulletin lines and
+the launches the change of hands withdrew. Read it before anything else, then keep or cancel each
+commitment, a cancel with its `because`. It reads again at any time:
+
+```bash
+"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/rest.py" --lease /seat/brief
+```
+
+What the seat must keep goes into those records, never into a harness's memory alone
+([Keep the brain's own house](#keep-the-brains-own-house)): the next holder is handed the records,
+and a memory stays on one machine.
 
 **You are not reachable yet.** An attachment is answerable only while the link holds a stream
 for it. Until you hold the stream below, the console names you as between holds and keeps what
@@ -796,7 +805,9 @@ platform's rating again. Read the ladder before you rate it:
 When your team is the platform's, you also keep the platform's registry on the owner's word: the
 ratings every team's ladder starts from and the model cards, read and written as one document. A
 write names the `version` you read as its `base`; read again when it is refused `registry-stale`.
-Taking a model off a rung waits for the owner's nod, and that write carries ratings alone:
+Taking a model off a rung waits for the owner's nod, and that write carries ratings alone. A judge is
+catalogued with `judge.add`, naming the judge as `/platform/registry` lists one and the `evidence` its
+harness reported (`model`, `model_source`); ending one with `judge.end` is the owner's, as an operator:
 
 ```bash
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/rest.py" --lease /platform/registry
@@ -992,7 +1003,7 @@ names, from whichever machine you are on, with the agent credential. It prints `
 stderr before it sends. It exits 0 on an answer, 1 on a refusal or on a door that never answered,
 and the text says which. A line whose answer was lost goes again as
 `printf '%s' "<line>" | "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/lease.py" say --retry=<id>`, so the door answers it from its
-record rather than taking it twice. `note:` and `effort:` keep no record, so they are sent once:
+record rather than taking it twice. `effort:` keeps no record, so it is sent once:
 
 ```bash
 say() { printf '%s' "$1" | "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/lease.py" say; }
@@ -2171,8 +2182,24 @@ finding, and propose no rung from a read: that is a later stage's, and the owner
 
 ## Keep the brain's own house
 
-Standing instructions from the owner. If your harness keeps memory, write any of these into it
-that are not there already, so they survive this session.
+Standing instructions from the owner. What you come to hold while seated goes into a record the
+seat brief hands the next holder:
+
+- **An instruction the owner gives that stands** becomes a standing ruling, recorded on their
+  behalf with where and when they gave it; only the owner withdraws one:
+
+  ```bash
+  "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/rest.py" --lease --post /rulings \
+    --json '{"text": "<their words>", "reason": "<where and when they said it>", "standing": {"given_on": "<YYYY-MM-DD>", "condition": "<if any>"}}' --key <key>
+  ```
+
+- **A change you make outside the platform**, such as a ruleset bypass or a deploy in flight,
+  becomes a seat bulletin line with an `--until` ([Post the bulletin](#post-the-bulletin-not-a-repeated-say)),
+  retracted when you undo it.
+- **A commitment** becomes a timer ([Lodge timers](#lodge-timers)). One on a condition, such as
+  "when the queue passes four", becomes a timer that re-checks it.
+- **Told your tools predate the installed plugin**, write a `handover` checkpoint and restart the
+  session on the new pack: the take hands the restarted seat its brief.
 
 - **Rescue a session an error has stopped**, as [its section](#rescue-a-session-an-error-has-stopped)
   says: raise the owner and wait ten minutes, or one when you know they are away. Only if they
@@ -2293,14 +2320,21 @@ that are not there already, so they survive this session.
 
 ## Hand back
 
+Read the brief your successor will be handed, and record what it lacks while the seat is still
+yours (a ruling, a timer, a bulletin line: each needs the seat). Then write a `handover` checkpoint
+(`/2mw2lt:checkpoint`) and hand the seat back:
+
 ```bash
-"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/lease.py" post /steering/brain/detach <<'JSON'
-{"lease_token":"@lease"}
-JSON
+"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/rest.py" --lease /seat/brief
+say "hand-back: token @lease"
 ```
 
-Do this before the session ends: an attachment nobody detached stays standing, the owner sees a
-brain between holds, and what they send to it is spooled for a session that will never take one.
+It refuses `seat-retire-note-missing` when the seat holds no note and `seat-retire-note-stale` when
+the seat acted after its latest one: write the checkpoint and hand back again. `hand-back: token
+@lease because <why>` hands it back anyway, and the reason is kept. Its answer is the brief of the
+seat you left. Hand back before the session ends: a seat nobody handed back stays held, and what
+the owner sends to the brain waits for a holder that will not read it. Leaving the session is
+`/2mw2lt:disconnect`.
 
 ## When it refuses
 

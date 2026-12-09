@@ -22,29 +22,29 @@ The app starts one server for all its conversations and names the calling one on
 reaches the server inside the call's arguments, where the table refuses it, and is never read as the
 caller. The app keeps no rollout, so the conversation's workspace is the hub's own record of it
 (`folders_of`); `frames` stays the plugin hooks' on the app, so it is not listed there.
+
+The app keeps the server running when the plugin is removed or replaced, and never closes its stdin
+(RECORD 1-T6), so the app's server ends itself once its plugin directory is gone or another has taken
+its place, or the hub that started it is gone (`watch`). A conversation's turn can go without the
+tools while the server starts (RECORD 1-T13), so what only a call needs is imported at the call.
 """
 from __future__ import annotations
 
 import json
 import os
 import re
-import subprocess
 import sys
-import tempfile
-import urllib.error
-import urllib.request
-from dataclasses import dataclass
+import threading
+from collections.abc import Callable
 from pathlib import Path
-from urllib.parse import unquote, urlparse
+from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "steering"))
 sys.path.insert(0, str(ROOT / "steering" / "enroll"))
 
-import ack  # noqa: E402
 import mcp_stdio  # noqa: E402
 import tools  # noqa: E402
-from local_workspace import agent_request, workspace_root  # noqa: E402
 
 READ_TIMEOUT = 20.0
 HUB_TIMEOUT = 10.0
@@ -54,6 +54,8 @@ APP_CONVERSATION = "antigravity.google/conversation_id"
 APP_ROOT_CONVERSATION = "antigravity.google/root_conversation_id"
 # The host this server was started for: the app's mcp_config.json says `--antigravity`.
 HOST = "codex"
+# Seconds between the app's server's checks that it is still its plugin's; the guard shortens it.
+ORPHAN_POLL = float(os.environ.get("STEERING_FRAMES_ORPHAN_POLL") or 30.0)
 
 FRAMES = {
     "name": "frames",
@@ -114,8 +116,7 @@ def thread_of(params: dict) -> str:
     return thread
 
 
-@dataclass(frozen=True)
-class Caller:
+class Caller(NamedTuple):
     """Who the host says is calling: `host` is the provider the call speaks as, `id` its thread or
     conversation, and `root` the conversation the app says it descends from."""
     host: str
@@ -178,6 +179,7 @@ def subagent(rollout: Path) -> bool:
 
 
 def workspace_of(project: Path) -> Path:
+    from local_workspace import workspace_root
     try:
         return workspace_root(project, timeout=5)
     except Exception as e:
@@ -186,6 +188,7 @@ def workspace_of(project: Path) -> Path:
 
 def enrolled(ws: Path, psession: str) -> tuple[str, str] | None:
     """The session and token of the enrolment stored for psession in the workspace, if there is one."""
+    import ack
     mine = [rec for rec in ack.records(ws).values() if rec.get("provider_session") == psession]
     return (mine[0]["session"], mine[0]["token"]) if mine else None
 
@@ -226,6 +229,9 @@ def folders_of(conversation: str, root: Path, parent: int) -> list[Path]:
     It is the one record this server can read: the app keeps no rollout, the server's directory and
     environment name no conversation (RECORD 1-T7), the hook payload never reaches it, and the
     conversation's brain directory and transcript record no folder."""
+    import urllib.error
+    import urllib.request
+    from urllib.parse import unquote, urlparse
     port, token = hub_of(root, parent)
     req = urllib.request.Request(
         f"http://127.0.0.1:{port}/exa.language_server_pb.LanguageServerService/GetConversationMetadata",
@@ -255,11 +261,13 @@ def folders_of(conversation: str, root: Path, parent: int) -> list[Path]:
 
 def _opener():
     # The agent is on loopback: never a proxy's, which a Mac's system proxy captures.
+    import urllib.request
     return urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
 def tell_agent(ws: Path, session: str, thread: str, line: str) -> None:
     """Put a refusal this server made in the agent's own log, beside the agent's refusals."""
+    from local_workspace import agent_request
     try:
         req = agent_request(ws, "/steering/module/log", {"session": session, "producer": thread, "line": line}, timeout=5)
         if req is not None:
@@ -270,6 +278,8 @@ def tell_agent(ws: Path, session: str, thread: str, line: str) -> None:
 
 def ask_agent(ws: Path, session: str, token: str, thread: str) -> dict:
     """The agent's answer to a read, or Refused with the agent's own reason."""
+    import urllib.error
+    from local_workspace import agent_request
     req = agent_request(ws, "/steering/codex/frames", {"session": session, "thread": thread}, timeout=5)
     if req is None:
         raise Refused(f"no agent key is held for {ws}, so this server cannot reach its agent")
@@ -311,6 +321,7 @@ def read(params: dict, home: Path | None = None) -> str:
 
 def run(argv: list[str], stdin: str | None, cwd: Path) -> tuple[int, str, str]:
     """One client, in the thread's own directory, where it finds the workspace itself."""
+    import subprocess
     try:
         r = subprocess.run(argv, input=stdin or "", cwd=cwd, capture_output=True, text=True, timeout=CLIENT_TIMEOUT)
     except subprocess.TimeoutExpired:
@@ -404,6 +415,7 @@ def checkpointed(call: dict, py: str, script: str, session: str, project: Path) 
     """checkpoint.py: the text on stdin, and the lessons through a file of their own."""
     if "refused" in call:
         raise Refused(call["refused"])
+    import tempfile
     learned = None
     try:
         if "learned" in call:
@@ -447,10 +459,52 @@ def handle(method: str, params: dict) -> dict:
     raise ValueError(method)
 
 
+def identity(root: Path) -> tuple[int, int] | None:
+    """The directory at root, as the file system tells one from another, or None when it is gone."""
+    try:
+        st = root.stat()
+    except OSError:
+        return None
+    return st.st_dev, st.st_ino
+
+
+def watch(root: Path, started: tuple[int, int] | None, parent: int, wait: Callable[[float], bool],
+          leave: Callable[[str], None], ppid: Callable[[], int] = os.getppid, interval: float = ORPHAN_POLL) -> None:
+    """Every interval until wait says stop, leave once the directory at root is no longer the plugin
+    directory this server was started from (started), or its parent, the hub, is gone."""
+    while not wait(interval):
+        now = identity(root)
+        if now != started:
+            return leave(f"its plugin directory {root} is {'gone' if now is None else 'another directory now'}")
+        if ppid() != parent:
+            return leave(f"the hub that started it ({parent}) is gone")
+
+
 def main() -> int:
     global HOST
     HOST = "antigravity" if "--antigravity" in sys.argv[1:] else "codex"
-    mcp_stdio.serve(handle)
+    if HOST == "codex":
+        mcp_stdio.serve(handle)
+        return 0
+    calling = threading.Lock()   # held through a call and its answer, so leaving never cuts one off
+
+    def leave(why: str) -> None:
+        try:
+            try:
+                print(f"2mw2lt frames: ending once no call is in flight, since {why}", file=sys.stderr, flush=True)
+            except Exception:
+                pass   # the app may have closed stderr; the server ends all the same
+            calling.acquire()
+        finally:
+            os._exit(0)
+
+    # The app starts the server in the plugin directory (RECORD 1-T7), so its working directory is
+    # that directory as it was when the app started it, however soon it is replaced.
+    named = os.environ.get("PLUGIN_ROOT")
+    root = Path(named or ROOT)
+    started = identity(Path(".") if named else root)
+    threading.Thread(target=watch, args=(root, started, os.getppid(), threading.Event().wait, leave), daemon=True).start()
+    mcp_stdio.serve(handle, busy=calling)
     return 0
 
 

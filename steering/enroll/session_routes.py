@@ -662,6 +662,14 @@ def seat_release(session: str, token: str, generation: int) -> dict:
                 _own_key("seat.release", session, str(generation)), SESSION_CARRIER, token)
 
 
+def seat_retire(session: str, token: str, generation: int, because: str = "") -> dict:
+    """The holder gives the seat up, asking Go's retire: a release that wants a current seat checkpoint,
+    or a because. Its answer carries the brief of the seat it left. Raises `Refused` or `Unsent`."""
+    body = {"generation": generation, **({"because": because} if because else {})}
+    return post(f"/sessions/{session}/seat/retirement", body,
+                _own_key("seat.retire", session, str(generation), because), SESSION_CARRIER, token)
+
+
 def issue_directive(session: str, token: str, directive: str, to: str, to_epoch: int, generation: int, text: str,
                     checkpoint: str | None = None) -> dict:
     """The holder, at the seat generation it holds, directs the session `to` at `to_epoch`, handing it

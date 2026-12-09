@@ -95,8 +95,8 @@ def _change_shape(body: dict) -> str | None:
         return f"{', '.join(later)} is not implemented in this build: a change cancels or snoozes"
     if isinstance(body.get("action"), str) and body["action"] in NOT_IMPLEMENTED:
         return f"{body['action']} is not implemented in this build: a change cancels or snoozes"
-    if set(body) - {"revision", "action", "when"}:
-        return f"a change takes revision, action and when only, not {', '.join(sorted(set(body) - {'revision', 'action', 'when'}))}"
+    if set(body) - {"revision", "action", "when", "because"}:
+        return f"a change takes revision, action, when and because only, not {', '.join(sorted(set(body) - {'revision', 'action', 'when', 'because'}))}"
     revision = body.get("revision")
     if not isinstance(revision, int) or isinstance(revision, bool) or revision < 1:
         return "revision is the revision the read named, a whole number"
@@ -104,10 +104,24 @@ def _change_shape(body: dict) -> str | None:
     if action == "cancel":
         if "when" in body:
             return "a cancel takes no when"
+        because = body.get("because")
+        encoded = _utf8(because) if isinstance(because, str) else None
+        if "because" in body and (encoded is None or not because.strip() or len(encoded) > 2000):
+            return "because is the cancel's reason, one to 2000 bytes of UTF-8"
         return None
     if action != "snooze":
         return "action is cancel or snooze"
+    if "because" in body:
+        return "a snooze takes no because"
     return _when(body, "a snooze")
+
+
+def _utf8(text: str) -> bytes | None:
+    """text as the door reads it, or None when it holds an unpaired surrogate, which UTF-8 cannot carry."""
+    try:
+        return text.encode()
+    except UnicodeEncodeError:
+        return None
 
 
 def _answer_shape(body: dict) -> str | None:

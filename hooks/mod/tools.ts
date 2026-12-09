@@ -253,6 +253,32 @@ export const TOOLS: ToolTable = {
         ]
       }
     },
+    "hand-back": {
+      "description": "Seat only: give the seat up. Record what the seat brief lacks while you still hold the seat, write a handover checkpoint, then hand back; without a current one it refuses, unless because says why you go without. The answer is the brief of the seat you left. Not retire, which retires a worker session.",
+      "fields": {
+        "because": {
+          "type": "string",
+          "description": "Why you go without a current seat checkpoint.",
+          "maxBytes": 2000
+        }
+      },
+      "required": [],
+      "call": {
+        "client": "say",
+        "line": [
+          "hand-back: token @lease",
+          {
+            "$if": "because",
+            "then": [
+              " because ",
+              {
+                "$field": "because"
+              }
+            ]
+          }
+        ]
+      }
+    },
     "out-of-band": {
       "description": "Seat only: record on one of the owner's Needs You rows the answer the owner gave somewhere else (#6325). The row closes as the owner's answer relayed by you — a ruling on their behalf, theirs to acknowledge or correct, never a seat dismissal — and the session that raised it is told, so it does not wait on a row nobody will answer. An ask is refused: the owner answers it in the desk.",
       "fields": {
@@ -1344,6 +1370,12 @@ export const TOOLS: ToolTable = {
           "type": "integer",
           "description": "The revision the read named."
         },
+        "because": {
+          "type": "string",
+          "description": "Why it is cancelled, kept with the cancelled revision.",
+          "lines": true,
+          "maxBytes": 2000
+        },
         "seat": {
           "type": "boolean",
           "description": "Send on the seat's route, at the generation this session holds."
@@ -1374,7 +1406,10 @@ export const TOOLS: ToolTable = {
           "revision": {
             "$field": "revision"
           },
-          "action": "cancel"
+          "action": "cancel",
+          "because": {
+            "$field": "because"
+          }
         }
       }
     },

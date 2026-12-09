@@ -11,6 +11,11 @@ brain's directive says `checkpoint: <card>`; `context` when the brain asks befor
 `handover` on `pack up:`; `exit` before `/2mw2lt:disconnect` when you leave work unfinished; a card that merged and
 concluded leaves nothing to hand over, and needs none.
 
+**While you hold the seat** a checkpoint is the seat's note: the seat brief hands it to whoever
+holds the seat next, and reads it as stale once the seat acts after it. Write `context` before a
+compaction, and `handover` before you hand the seat back, which refuses without a current one
+unless you say why you go without.
+
 **1. Put the work where it lives.**
 
 - Decisions, with the rejected alternatives and one line on why each lost: the design record.
