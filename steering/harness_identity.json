@@ -216,6 +216,9 @@
             "high"
           ]
         }
+      ],
+      "controls": [
+        "model"
       ]
     }
   ]

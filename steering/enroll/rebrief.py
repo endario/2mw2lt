@@ -131,8 +131,12 @@ def context(payload: dict, ws: Path, records: dict[str, dict]) -> str | None:
     session = _session(payload, records) if source == "compact" else None
     if session is None:
         return None
+    token = (records.get(session) or {}).get("token")
+    holds = _holds(session, token)
+    if holds and (brief := _brief(token)) is not None:
+        return "Your context was compacted. " + brief  # the platform's words, which name what they cut
     return _within("Your context was compacted. " + _handed(ws, session, records),
-                   _seat(session, (records.get(session) or {}).get("token")))
+                   _rulings(session, token) if holds else None)
 
 
 def _within(handed: str, seat: tuple[str, str] | None) -> str:
@@ -145,22 +149,41 @@ def _within(handed: str, seat: tuple[str, str] | None) -> str:
     return whole if len(whole) <= CAP else f"{handed}\n\n{pointer}"
 
 
-def _seat(session: str, token: str | None) -> tuple[str, str] | None:
-    """(the seat's standing rulings, the line that says how to read them) for a session that holds
-    the seat, as `seat_section.py` prints them, or why they could not be read; None for one that
-    does not, or when the door does not say. A harness with no prompt of its own for them, as
-    Claude's module has, loses them in a compaction with the rest."""
+def _holds(session: str, token: str | None) -> bool:
+    """Whether the door says this session holds the seat. Most sessions hold none, and one the door
+    cannot answer for is handed what any session is."""
     if not token:
+        return False
+    import session_routes
+    try:
+        return session_routes.read_now("/seat", token, SEAT_TIMEOUT).get("holder") == session
+    except (Exception, SystemExit):  # noqa: BLE001
+        return False
+
+
+def _brief(token: str | None) -> str | None:
+    """What the seat holds, as the platform words it (`GET /seat/brief`, doc 229), followed by the
+    command for the decisions it leaves out; None where the door gives no text, as an older one does
+    not, and the checkpoint and rulings stand in. The text is bounded by the door to leave room for
+    this framing within `CAP`."""
+    import session_routes
+    try:
+        text = session_routes.read_now("/seat/brief", token or "", SEAT_TIMEOUT).get("text")
+    except (Exception, SystemExit):  # noqa: BLE001
         return None
+    if not isinstance(text, str) or not text.strip():
+        return None
+    return (f"{text.rstrip()}\n\nThe committed decisions the seat acts under are not in the brief: "
+            f"read them with `{hooks.PYTHON_FORM} {HERE / 'seat_section.py'}`.")
+
+
+def _rulings(session: str, token: str | None) -> tuple[str, str]:
+    """(the seat's standing rulings, the line that says how to read them) for a session that holds
+    the seat, as `seat_section.py` prints them, or why they could not be read. A harness with no
+    prompt of its own for them, as Claude's module has, loses them in a compaction with the rest."""
     import seat_section
     import session_routes
     command = f"`{hooks.PYTHON_FORM} {HERE / 'seat_section.py'}`"
-    try:
-        seat = session_routes.read_now("/seat", token, SEAT_TIMEOUT)
-    except (Exception, SystemExit):  # noqa: BLE001 — most sessions hold no seat; one that does reads its checkpoint
-        return None
-    if seat.get("holder") != session:
-        return None
     pointer = f"You hold the seat: read its standing rulings with {command}."
     try:
         items = session_routes.read_now("/knowledge/units", token, SEAT_TIMEOUT).get("items")

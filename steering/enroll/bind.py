@@ -169,30 +169,95 @@ def incarnation_of(psession: str | None = None, pid: int | None = None,
     return psession, rid, int(pid)
 
 
-def account_identity(provider: str) -> str | None:
-    """The Codex account the active configuration says this process spends from, or for a Claude
-    Code session proxied to Codex, the proxy's.
+# The remedy for an Antigravity conversation whose app's account is none the workspace can name.
+ANTIGRAVITY_REMEDY = ("sign the Antigravity app in to an account this workspace has, or add this one to "
+                      "the workspace, then connect again")
+# How long the agent is given to prove the app's account: userinfo, then the app's hub (agyAccountWait).
+ANTIGRAVITY_ACCOUNT_WAIT = 40.0
+
+
+def antigravity_account(ws: Path) -> str:
+    """The account the Antigravity app this conversation runs in is signed in to, as this machine's
+    agent proves it from userinfo and the app's own sign-in (design 12414 §3.2): a Google account id,
+    never an email. Refused, naming the provider and the remedy, when the agent proves none; each
+    refusal is recorded in the workspace's hook log by its check."""
+    import door  # noqa: E402
+    import local_workspace  # noqa: E402
+    import urllib.error  # noqa: E402
+
+    def refused(check: str, why: str) -> Refused:
+        door.record("connect-" + check, why, ws)
+        return Refused("antigravity: " + why, check=check)
+    # bound: the workspace's own lookup budget, for the port its record names
+    req = local_workspace.agent_request(ws, "/steering/antigravity/account", None, timeout=2.0)
+    if req is None:
+        raise refused("bind-account-unasked", f"which account the app is signed in to is the agent's to say, and no key "
+                                              f"for {ws}'s agent is held here; start this workspace's agent, then connect again")
+    try:
+        with door.send(req, timeout=ANTIGRAVITY_ACCOUNT_WAIT) as r:
+            answer = json.loads(r.read() or b"{}")
+    except urllib.error.HTTPError as e:
+        try:
+            said = json.loads(e.read() or b"{}")
+        except ValueError:
+            said = {}
+        why = (said.get("refused") if isinstance(said, dict) else None) or "no reason given"
+        if e.code != 409:  # the agent refused the ask itself, its key or its route, not the app's account
+            raise refused("bind-account-unasked", f"this workspace's agent refused to say which account the app is "
+                                                  f"signed in to ({e.code}: {why})") from None
+        raise refused("bind-account-unproved", f"the account the app is signed in to is unproved ({why}); "
+                                               f"{ANTIGRAVITY_REMEDY}") from None
+    except (OSError, ValueError) as e:
+        raise refused("bind-account-unasked", f"this workspace's agent did not say which account the app is signed in to "
+                                              f"({type(e).__name__}); start it, then connect again") from None
+    account = answer.get("account_id") if isinstance(answer, dict) else None
+    if not isinstance(account, str) or not account:
+        raise refused("bind-account-unproved", f"the agent answered without naming the app's account; {ANTIGRAVITY_REMEDY}")
+    return account
+
+
+def _codex_account(ws: Path | None) -> str | None:
+    import codex_proxy  # noqa: E402
+    return codex_proxy.auth_account(harness.of("codex").config_dir() / "auth.json")
+
+
+def _proxied_account(ws: Path | None) -> str | None:
+    import codex_proxy  # noqa: E402
+    return codex_proxy.proxied_account(os.environ.get("ANTHROPIC_BASE_URL"))
+
+
+def _app_account(ws: Path | None) -> str | None:
+    anchor = Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
+    # bound: the same lookup budget as bind's own workspace read
+    return antigravity_account(ws or required_workspace_root(anchor, timeout=2.0))
+
+
+# Where a bind reads the account a session spends from, by its harness: Codex's auth file, a Claude
+# Code session's Codex proxy, or the Antigravity app's sign-in as the agent proves it. A harness
+# without a row binds no account.
+ACCOUNT_OF = {"codex": _codex_account, "claude": _proxied_account, "antigravity": _app_account}
+
+
+def account_identity(provider: str, ws: Path | None = None) -> str | None:
+    """The account the session spends from, as ACCOUNT_OF reads it for its harness, None where it
+    names none.
 
     The bearer credential stays in Codex's auth file.  Its opaque account identifier is already
     the key usage readings carry, and is the only part a bind needs to make a cross-node join.
     """
-    import codex_proxy  # noqa: E402
-    if provider == "claude":
-        return codex_proxy.proxied_account(os.environ.get("ANTHROPIC_BASE_URL"))
-    if provider != "codex":
-        return None
-    return codex_proxy.auth_account(harness.of(provider).config_dir() / "auth.json")
+    read = ACCOUNT_OF.get(provider)
+    return read(ws) if read else None
 
 
 def bind(session: str, token: str, psession: str | None = None,
-         pid: int | None = None, provider: str | None = None) -> tuple[str, str]:
+         pid: int | None = None, provider: str | None = None, ws: Path | None = None) -> tuple[str, str]:
     """(Go's answer to the bind, the runtime id it named). The caller gets the id back
     because the stream this session holds at its agent carries it too (doc 35 §2), and nothing
     else in the recipe derives it."""
     provider = provider or identified()
     ps, rid = incarnation(psession, pid, provider)
     import session_routes  # noqa: E402
-    return session_routes.bind(session, token, provider, ps, rid, account_identity(provider)), rid
+    return session_routes.bind(session, token, provider, ps, rid, account_identity(provider, ws)), rid
 
 
 def main(argv: list[str]) -> int:
@@ -239,7 +304,7 @@ def main(argv: list[str]) -> int:
         return fail(f"no stored token for {session} in {ws}: enroll first, storing it with ack.py --store")
 
     try:
-        answer, rid = bind(session, known[session], psession, pid, provider)
+        answer, rid = bind(session, known[session], psession, pid, provider, ws)
     except (Refused, Undetermined) as why:
         return fail(str(why))
     print(answer)

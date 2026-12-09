@@ -337,7 +337,7 @@ def rebound(ws: Path, session: str, token: str, psession: str, rid: str, pid: in
     earlier incarnation, and a wake, control or retire is refused it until this one's is posted
     (#5733, #5743)."""
     try:
-        answer, _ = bind(session, token, psession, pid, provider)
+        answer, _ = bind(session, token, psession, pid, provider, ws)
     except (Refused, Undetermined) as why:
         answer = str(why)
     print(f"the stream named a runtime {session} is not bound to; rebinding: {answer}", file=sys.stderr)

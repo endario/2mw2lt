@@ -18,6 +18,9 @@ is truncated. The [connect skill](SKILL.md) is the execution recipe.
 
   Codex instead uses `--provider codex --provider-session <thread-id>`, without `--pid`.
   Its rollout identifies the writing process; several threads can share a Desktop process.
+- In an Antigravity conversation, `bind-account-unproved`: the agent could not prove which account
+  the app is signed in to. `bind-account-unknown`: the account is none of this workspace's. Either
+  way, sign the app in to an account the workspace has, or add this one to it, then connect again.
 - `--as` is for a harness whose account cannot be derived. Otherwise use the account the
   config directory identifies, not one guessed from a name.
 - A missing agent port line means connect found no agent for this workspace at that port.
@@ -67,8 +70,9 @@ ws="${STEERING_WORKSPACE:-$(dirname "$(git rev-parse --path-format=absolute --gi
 "${STEERING_PYTHON:-python3}" "$ws/.claude/steering-launch.py" exec hold <session>
 ```
 
-A harness reached by injection skips this hold. Codex is that case. The agent retains its
-admitted thread as a recovery hint and reasserts a reach only while the thread is still served.
+A harness reached by injection skips this hold: Codex and the Antigravity app. For Codex the agent
+retains its admitted thread as a recovery hint and reasserts a reach only while the thread is still
+served.
 
 The holder loops over dropped uplinks and transient 503s itself. A nonzero `refused 403` exit
 is different: read the named repair, usually connect again. Repeating that refused command

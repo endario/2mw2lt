@@ -6054,6 +6054,8 @@ MovingSession = typing.TypedDict("MovingSession", {
     "tool_since": "str | None",
     "thinking_since": "str | None",
     "background": "int | None",
+    "effort": "str | None",
+    "context": "SessionContext | None",
     "cards": "list[MovingCard] | None",
     "capabilities": "list[str] | None",
 })
@@ -7154,6 +7156,95 @@ SayReceiptAnswer = typing.TypedDict("SayReceiptAnswer", {
     "received": "bool",
 })
 
+# SeatBriefRead is the seat's composed brief (doc 229): what the seat holds, read per request from the
+# records the platform keeps and stored nowhere, bounded, with the words every harness shows in Text.
+SeatBriefRead = typing.TypedDict("SeatBriefRead", {
+    "brief": "SeatBrief",
+    "text": "str",
+})
+
+# SeatBrief is the brief's parts. Cut names, in order, each cut that fit it under its bound.
+SeatBrief = typing.TypedDict("SeatBrief", {
+    "seat": "SeatBriefSeat",
+    "note": "typing.NotRequired[SeatBriefNote | None]",
+    "since_note": "list[DigestEntry] | None",
+    "commitments": "list[SeatBriefTimer] | None",
+    "standing": "list[SeatBriefRuling] | None",
+    "cautions": "list[SeatBriefCaution] | None",
+    "withdrawn": "list[SeatBriefLaunch] | None",
+    "waiting": "SeatBriefWaiting",
+    "cut": "typing.NotRequired[list[str] | None]",
+})
+
+# SeatBriefSeat is who holds the seat, or that nobody does, and who held it before.
+SeatBriefSeat = typing.TypedDict("SeatBriefSeat", {
+    "holder": "typing.NotRequired[str]",
+    "generation": "int",
+    "since": "typing.NotRequired[str | None]",
+    "predecessor": "typing.NotRequired[str]",
+    "predecessor_since": "typing.NotRequired[str | None]",
+})
+
+# SeatBriefNote is the workspace's latest checkpoint written while holding the seat. Current holds
+# while no act of the seat came after it; ActsSince counts those that did. Text is shown only to a
+# reader its checkpoint shows it to, and not once expired; TextCut says the bound shortened it.
+SeatBriefNote = typing.TypedDict("SeatBriefNote", {
+    "id": "str",
+    "by": "str",
+    "boundary": "str",
+    "at": "str",
+    "generation": "int",
+    "acts_since": "int",
+    "current": "bool",
+    "text": "typing.NotRequired[str | None]",
+    "expired": "typing.NotRequired[bool]",
+    "pointer": "typing.NotRequired[str]",
+    "text_cut": "typing.NotRequired[bool]",
+})
+
+# SeatBriefTimer is a commitment: a timer that will fire to whoever holds the seat. Moved says it was
+# a session's, moved to the seat when that session's epoch ended.
+SeatBriefTimer = typing.TypedDict("SeatBriefTimer", {
+    "id": "str",
+    "text": "str",
+    "due": "str",
+    "moved": "typing.NotRequired[bool]",
+})
+
+# SeatBriefRuling is a standing ruling in effect, or recorded by the seat and awaiting the owner.
+SeatBriefRuling = typing.TypedDict("SeatBriefRuling", {
+    "id": "str",
+    "text": "str",
+    "given_on": "str",
+    "condition": "str",
+    "expires_at": "typing.NotRequired[str | None]",
+    "state": "str",
+})
+
+# SeatBriefCaution is a live bulletin line a seat posted: where the seat's host changes and standing
+# cautions live.
+SeatBriefCaution = typing.TypedDict("SeatBriefCaution", {
+    "key": "str",
+    "text": "str",
+    "author": "str",
+    "until": "typing.NotRequired[str | None]",
+})
+
+# SeatBriefLaunch is a launch the predecessor asked for that never reached a machine: a seat change
+# withdraws it.
+SeatBriefLaunch = typing.TypedDict("SeatBriefLaunch", {
+    "id": "str",
+    "harness": "typing.NotRequired[str]",
+    "floor": "typing.NotRequired[str]",
+    "reason": "str",
+    "at": "str",
+})
+
+# SeatBriefWaiting counts the needs on the seat's queue, which reach a holder as their own notices.
+SeatBriefWaiting = typing.TypedDict("SeatBriefWaiting", {
+    "backlog": "int",
+})
+
 # DueAnnounce is one engagement's owed announce (doc 203 D3): the card, why a word is owed, and
 # the moment the debt began, which for the initial reason is the engagement's start.
 DueAnnounce = typing.TypedDict("DueAnnounce", {
@@ -7406,8 +7497,8 @@ SessionCredential = typing.TypedDict("SessionCredential", {
 
 # BindBody is a bind's body: the incarnation the session now runs in, and optionally the account it
 # spends from. The account is the harness's own opaque id for it, claimed by the session and read by
-# the usage join; it names no credential. Only a harness that spends an OpenAI login has one: Codex,
-# or Claude Code proxied to such a login.
+# the usage join; it names no credential. Codex, Claude Code proxied to an OpenAI login and
+# Antigravity have one.
 BindBody = typing.TypedDict("BindBody", {
     "harness": "str",
     "provider_session": "str",
@@ -10069,6 +10160,7 @@ ROUTES = frozenset({
     "POST /{team}/{workspace}/api/v1/sandboxes/{launch}/disposal",
     "GET /{team}/{workspace}/api/v1/seat",
     "POST /{team}/{workspace}/api/v1/seat/appointment",
+    "GET /{team}/{workspace}/api/v1/seat/brief",
     "POST /{team}/{workspace}/api/v1/seat/release",
     "GET /{team}/{workspace}/api/v1/sessions",
     "POST /{team}/{workspace}/api/v1/sessions",

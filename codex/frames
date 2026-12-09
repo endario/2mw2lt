@@ -9,7 +9,7 @@ for py in "${STEERING_PYTHON:-}" "$HOME"/.local/share/2mw2lt-agent/python/*/bin/
   [ -n "$py" ] || continue
   command -v "$py" >/dev/null 2>&1 || continue
   if "$py" -c 'import sys; sys.exit(sys.version_info < (3, 12))' 2>/dev/null; then
-    exec "$py" "$here/frames_server.py"
+    exec "$py" "$here/frames_server.py" "$@"
   fi
 done
 echo "2mw2lt frames: no Python 3.12 or later found (STEERING_PYTHON, the agent's bundled interpreter, python3.12 to 3.15, Homebrew's and PATH's python3); install one and reopen the thread" >&2

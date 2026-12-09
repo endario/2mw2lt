@@ -199,7 +199,7 @@ def reconciled(ws: Path, psession: str, pid: int | None,
     if len(mine) < 2:
         return None
     for name, rec in mine:
-        answer, rid = bind(name, rec.get("token"), psession, pid, h.provider)
+        answer, rid = bind(name, rec.get("token"), psession, pid, h.provider, ws)
         if answer.startswith("bound:"):
             for other in (n for n, _ in mine if n != name):
                 token_path(ws, other).unlink(missing_ok=True)
@@ -468,7 +468,7 @@ def connect(ws: Path, session: str | None, account: str, doing: str,
         held = (known.get(session) or {}).get("provider_session")
         if held == source and held != psession:
             token = enrol(ws, session, account, doing, psession, h, project, rid)
-            return session, *bind(session, token, psession, pid, h.provider), psession
+            return session, *bind(session, token, psession, pid, h.provider, ws), psession
         if held != psession:
             why = f"{session} is not the session {source} ran as ({held or 'no enrolment'}): a rehome connects under the name it moves"
             door.record("connect-rehome-unknown", why, ws)
@@ -494,11 +494,11 @@ def connect(ws: Path, session: str | None, account: str, doing: str,
         # standing token is used: that token is the one the enrolment was made to end.
         token = None
     if token is not None:
-        answer, rid = bind(session, token, psession, pid, h.provider)
+        answer, rid = bind(session, token, psession, pid, h.provider, ws)
         if not any(why in answer for why in STALE):
             return session, answer, rid, psession
     token = enrol(ws, session, account, doing, psession, h, project, rid)
-    return session, *bind(session, token, psession, pid, h.provider), psession
+    return session, *bind(session, token, psession, pid, h.provider, ws), psession
 
 
 def hand_over_pane(ws: Path, provider: str, psession: str, rid: str, pid: int, project: Path, *,

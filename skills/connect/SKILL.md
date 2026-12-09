@@ -84,6 +84,17 @@ pane — Esc, or Ctrl+C where a wake is still queued — which cancels the turn 
 a steer or a frame cannot. If the `plugin:` line says the frames server holds no stream yet,
 restart the session so the plugin loads.
 
+**Antigravity:** connect with no flags: the app names the conversation in the command's
+environment, and the agent writes the plugin's directory into this skill's commands in place of
+`${CLAUDE_PLUGIN_ROOT}`. Connect binds the account the app is signed in to, as the agent proves it;
+when it cannot, connect is refused and says why ([connection recovery](stream-reference.md#connection-recovery)).
+The agent reaches the conversation by injection, so arm no hold. A frame is posted into it as a
+message opening `steering directive <id>` or `steering say <key>`: it starts a turn when you are
+idle and enters the one you are in at its next step. Run a directive's receipt line before anything
+else; a say is acknowledged by nothing. The app has no `frames` tool. The plugin's `2mw2lt` server
+gives the conversation the typed checkpoint, timer and seat tools; a conversation opened while that
+server was still starting has none of them, and the scripts below do the same work.
+
 **Claude Code with the plugin's module:** when connect's `plugin:` line ends
 `the plugin holds this session's stream, so arm no hold`, arm nothing. A waking frame starts a
 turn, or arrives during one, as `Call mcp__2mw2lt__frames.`, and the tool

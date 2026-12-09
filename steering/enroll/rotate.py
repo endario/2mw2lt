@@ -172,7 +172,7 @@ def main(argv: list[str]) -> int:
     print(f"{session}: rotated, the previous token proves nothing now")
     print(f"the new token is the `token` field of {token_path(ws, session)}")
     try:
-        answer, rid = bind(session, token, o.psession, o.pid, h.provider)
+        answer, rid = bind(session, token, o.psession, o.pid, h.provider, ws)
     except (Refused, Undetermined) as why:
         print(f"{why}", file=sys.stderr); return 1
     print(f"{session}: {answer}")

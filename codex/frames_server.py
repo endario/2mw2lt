@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """The Codex plugin's frames server (#12043, design decisions 3 and 5): one stdio MCP server per
-thread, serving `frames` and the typed seat, timer and checkpoint tools.
+thread, serving `frames` and the typed seat, timer and checkpoint tools. The Antigravity desktop app
+starts it too, from the plugin's `mcp_config.json`, for its typed tools alone (#12414 U6b).
 
 Codex names the calling thread on every call (`params._meta["x-codex-turn-metadata"].thread_id`)
 and nothing else: the server starts in the plugin root with no thread or project in its
@@ -15,6 +16,12 @@ The typed tools are the Claude module's, read from its table (`tools.py`), and r
 Python clients the module runs, on the enrolment the thread holds. Codex asks the person before each
 of them unless their settings approve it, as Claude's permission check does for the module; a
 subagent's thread is refused, since the seat's verbs, a checkpoint and a timer are the session's own.
+
+The app starts one server for all its conversations and names the calling one on every call
+(`params._meta["antigravity.google/conversation_id"]`, RECORD 1-T4). A `_meta` the model writes
+reaches the server inside the call's arguments, where the table refuses it, and is never read as the
+caller. The app keeps no rollout, so the conversation's workspace is the hub's own record of it
+(`folders_of`); `frames` stays the plugin hooks' on the app, so it is not listed there.
 """
 from __future__ import annotations
 
@@ -26,7 +33,9 @@ import sys
 import tempfile
 import urllib.error
 import urllib.request
+from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import unquote, urlparse
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "steering"))
@@ -38,8 +47,13 @@ import tools  # noqa: E402
 from local_workspace import agent_request, workspace_root  # noqa: E402
 
 READ_TIMEOUT = 20.0
+HUB_TIMEOUT = 10.0
 CLIENT_TIMEOUT = 50.0  # seconds; Codex gives a call 60 (mcp.json's tool_timeout_sec)
 THREAD = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+APP_CONVERSATION = "antigravity.google/conversation_id"
+APP_ROOT_CONVERSATION = "antigravity.google/root_conversation_id"
+# The host this server was started for: the app's mcp_config.json says `--antigravity`.
+HOST = "codex"
 
 FRAMES = {
     "name": "frames",
@@ -59,14 +73,15 @@ def table() -> dict | None:
         return None
 
 
-def listed(table: dict | None) -> list[dict]:
-    """Every tool, under the name the Claude module registers it by. A typed tool acts beyond this
-    machine, so Codex's own approval asks for it unless it only reads."""
+def listed(table: dict | None, host: str = "codex") -> list[dict]:
+    """Every tool, under the name the Claude module registers it by, `frames` only for Codex. A typed
+    tool acts beyond this machine, so Codex's own approval asks for it unless it only reads."""
     def hints(read_only: bool) -> dict:
         return {"readOnlyHint": read_only, "openWorldHint": True}
+    frames = [FRAMES] if host == "codex" else []
     if table is None:
-        return [FRAMES]
-    return [FRAMES,
+        return frames
+    return [*frames,
             {"name": "checkpoint", "description": table["checkpoint"]["description"],
              "inputSchema": table["checkpoint"]["inputSchema"], "annotations": hints(False)},
             *({"name": name, "description": t["description"], "inputSchema": tools.schema(t),
@@ -97,6 +112,32 @@ def thread_of(params: dict) -> str:
     if not THREAD.match(thread):
         raise Refused(f"the host named thread {thread!r}, which is not a thread id")
     return thread
+
+
+@dataclass(frozen=True)
+class Caller:
+    """Who the host says is calling: `host` is the provider the call speaks as, `id` its thread or
+    conversation, and `root` the conversation the app says it descends from."""
+    host: str
+    id: str
+    root: str = ""
+
+
+def caller_of(params: dict) -> Caller:
+    """The caller the host names in the call's own `_meta`, refused when it names none. The model's
+    arguments are never read for it."""
+    meta = params.get("_meta")
+    meta = meta if isinstance(meta, dict) else {}
+    if APP_CONVERSATION in meta:
+        conversation = meta[APP_CONVERSATION]
+        if not isinstance(conversation, str) or not THREAD.match(conversation):
+            raise Refused(f"the host named conversation {conversation!r}, which is not a conversation id")
+        root = meta.get(APP_ROOT_CONVERSATION)
+        return Caller("antigravity", conversation, root if isinstance(root, str) else "")
+    if "x-codex-turn-metadata" not in meta:
+        raise Refused("the host named no caller in its _meta (x-codex-turn-metadata's thread_id or "
+                      f"{APP_CONVERSATION}), so this server cannot tell who is calling")
+    return Caller("codex", thread_of(params))
 
 
 def codex_home() -> Path:
@@ -143,12 +184,73 @@ def workspace_of(project: Path) -> Path:
         raise Refused(f"{project} is in no workspace this server can find: {e}")
 
 
+def enrolled(ws: Path, psession: str) -> tuple[str, str] | None:
+    """The session and token of the enrolment stored for psession in the workspace, if there is one."""
+    mine = [rec for rec in ack.records(ws).values() if rec.get("provider_session") == psession]
+    return (mine[0]["session"], mine[0]["token"]) if mine else None
+
+
 def enrolment_of(ws: Path, thread: str) -> tuple[str, str]:
     """The session and token of the enrolment stored for thread in the workspace."""
-    mine = [rec for rec in ack.records(ws).values() if rec.get("provider_session") == thread]
-    if not mine:
+    mine = enrolled(ws, thread)
+    if mine is None:
         raise Refused(f"no enrolment of thread {thread} is stored in {ws}; run connect.py in this thread first")
-    return mine[0]["session"], mine[0]["token"]
+    return mine
+
+
+def agy_root() -> Path:
+    return Path.home() / ".gemini" / "antigravity"
+
+
+def hub_of(root: Path, parent: int) -> tuple[int, str]:
+    """The port and token of the app's hub that started this server: the hub file naming this
+    server's parent process, which is the hub itself (RECORD 1-T7), so no other hub's is taken."""
+    daemon = root / "daemon"
+    for f in sorted(daemon.glob("hub_*.json")):
+        try:
+            h = json.loads(f.read_text())
+        except (OSError, ValueError):
+            continue
+        if not isinstance(h, dict) or h.get("pid") != parent:
+            continue
+        port, token = h.get("httpPort"), h.get("csrfToken")
+        if isinstance(port, int) and isinstance(token, str) and token:
+            return port, token
+    raise Refused(f"no hub file under {daemon} names this server's parent process ({parent}), so this server "
+                  "cannot ask the app where the conversation runs")
+
+
+def folders_of(conversation: str, root: Path, parent: int) -> list[Path]:
+    """The folders the app's hub records the conversation in (`workspaceUris`), the ones the app hands
+    its hooks as `workspacePaths` and connect.py, run in the conversation, stores its enrolment under.
+    It is the one record this server can read: the app keeps no rollout, the server's directory and
+    environment name no conversation (RECORD 1-T7), the hook payload never reaches it, and the
+    conversation's brain directory and transcript record no folder."""
+    port, token = hub_of(root, parent)
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{port}/exa.language_server_pb.LanguageServerService/GetConversationMetadata",
+        data=json.dumps({"conversationId": conversation}).encode(), method="POST",
+        headers={"Content-Type": "application/json", "x-codeium-csrf-token": token})
+    try:
+        with _opener().open(req, timeout=HUB_TIMEOUT) as r:
+            answer = json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        # The hub's message is the app's to word and is never said; its code is.
+        try:
+            code = json.loads(e.read()).get("code")
+        except (OSError, ValueError, AttributeError):
+            code = None
+        raise Refused(f"the app's hub refused the metadata of conversation {conversation} "
+                      f"(HTTP {e.code}{', ' + code if isinstance(code, str) else ''})")
+    except (OSError, ValueError) as e:
+        raise Refused(f"the app's hub did not answer for conversation {conversation}: {e}")
+    metadata = answer.get("metadata") if isinstance(answer, dict) else None
+    uris = metadata.get("workspaceUris") if isinstance(metadata, dict) else None
+    folders = [Path(unquote(urlparse(u).path)) for u in uris or [] if isinstance(u, str) and urlparse(u).scheme == "file"]
+    if not folders:
+        raise Refused(f"the app records conversation {conversation} in no workspace folder, so no enrolment of "
+                      "it can be found; open it in the repository's project and connect it there")
+    return folders
 
 
 def _opener():
@@ -239,18 +341,40 @@ def tools_table() -> dict:
     return known
 
 
-def typed(name: str, args: dict, params: dict, home: Path | None = None) -> dict:
-    """A typed tool's call, made through its Python client on the calling thread's enrolment."""
-    thread = thread_of(params)
-    ws = None
-    session = ""
-    try:
-        rollout = rollout_of(thread, home or codex_home())
+def placed(caller: Caller, name: str, home: Path | None, seen: list[Path]) -> tuple[Path, str]:
+    """The directory the caller's clients run in and its enrolled session; each workspace looked in
+    is put in seen, and a refusal reaches the agent of the last one."""
+    if caller.host == "codex":
+        rollout = rollout_of(caller.id, home or codex_home())
         if subagent(rollout):
             raise Refused(f"{name} is the session's own, never a subagent's")
         project = project_of(rollout)
-        ws = workspace_of(project)
-        session, _token = enrolment_of(ws, thread)
+        seen.append(workspace_of(project))
+        return project, enrolment_of(seen[-1], caller.id)[0]
+    if caller.root and caller.root != caller.id:
+        raise Refused(f"{name} is the session's own, never a subagent's")
+    unplaced = []
+    for folder in folders_of(caller.id, agy_root(), os.getppid()):
+        try:
+            seen.append(workspace_of(folder))
+        except Refused as why:
+            unplaced.append(str(why))
+            continue
+        if (mine := enrolled(seen[-1], caller.id)) is not None:
+            return folder, mine[0]
+    where = ", ".join(map(str, seen)) or "no workspace"
+    raise Refused(f"no enrolment of conversation {caller.id} is stored in {where}"
+                  + "".join(f"; {u}" for u in unplaced) + "; run connect.py in this conversation first")
+
+
+def typed(name: str, args: dict, params: dict, home: Path | None = None) -> dict:
+    """A typed tool's call, made through its Python client on the calling thread's or conversation's
+    enrolment."""
+    caller = caller_of(params)
+    seen: list[Path] = []
+    session = ""
+    try:
+        project, session = placed(caller, name, home, seen)
         table = tools_table()
         py = os.environ.get("STEERING_PYTHON") or sys.executable
         script = lambda client: str(ROOT / "steering" / "enroll" / client)  # noqa: E731
@@ -260,7 +384,7 @@ def typed(name: str, args: dict, params: dict, home: Path | None = None) -> dict
             call = tools.seat_call(table, name, args)
             if "refused" in call:
                 raise Refused(call["refused"])
-            speaker = ["--provider", "codex", "--provider-session", thread]
+            speaker = ["--provider", caller.host, "--provider-session", caller.id]
             if call["client"] == "card":
                 return answered(run([py, script("card.py"), "--lease", *speaker, *call["argv"]], None, project))
             verb = ["say"] if call["client"] == "say" else ["post", "/steering/brain/reply"]
@@ -271,8 +395,8 @@ def typed(name: str, args: dict, params: dict, home: Path | None = None) -> dict
         argv = [py, script("timer.py"), session, *call["argv"]]
         return answered(resending(argv, call["stdin"], project) if "stdin" in call else run(argv, None, project))
     except Refused as why:
-        if ws is not None:
-            tell_agent(ws, session, thread, f"codex {name} refused: {why}")
+        if seen:
+            tell_agent(seen[-1], session, caller.id, f"{caller.host} {name} refused: {why}")
         raise
 
 
@@ -304,12 +428,12 @@ def handle(method: str, params: dict) -> dict:
     if method == "ping":
         return {}
     if method == "tools/list":
-        return {"tools": listed(table())}
+        return {"tools": listed(table(), HOST)}
     if method == "tools/call":
         name = params.get("name")
         args = params.get("arguments") or {}
         try:
-            if name == "frames":
+            if name == "frames" and HOST == "codex":
                 return {"content": [{"type": "text", "text": read(params)}]}
             known = table()
             if known is None or name != "checkpoint" and name not in known["seat"] and name not in known["timer"]:
@@ -324,6 +448,8 @@ def handle(method: str, params: dict) -> dict:
 
 
 def main() -> int:
+    global HOST
+    HOST = "antigravity" if "--antigravity" in sys.argv[1:] else "codex"
     mcp_stdio.serve(handle)
     return 0
 
