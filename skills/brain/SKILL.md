@@ -75,8 +75,9 @@ something waits on the seat.
 Reading acknowledges the frames handed over; no reply is owed, save to a say carrying `directive`,
 a member's request. When a turn changes nothing the
 owner knows, end with no closing text on Claude Code. Where the harness requires text, emit only
-`NO_REPLY`, with no other text. This ends the turn without an owner-channel reply. Codex ends every
-turn with text, so a Codex turn with nothing to say ends with `NO_REPLY` alone.
+`NO_REPLY`, with no other text. This ends the turn without an owner-channel reply. Codex takes an
+empty final message, which Codex Desktop draws as no bubble at all, so a Codex turn with nothing to
+say ends with no text, not `NO_REPLY`.
 
 **When connect's `plugin:` line ends `the plugin holds this session's stream, so arm no hold`, arm
 nothing here.** The plugin's module holds one stream for the life of the process and points at
