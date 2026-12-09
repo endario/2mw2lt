@@ -86,7 +86,7 @@
         ]
       },
       {
-        "matcher": "^(AskUserQuestion|request_user_input)$",
+        "matcher": "^(AskUserQuestion|request_user_input|ask_question)$",
         "hooks": [
           {
             "type": "command",

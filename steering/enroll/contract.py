@@ -6041,6 +6041,7 @@ MovingSession = typing.TypedDict("MovingSession", {
     "machine_name": "str | None",
     "account": "MovingSessionAccount | None",
     "parked": "bool",
+    "seat": "bool",
     "activity": "str | None",
     "since": "str | None",
     "stale": "bool",
@@ -6085,6 +6086,8 @@ MovingAccount = typing.TypedDict("MovingAccount", {
     "taken_at": "str",
     "live_until": "str",
     "windows": "list[MovingWindow] | None",
+    "plan": "str | None",
+    "organization_type": "str | None",
 })
 
 # MovingWindow is one window of a reading in UsageLimit's own shapes, with what the desk's health
@@ -6099,6 +6102,9 @@ MovingWindow = typing.TypedDict("MovingWindow", {
     "projection": "UsageProjection | None",
     "linear": "typing.NotRequired[UsageLinear | None]",
     "waste": "typing.NotRequired[MovingWaste | None]",
+    "scope": "str | None",
+    "scopes": "typing.NotRequired[list[str] | None]",
+    "group": "typing.NotRequired[str | None]",
 })
 
 # MovingWaste is a window's waste state alone.
@@ -6821,6 +6827,85 @@ RebindAnswer = typing.TypedDict("RebindAnswer", {
     "machine": "str",
     "status": "str",
     "replayed": "bool",
+})
+
+# Registry is the makers and which makers each account vendor carries, the model cards, the platform
+# ladder's ratings and the gate catalog's judges. Each section is read from the store that holds it today; the document is their one
+# contract, and its version is the digest of its canonical encoding.
+Registry = typing.TypedDict("Registry", {
+    "schema": "int",
+    "makers": "list[str] | None",
+    "carriage": "dict[str, RegistryCarriage] | None",
+    "cards": "dict[str, ModelCard] | None",
+    "ladder": "list[RegistryRating] | None",
+    "judges": "list[RegistryJudge] | None",
+})
+
+# RegistryCarriage is Carriage on the wire.
+RegistryCarriage = typing.TypedDict("RegistryCarriage", {
+    "makers": "list[str] | None",
+    "unrouted": "list[str] | None",
+})
+
+# RegistryRating is one platform ladder row.
+RegistryRating = typing.TypedDict("RegistryRating", {
+    "selector": "str",
+    "rarity": "str",
+    "model": "typing.NotRequired[str]",
+})
+
+# RegistryJudge is one gate catalog row, every column but its policy version.
+RegistryJudge = typing.TypedDict("RegistryJudge", {
+    "vendor": "str",
+    "tier": "str",
+    "final": "bool",
+    "selector": "str",
+    "expected_model": "str",
+    "effort": "str",
+    "deeper": "bool",
+    "observation": "str",
+    "preference": "float",
+    "base_model": "typing.NotRequired[str | None]",
+})
+
+# RegistryPins are the versions of the stores the document was read from.
+RegistryPins = typing.TypedDict("RegistryPins", {
+    "ladder": "int",
+    "catalog": "int",
+    "catalog_digest": "str",
+    "prices": "str",
+})
+
+# RegistryRead is the registry as it stands, its version and the pins it was read at.
+RegistryRead = typing.TypedDict("RegistryRead", {
+    "version": "str",
+    "registry": "Registry",
+    "pins": "RegistryPins",
+})
+
+# RegistryOp is one change to the document: card.set replaces a model's card and card.delete removes
+# it; ladder.rate rates a selector on the platform ladder at a rung with the model a floor starts, or
+# takes it off with the rarity none.
+RegistryOp = typing.TypedDict("RegistryOp", {
+    "op": "str",
+    "model": "typing.NotRequired[str]",
+    "card": "typing.NotRequired[ModelCard | None]",
+    "selector": "typing.NotRequired[str]",
+    "rarity": "typing.NotRequired[str]",
+})
+
+# RegistryBody changes the registry at base, the version the writer read.
+RegistryBody = typing.TypedDict("RegistryBody", {
+    "base": "str",
+    "why": "str",
+    "ops": "list[RegistryOp] | None",
+})
+
+# RegistryAnswer is a write's outcome and the registry read after it.
+RegistryAnswer = typing.TypedDict("RegistryAnswer", {
+    "status": "str",
+    "replayed": "bool",
+    "registry": "RegistryRead",
 })
 
 # RegroupBody is a regroup asked for by hand, by the seat or from the desk: why, and the request id
@@ -9744,6 +9829,8 @@ ROUTES = frozenset({
     "POST /api/v1/platform/ladder",
     "GET /api/v1/platform/models",
     "POST /api/v1/platform/models",
+    "GET /api/v1/platform/registry",
+    "POST /api/v1/platform/registry",
     "GET /api/v1/platform/team",
     "POST /api/v1/platform/team",
     "POST /api/v1/team-authorizations",
@@ -9951,6 +10038,8 @@ ROUTES = frozenset({
     "POST /{team}/{workspace}/api/v1/platform/ladder",
     "GET /{team}/{workspace}/api/v1/platform/models",
     "POST /{team}/{workspace}/api/v1/platform/models",
+    "GET /{team}/{workspace}/api/v1/platform/registry",
+    "POST /{team}/{workspace}/api/v1/platform/registry",
     "GET /{team}/{workspace}/api/v1/pool-boxes",
     "DELETE /{team}/{workspace}/api/v1/pool-boxes/{machine}",
     "PUT /{team}/{workspace}/api/v1/pool-boxes/{machine}",

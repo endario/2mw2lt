@@ -791,6 +791,18 @@ platform's rating again. Read the ladder before you rate it:
   --json '{"ratings": [{"selector": "\\bmimo-v2\\.6-pro\\b", "rarity": "rare", "model": "mimo-v2.6-pro"}], "why": "…"}'
 ```
 
+When your team is the platform's, you also keep the platform's registry on the owner's word: the
+ratings every team's ladder starts from and the model cards, read and written as one document. A
+write names the `version` you read as its `base`; read again when it is refused `registry-stale`.
+Taking a model off a rung waits for the owner's nod, and that write carries ratings alone:
+
+```bash
+"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/rest.py" --lease /platform/registry
+"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/rest.py" --lease --post /platform/registry --key <a key of your own> \
+  --json '{"base": "<version>", "why": "…", "ops": [{"op": "ladder.rate", "selector": "(^|/)gpt-6\\.3$", "rarity": "epic", "model": "gpt-6.3"},
+    {"op": "card.set", "model": "gpt-6.3", "card": {"input": 2, "output": 10, "source": "…", "as_of": "2026-12-09"}}]}'
+```
+
 A provider's model ticks are each account owner's, kept over every account of the vendor they own in
 every team: `/accounts` shows an account's as its `provider_models`. You state only the
 team owner's, which also govern the team's accounts no one owns; a word another person keeps over
