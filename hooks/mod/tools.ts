@@ -1186,11 +1186,12 @@ export const TOOLS: ToolTable = {
       }
     },
     "say": {
-      "description": "Seat only: speak to the owner on the Direct line, as the brain: first, again, or about a say they sent. Each call is one message. Never to acknowledge a frame: reading one did that, and a snapshot is answered with the answer tool. A say carrying a directive is a request, open until you name its id in request.",
+      "description": "Seat only: speak to the owner on the Direct line, as the brain: first, again, or about a say they sent. Each call is one message. Never to acknowledge a frame: reading one did that, and a snapshot is answered with the answer tool. A say carrying a directive is a request, open until you name its id in request. Never the answer to a prompt typed into this session, whose from: line says typed into this session: the turn's own text is, since they read it where they typed.",
       "fields": {
         "text": {
           "type": "string",
-          "description": "What you say."
+          "description": "What you say. Paragraphs and lists keep their lines, and the owner reads it as markdown.",
+          "lines": true
         },
         "request": {
           "type": "string",

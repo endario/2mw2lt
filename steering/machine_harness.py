@@ -204,6 +204,10 @@ class Harness:
     process_kind: Callable[[list[str]], str | None] | None = None
     process_names: Callable[[], tuple[str, ...]] | None = None
     live_workers: Callable[..., tuple[list[dict], list[str]]] | None = None
+    # The tools whose call waits at this harness's own dialog for a person, each with what it asks:
+    # `question`, or `plan` for plan mode, which ends on an approval. A turn waiting at one reads no
+    # frame, so the plugin's question guard refuses them to the seat (#12272, #12276).
+    dialogs: tuple[tuple[str, str], ...] = ()
 
     @property
     def session_runtime(self) -> bool:
@@ -887,14 +891,16 @@ HARNESSES = {h.provider: h for h in (
             session_id=_session_of("claude"), harness_pid=_claude_pid,
             transcript=_claude_transcript, version=_cli_version("claude", "--version"),
             shape=_claude_shape, workspace=_claude_workspace, hooks=True,
-            reading=_claude_reading, process_kind=_claude_process, live_workers=_claude_live_workers),
+            reading=_claude_reading, process_kind=_claude_process, live_workers=_claude_live_workers,
+            dialogs=(("AskUserQuestion", "question"), ("EnterPlanMode", "plan"), ("ExitPlanMode", "plan"))),
     Harness("codex", agent="codex", config=".codex", config_env="CODEX_HOME",
             transcript_root="sessions",
             session_id=_session_of("codex"), harness_pid=_codex_pid,
             transcript=_codex_transcript, version=_cli_version("codex", "--version"),
             shape=_codex_shape, workspace=_codex_workspace,
             delivery="inject", loaded=_codex_loaded,
-            reading=_codex_reading, process_kind=_codex_process),
+            reading=_codex_reading, process_kind=_codex_process,
+            dialogs=(("request_user_input", "question"),)),
     # Launched enrolled and reached (docs 83, 89).
     Harness("opencode", agent="opencode", config=".local/share/opencode",
             transcript_root="steering-workers",
@@ -926,8 +932,14 @@ HARNESSES = {h.provider: h for h in (
     Harness("antigravity", agent="antigravity", config=".gemini/antigravity",
             session_id=_session_of("antigravity"), harness_pid=_antigravity_pid,
             delivery="inject", loaded=_antigravity_loaded,
-            process_kind=_antigravity_process, process_names=_antigravity_process_names),
+            process_kind=_antigravity_process, process_names=_antigravity_process_names,
+            dialogs=(("ask_question", "question"),)),
 )}
+
+
+def dialog_kind(tool: object) -> str | None:
+    """What a call to tool waits on a person for, as whichever harness names it declares, or None."""
+    return next((kind for h in HARNESSES.values() for name, kind in h.dialogs if name == tool), None)
 
 
 def of(provider: str | None) -> Harness | None:

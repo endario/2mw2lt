@@ -1,16 +1,16 @@
 {
   "name": "2mw2lt",
   "owner": {
-    "name": "2mw2lt",
-    "email": "hello@2mw2lt.com",
-    "url": "https://2mw2lt.com"
+    "name": "Endario Ltd",
+    "email": "hello@endario.dev",
+    "url": "https://endario.dev"
   },
   "description": "The 2mw2lt plugin: connect your coding sessions to a 2mw2lt workspace.",
   "plugins": [
     {
       "name": "2mw2lt",
       "source": "./",
-      "description": "Connect your Claude Code and Codex sessions to a 2mw2lt workspace: one steering partner that coordinates them, gates their work with independent review, and keeps what they learn.",
+      "description": "Connect your Claude Code, Codex, Antigravity and ZCode sessions to a 2mw2lt workspace: one steering partner that coordinates them, gates their work with independent review, and keeps what they learn.",
       "category": "development"
     }
   ]

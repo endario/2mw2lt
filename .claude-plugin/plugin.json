@@ -1,14 +1,14 @@
 {
   "name": "2mw2lt",
   "displayName": "2mw2lt",
-  "description": "Connect your Claude Code and Codex sessions to a 2mw2lt workspace: one steering partner that coordinates them, gates their work with independent review, and keeps what they learn.",
-  "version": "0.9.134",
+  "description": "Connect your Claude Code, Codex, Antigravity and ZCode sessions to a 2mw2lt workspace: one steering partner that coordinates them, gates their work with independent review, and keeps what they learn.",
+  "version": "0.9.135",
   "hooks": "./mods.json",
   "types": "./hooks/mod/types/index.d.ts",
   "author": {
-    "name": "2mw2lt",
-    "email": "hello@2mw2lt.com",
-    "url": "https://2mw2lt.com"
+    "name": "Endario Ltd",
+    "email": "hello@endario.dev",
+    "url": "https://endario.dev"
   },
   "homepage": "https://2mw2lt.com",
   "repository": "https://github.com/endario/2mw2lt",
@@ -24,6 +24,9 @@
     "code-review",
     "claude-code",
     "codex",
+    "antigravity",
+    "gemini",
+    "zcode",
     "multi-agent"
   ],
   "icon": "./chatgpt/plugins/2mw2lt/assets/logo.png"

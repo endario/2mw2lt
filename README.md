@@ -12,7 +12,8 @@ happens next. Only the consequential calls come back to you.
 
 Stay in the work. Hold the standard. Keep the thread.
 
-This repository is the plugin that connects Claude Code, Codex and ZCode sessions to your workspace.
+This repository is the plugin that connects Claude Code, Codex, Antigravity and ZCode sessions to
+your workspace, whether Claude, GPT, Gemini or GLM is doing the work.
 
 ## Install
 
@@ -24,6 +25,9 @@ claude plugin marketplace add endario/2mw2lt && claude plugin install 2mw2lt@2mw
 
 # Codex
 codex plugin marketplace add endario/2mw2lt --ref main && codex plugin add 2mw2lt@2mw2lt
+
+# Antigravity (its agy CLI; the skills, hooks and typed tools load into the desktop app)
+agy plugin install https://github.com/endario/2mw2lt
 
 # ZCode (the official app's CLI; the plugin's frames server and hooks load by plugin)
 zcode plugins marketplace add endario/2mw2lt && zcode plugins install 2mw2lt@2mw2lt
@@ -51,4 +55,4 @@ choose **Connect GitHub** on your desk. Run it again at any time to resume or ch
 Source-available under the [PolyForm Strict License 1.0.0](LICENSE): free for noncommercial
 use; commercial use requires a paid license. Write to hello@2mw2lt.com.
 
-[2mw2lt.com](https://2mw2lt.com)
+[2mw2lt.com](https://2mw2lt.com) · made by [Endario Ltd](https://endario.dev)

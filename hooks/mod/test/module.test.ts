@@ -1948,6 +1948,22 @@ test('the brain speaks to the owner about no say, and a reply whose answer was l
   expect((r as { result: unknown }).result).toBe('replied: r1')
 })
 
+// #12479: a reply to the owner is a message, with its paragraphs and lists, as a relay's text is. It
+// travels in a JSON body, which a line inside moves nothing after; no other control character sends.
+test('a say keeps its paragraphs and lists for the owner, and no other control character sends', async ($, on) => {
+  const w = world(on, { rounds: [{ lines: [], code: 0, hold: never }] })
+  w.leaseOut = ['replied: r1']
+  await begin($)
+  await w.clock.settle()
+  const text = 'The deploy is out.\n\n- api\n\t- pinned\n- web'
+  const r = await $.tool.call({ tool: 'mcp__2mw2lt__say', text } as never)
+  const cr = await $.tool.call({ tool: 'mcp__2mw2lt__say', text: 'one\r\ntwo' } as never)
+  expect(JSON.parse(w.stdins[0] ?? '{}')).toEqual({ lease_token: '@lease', text })
+  expect((r as { result: unknown }).result).toBe('replied: r1')
+  expect(leaseRuns(w)).toHaveLength(1)
+  expect(String((cr as { deny?: string }).deny)).toContain('text carries a control character other than a newline or a tab')
+})
+
 test('a verb the settings ask about, or deny, sends nothing and says where it would apply', async ($, on) => {
   const w = world(on, { rounds: [{ lines: [], code: 0, hold: never }] })
   await begin($)

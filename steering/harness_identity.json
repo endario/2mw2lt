@@ -182,7 +182,8 @@
         "prompt-steering",
         "model-proof",
         "turn-end-gate",
-        "background-work"
+        "background-work",
+        "frames-by-tool"
       ],
       "session_env": [
         "ANTIGRAVITY_CONVERSATION_ID"
@@ -210,6 +211,14 @@
         },
         {
           "model": "gemini-4-argon",
+          "efforts": [
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        {
+          "model": "gemini-4-carbon",
           "efforts": [
             "low",
             "medium",

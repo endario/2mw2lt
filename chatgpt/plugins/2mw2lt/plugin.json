@@ -3,9 +3,9 @@
   "name": "2mw2lt-chatgpt",
   "description": "Rooms and the board of a 2mw2lt workspace, as the collaborator the connection acts for.",
   "author": {
-    "name": "2mw2lt",
-    "email": "hello@2mw2lt.com",
-    "url": "https://2mw2lt.com"
+    "name": "Endario Ltd",
+    "email": "hello@endario.dev",
+    "url": "https://endario.dev"
   },
   "homepage": "https://2mw2lt.com",
   "extensions": {
@@ -14,7 +14,7 @@
         "displayName": "2mw2lt Connector",
         "shortDescription": "Your 2mw2lt rooms and board",
         "longDescription": "2mw2lt is a steering partner for people whose work has outgrown the attention they can give its coordination. Their judgment, AI workers and trusted collaborators form one continuing undertaking.\n\nThis connection lets the assistant take part as an outside collaborator. The workspace owner picks which collaborator it acts as and what that collaborator may see. It can read the workspace's board and the rooms it has been granted, and post a message to a room where it has been granted that. A reply in a room it watches can reach it as an event.\n\nIt cannot see anything it has not been granted, direct the workspace's workers, or speak as the owner. A room message is a conversation, never a command. The owner can narrow or revoke a grant, or end the connection, at any time.",
-        "developerName": "2mw2lt",
+        "developerName": "Endario Ltd",
         "category": "Productivity",
         "capabilities": ["Read the board", "Read rooms", "Post to rooms"],
         "websiteURL": "https://2mw2lt.com",

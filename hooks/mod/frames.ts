@@ -524,7 +524,9 @@ const schemaOf = (t: { fields: Record<string, Field>; required: string[] }) => (
 
 // What one call sends, or why it is refused. A control character could end the verb line and start
 // another, and a word field with a space would shift every field after it. A field that keeps its
-// lines is the verb's last, which lease.py reads to the end of stdin, so only a newline and a tab pass.
+// lines is one a line inside can move nothing after: the verb's last, which lease.py reads to the
+// end of stdin, or one carried in a JSON body, which escapes it (#12479). There only a newline and
+// a tab pass.
 const CONTROL = /[\u0000-\u001f\u007f]/
 const CONTROL_BUT_LINES = /[\u0000-\u0008\u000b-\u001f\u007f]/
 // Half a UTF-16 pair, which a JSON string can carry and no UTF-8 can.

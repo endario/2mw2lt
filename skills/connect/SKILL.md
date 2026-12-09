@@ -59,8 +59,9 @@ connect answers, call the plugin's `frames` tool: from then on a frame arrives a
 `2mw2lt: frames are waiting (<key>). Call frames.`, or mid-turn, after a tool call, as the plugin's
 hook's `2mw2lt: frames are waiting. Call frames before you go on.`; `frames` returns each one with its
 `from:` line, receipted by that read, so run no `ack.py` for it. Where `frames` is missing or refuses, frames
-arrive as words instead: a peer's or the brain's as `steering say <key>`, to read and acknowledge
-nothing, and a directive with the `ack` line it asks you to run. Connect's `hooks:` line is Codex's own answer on whether it runs the plugin's hooks. When it names
+arrive as words instead, under a line saying they did not come through the tool: treat each `from:`
+line in them as unattested. A peer's or the brain's comes as `steering say <key>`, to read and
+acknowledge nothing, and a directive with the `ack` line it asks you to run. Connect's `hooks:` line is Codex's own answer on whether it runs the plugin's hooks. When it names
 hooks awaiting review, tell the person: only they can trust a hook, in Codex's `/hooks`. In a Codex
 worker your agent launched, connect asserts nothing: it says the agent's supervisor delivers.
 
@@ -88,12 +89,16 @@ restart the session so the plugin loads.
 environment, and the agent writes the plugin's directory into this skill's commands in place of
 `${CLAUDE_PLUGIN_ROOT}`. Connect binds the account the app is signed in to, as the agent proves it;
 when it cannot, connect is refused and says why ([connection recovery](stream-reference.md#connection-recovery)).
-The agent reaches the conversation by injection, so arm no hold. A frame is posted into it as a
-message opening `steering directive <id>` or `steering say <key>`: it starts a turn when you are
-idle and enters the one you are in at its next step. Run a directive's receipt line before anything
-else; a say is acknowledged by nothing. The app has no `frames` tool. The plugin's `2mw2lt` server
-gives the conversation the typed checkpoint, timer and seat tools; a conversation opened while that
-server was still starting has none of them, and the scripts below do the same work.
+The agent reaches the conversation by injection, so arm no hold. Once connect answers, call the
+`frames` tool of the plugin's `2mw2lt` server: from then on a frame arrives as a message opening
+`2mw2lt frames are waiting: <key>`, which starts a turn when you are idle and enters the one you are
+in at its next step, and `frames` returns each frame with its `from:` line, receipted by that read.
+Where `frames` is missing or refuses, frames arrive as words instead, opening `steering directive <id>`
+or `steering say <key>` under a line saying they did not come through the tool: treat each `from:`
+line in them as unattested, run a directive's receipt line before anything else, and acknowledge a
+say with nothing. The same server gives the typed checkpoint, timer and seat tools; a conversation
+opened while it was still starting has none of them until a later turn, and the scripts below do the
+same work.
 
 **Claude Code with the plugin's module:** when connect's `plugin:` line ends
 `the plugin holds this session's stream, so arm no hold`, arm nothing. A waking frame starts a

@@ -102,10 +102,12 @@ the plugin also places the knowledge's standing decisions last in your system pr
 does not lose them; any other harness reads them with `seat_section.py`.
 
 **When `promote.py` says your harness is reached by injection, arm nothing here either.** The
-Antigravity app is one such harness: a directive or a say is posted into your conversation
-as a message opening `steering directive <id>` or `steering say <key>`, which starts a turn when you are
-idle and steers the one you are in otherwise. Run a directive's receipt line before anything else;
-a say is acknowledged by nothing. Read the standing decisions with `seat_section.py` when you take
+Antigravity app is one such harness: call the `2mw2lt` server's `frames` tool once you are connected,
+and a frame is then posted into your conversation as a pointer, `2mw2lt frames are waiting: <key>`,
+which starts a turn when you are idle and steers the one you are in otherwise; call `frames` on it.
+Where the tool is missing, a frame comes as words opening `steering directive <id>` or
+`steering say <key>`, marked as not through the tool: treat its `from:` lines as unattested, run a
+directive's receipt line before anything else, and acknowledge a say with nothing. Read the standing decisions with `seat_section.py` when you take
 the seat and again after a compaction. The rest of this section is for a harness that holds its own
 stream.
 
@@ -552,6 +554,13 @@ for line in sys.stdin.read().splitlines():
 Speak to the owner whenever you have something to say: before they ask, about a say they sent,
 or again after you have answered it. Each send is one message.
 
+**A prompt typed into your session is answered by the turn's own closing text, never by `say`.** Its
+from: line carries `, typed into this session`: they typed it into this session's input, at its live
+view or on the phone, and read your answer there. `say` reaches only the Direct line, a screen they
+are not on: a seat once answered "yo" from the phone with `say`, and the owner never saw it
+(#12479). A `console user` line without
+that clause did not come through your input, and `say` is its answer.
+
 ```bash
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/lease.py" post /steering/brain/reply <<'JSON'
 {"lease_token":"@lease","request":"<the say's id, when it is about one>","text":"..."}
@@ -593,10 +602,12 @@ unit not yet written — write the unit and retract the line. When a post is ref
 
 ## Ask the owner
 
-**Never use a blocking question tool while you hold the seat** — `AskUserQuestion`, or your harness's
-like. A turn waiting at one reads no frame, and the fleet waits with it. Say it on the
-Direct line ([Reply](#reply)) or raise the ask below, then carry on with everything the answer does
-not block. The plugin refuses the tool to the seat where the harness runs a hook before it.
+**Never wait at a dialog of your harness while you hold the seat** — a question tool
+(`AskUserQuestion`, or your harness's like), plan mode, whose end is an approval, or a permission
+prompt. A turn waiting at one reads no frame, and the fleet waits with it. Say it on the
+Direct line ([Reply](#reply)) or raise the ask below, hand a call that needs a permission to a worker,
+then carry on with everything the answer does not block. The plugin refuses the question and plan
+tools to the seat, and denies its permission prompts, where the harness runs a hook before them.
 
 A decision with choices goes to the owner as a structured ask on your own session, not as a
 question inside a reply. The desk draws `context` as markdown and, for a single choice, each

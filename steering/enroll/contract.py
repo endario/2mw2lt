@@ -6892,6 +6892,7 @@ RegistryRoute = typing.TypedDict("RegistryRoute", {
     "template": "typing.NotRequired[str | None]",
     "window": "typing.NotRequired[int | None]",
     "max_output": "typing.NotRequired[int | None]",
+    "roles": "typing.NotRequired[list[str] | None]",
 })
 
 # RegistryCarriage is Carriage on the wire.
@@ -9739,8 +9740,8 @@ PlatformLadderRead = typing.TypedDict("PlatformLadderRead", {
     "rows": "list[LadderRowDTO] | None",
 })
 
-# PlatformLadderBy is who wrote a platform version: Kind "operator" with the operator's subject, or
-# "seat" with the seat's session.
+# PlatformLadderBy is who wrote a platform version: Kind "operator" with the operator's subject,
+# "seat" with the seat's session, or "release" with the release actor's synthetic id.
 PlatformLadderBy = typing.TypedDict("PlatformLadderBy", {
     "kind": "str",
     "id": "str",

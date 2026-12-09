@@ -32,6 +32,8 @@ import time
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(ROOT / "steering"))
+from atomic_file import write_atomic
 from service_account import RECORDS, USERS, Refused, create, login_disabled, native, one, prove_home_boundary, read_user
 
 ACCOUNT = "_2mw2lt"
@@ -39,7 +41,10 @@ HOME = USERS / ACCOUNT
 BOOT = ROOT / "skills/install/mac-agent-boot.sh"
 BOOT_LABEL = "com.2mw2lt.agent-boot." + ACCOUNT
 BOOT_JOB = Path("/Library/LaunchDaemons") / (BOOT_LABEL + ".plist")
-AGENT_LABEL = "com.2mw2lt.agent"
+# Written by root once the platform has let this machine go, read by a rerun that finds the agent gone. It
+# lives outside the service home, in a root-owned directory, since the service user owns its home and the
+# agent runs as it: nothing the service user can write may say the platform let go.
+TAKEN_BACK = Path("/var/db") / ("com.2mw2lt.hand-back." + ACCOUNT)
 RUNTIME = ROOT / "steering/host/runtime-tools.sh"
 MARKETPLACE, PLUGIN = "endario/2mw2lt", "2mw2lt@2mw2lt"
 PYTHON = "3.13"
@@ -48,7 +53,7 @@ PYTHON = "3.13"
 FETCH = 1800
 STAGE = 300
 # What --host carries to the Mac: this script and everything it reads.
-PAYLOAD = ("steering/host/darwin/lend.py", "steering/host/darwin/service_account.py",
+PAYLOAD = ("steering/host/darwin/lend.py", "steering/host/darwin/service_account.py", "steering/atomic_file.py",
            "steering/host/runtime-tools.sh", "skills/install/mac-agent-boot.sh")
 # A repository as GitHub names one, as install.py's machine-only install takes it.
 REPO = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}/[A-Za-z0-9._-]{1,100}")
@@ -211,6 +216,9 @@ def lend(repo):
     account = service_account()
     shut_out(account, lender)
     root = toolchain(account)
+    # A hand-back that stopped partway leaves its record, which a lend that stops before here must keep: the
+    # install below admits the machine anew, and only then is the record stale.
+    forget_taken_back()
     say("agent", "installing this machine's agent as the service user; give the page and code it prints to "
                  "the team's owner, who approves it at their own desk")
     as_service(account, [str(account["home"] / ".local/bin/python3"), str(root / "steering/enroll/install.py"),
@@ -252,6 +260,24 @@ def kept_images(account, agent):
             say("images", f"{error}; it goes with the home")
 
 
+def taken_back(uid):
+    """Whether this machine's take-back already finished for the account of this uid: the platform answered
+    left for every workspace, and a run recorded it before it ended anything."""
+    try:
+        return json.loads(TAKEN_BACK.read_text()).get("uid") == uid
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def record_taken_back(uid):
+    """Record, before anything is ended, that the platform has let this machine go."""
+    write_atomic(TAKEN_BACK, json.dumps({"uid": uid, "at": int(time.time())}), mode=0o600)
+
+
+def forget_taken_back():
+    TAKEN_BACK.unlink(missing_ok=True)
+
+
 def end_admission(account):
     """With no agent release, a lend that stopped partway: the install admits the machine before it
     installs the agent, and makes each served root before it signs in. A served root is ended by the
@@ -280,9 +306,11 @@ def owned_processes(uid):
 
 
 def end_processes(uid):
-    """Stop the agent's job, then every process the service user still runs, TERM first."""
-    if loaded(f"user/{uid}/{AGENT_LABEL}"):
-        native(["/bin/launchctl", "bootout", f"user/{uid}/{AGENT_LABEL}"])
+    """Stop the service user's launchd domain, then every process it still runs, TERM first. The domain is
+    the agent's own and launchd respawns its helpers (distnoted, cfprefsd, trustd) for as long as it stands,
+    so the kill alone never ends them; booting it out ends the agent's job with them."""
+    if loaded(f"user/{uid}"):
+        native(["/bin/launchctl", "bootout", f"user/{uid}"])
     for how in (signal.SIGTERM, signal.SIGKILL):
         for pid in owned_processes(uid):
             try:
@@ -335,6 +363,7 @@ def hand_back():
     record = read_user(ACCOUNT, authority=True)
     if record is None:
         remove_boot_job()
+        forget_taken_back()
         if HOME.exists() or HOME.is_symlink():
             raise Refused(f"{HOME} exists without the {ACCOUNT} account, so this did not make it; inspect it")
         say("handed back", "nothing of the fleet's is on this Mac")
@@ -348,15 +377,23 @@ def hand_back():
         if why:
             raise foreign(why)
         agent = agent_binary(record)
-        if agent is not None:
+        if taken_back(record["uid"]):
+            # An earlier run saw the platform let go and then ended the agent, which the take-back needs
+            # alive: asking again would refuse for good. The images go with the home.
+            say("platform", "the platform has already let this machine go; not asking again")
+            outcome = "and its admission is revoked"
+        elif agent is not None:
             # The platform retires the machine's sessions and revokes its admission once none runs;
             # until it has, nothing below is touched.
             say("platform", "asking the platform to take this machine back")
             as_service(record, [str(agent), "hand-back"], "the platform's take-back")
+            record_taken_back(record["uid"])
             kept_images(record, agent)
             outcome = "and its admission is revoked"
         else:
             outcome = end_admission(record)
+        # Nothing may start the agent again once the domain is booted out.
+        remove_boot_job()
         end_processes(record["uid"])
         detach_images(record["home"])
         remove_owned(HOME, record["uid"])
@@ -366,6 +403,7 @@ def hand_back():
     native(["/usr/bin/dscl", ".", "-delete", f"{RECORDS}/{ACCOUNT}"])
     if group_id() is not None:
         native(["/usr/bin/dscl", ".", "-delete", "/Groups/" + ACCOUNT])
+    forget_taken_back()
     say("handed back", f"{ACCOUNT}, its home and its boot job are gone, {outcome}")
     return 0
 

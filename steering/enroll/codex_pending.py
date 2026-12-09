@@ -24,11 +24,13 @@ import ack  # noqa: E402
 import verb_help  # noqa: E402
 from local_workspace import agent_request, workspace_root  # noqa: E402
 
-# The harnesses whose sessions read their frames by tool, as the registry declares them. Another harness
-# that sets PLUGIN_ROOT runs this hook too, and its enrolments are not this note's to point.
+# The harnesses whose sessions read their frames by tool and whose open turn a pointer cannot steer, as
+# the registry declares them: one a prompt steers mid-turn (prompt-steering) is pointed at once, with no
+# note. Another harness that sets PLUGIN_ROOT runs this hook too, and its enrolments are not this note's
+# to point.
 BY_TOOL = frozenset(e["name"] for e in json.loads(
     (Path(__file__).resolve().parents[1] / "harness_identity.json").read_text())["harnesses"]
-    if "frames-by-tool" in e.get("can", ()))
+    if "frames-by-tool" in e.get("can", ()) and "prompt-steering" not in e.get("can", ()))
 
 # A hook runs after every tool call and holds the turn while it runs; the agent is on loopback. Each of
 # the three waits (the workspace, the agent's port, its answer) gets this, under the hook's 3 s.

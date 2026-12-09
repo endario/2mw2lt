@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The Codex plugin's frames server (#12043, design decisions 3 and 5): one stdio MCP server per
 thread, serving `frames` and the typed seat, timer and checkpoint tools. The Antigravity desktop app
-starts it too, from the plugin's `mcp_config.json`, for its typed tools alone (#12414 U6b).
+starts it too, from the plugin's `mcp_config.json` (#12414 U6b).
 
 Codex names the calling thread on every call (`params._meta["x-codex-turn-metadata"].thread_id`)
 and nothing else: the server starts in the plugin root with no thread or project in its
@@ -21,7 +21,8 @@ The app starts one server for all its conversations and names the calling one on
 (`params._meta["antigravity.google/conversation_id"]`, RECORD 1-T4). A `_meta` the model writes
 reaches the server inside the call's arguments, where the table refuses it, and is never read as the
 caller. The app keeps no rollout, so the conversation's workspace is the hub's own record of it
-(`folders_of`); `frames` stays the plugin hooks' on the app, so it is not listed there.
+(`folders_of`). A conversation reads its frames through `frames` as a thread does, and the agent
+receipts what it returned once the conversation's transcript shows the model was given it whole.
 
 The app keeps the server running when the plugin is removed or replaced, and never closes its stdin
 (RECORD 1-T6), so the app's server ends itself once its plugin directory is gone or another has taken
@@ -75,15 +76,14 @@ def table() -> dict | None:
         return None
 
 
-def listed(table: dict | None, host: str = "codex") -> list[dict]:
-    """Every tool, under the name the Claude module registers it by, `frames` only for Codex. A typed
-    tool acts beyond this machine, so Codex's own approval asks for it unless it only reads."""
+def listed(table: dict | None) -> list[dict]:
+    """`frames`, then every typed tool under the name the Claude module registers it by. A typed tool
+    acts beyond this machine, so Codex's own approval asks for it unless it only reads."""
     def hints(read_only: bool) -> dict:
         return {"readOnlyHint": read_only, "openWorldHint": True}
-    frames = [FRAMES] if host == "codex" else []
     if table is None:
-        return frames
-    return [*frames,
+        return [FRAMES]
+    return [FRAMES,
             {"name": "checkpoint", "description": table["checkpoint"]["description"],
              "inputSchema": table["checkpoint"]["inputSchema"], "annotations": hints(False)},
             *({"name": name, "description": t["description"], "inputSchema": tools.schema(t),
@@ -306,16 +306,17 @@ def render(answer: dict) -> str:
 
 
 def read(params: dict, home: Path | None = None) -> str:
-    thread = thread_of(params)
-    ws = None
+    """The frames waiting for the thread or conversation the host names, read through its agent on
+    its enrolment."""
+    caller = caller_of(params)
+    seen: list[Path] = []
     session = ""
     try:
-        ws = workspace_of(project_of(rollout_of(thread, home or codex_home())))
-        session, token = enrolment_of(ws, thread)
-        return render(ask_agent(ws, session, token, thread))
+        _, session, token = placed(caller, "frames", home, seen)
+        return render(ask_agent(seen[-1], session, token, caller.id))
     except Refused as why:
-        if ws is not None:
-            tell_agent(ws, session, thread, f"codex frames refused: {why}")
+        if seen:
+            tell_agent(seen[-1], session, caller.id, f"{caller.host} frames refused: {why}")
         raise
 
 
@@ -352,16 +353,16 @@ def tools_table() -> dict:
     return known
 
 
-def placed(caller: Caller, name: str, home: Path | None, seen: list[Path]) -> tuple[Path, str]:
-    """The directory the caller's clients run in and its enrolled session; each workspace looked in
-    is put in seen, and a refusal reaches the agent of the last one."""
+def placed(caller: Caller, name: str, home: Path | None, seen: list[Path]) -> tuple[Path, str, str]:
+    """The directory the caller's clients run in and its enrolled session and token; each workspace
+    looked in is put in seen, and a refusal reaches the agent of the last one."""
     if caller.host == "codex":
         rollout = rollout_of(caller.id, home or codex_home())
         if subagent(rollout):
             raise Refused(f"{name} is the session's own, never a subagent's")
         project = project_of(rollout)
         seen.append(workspace_of(project))
-        return project, enrolment_of(seen[-1], caller.id)[0]
+        return project, *enrolment_of(seen[-1], caller.id)
     if caller.root and caller.root != caller.id:
         raise Refused(f"{name} is the session's own, never a subagent's")
     unplaced = []
@@ -372,7 +373,7 @@ def placed(caller: Caller, name: str, home: Path | None, seen: list[Path]) -> tu
             unplaced.append(str(why))
             continue
         if (mine := enrolled(seen[-1], caller.id)) is not None:
-            return folder, mine[0]
+            return folder, *mine
     where = ", ".join(map(str, seen)) or "no workspace"
     raise Refused(f"no enrolment of conversation {caller.id} is stored in {where}"
                   + "".join(f"; {u}" for u in unplaced) + "; run connect.py in this conversation first")
@@ -385,7 +386,7 @@ def typed(name: str, args: dict, params: dict, home: Path | None = None) -> dict
     seen: list[Path] = []
     session = ""
     try:
-        project, session = placed(caller, name, home, seen)
+        project, session, _ = placed(caller, name, home, seen)
         table = tools_table()
         py = os.environ.get("STEERING_PYTHON") or sys.executable
         script = lambda client: str(ROOT / "steering" / "enroll" / client)  # noqa: E731
@@ -440,12 +441,12 @@ def handle(method: str, params: dict) -> dict:
     if method == "ping":
         return {}
     if method == "tools/list":
-        return {"tools": listed(table(), HOST)}
+        return {"tools": listed(table())}
     if method == "tools/call":
         name = params.get("name")
         args = params.get("arguments") or {}
         try:
-            if name == "frames" and HOST == "codex":
+            if name == "frames":
                 return {"content": [{"type": "text", "text": read(params)}]}
             known = table()
             if known is None or name != "checkpoint" and name not in known["seat"] and name not in known["timer"]:
