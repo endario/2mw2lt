@@ -6120,6 +6120,7 @@ MovingMachines = typing.TypedDict("MovingMachines", {
 # rather than named — the workers its host runs against the cap it applied, nil where the host states
 # none, and the logins this reader may drain.
 MovingMachine = typing.TypedDict("MovingMachine", {
+    "key": "str",
     "machine": "FleetMachine",
     "workers": "HostWorkers | None",
     "logins": "list[MovingLogin] | None",

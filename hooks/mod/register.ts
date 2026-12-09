@@ -1328,6 +1328,15 @@ async function holdPolled($: EngineInterface, ps: string, session: string, gen: 
       agent = undefined
       return { code: POLL_UNSERVED, woke: arm.woke, said: "this launch's bearer was re-minted: the hold is armed again on the new one", refused: arm.refused, session: admitted }
     }
+    // A restarted agent has minted another key (#12410): the arm is armed again on the one its file
+    // holds now. A key refused while the file still holds it is refused for good.
+    if (r.status === 401 && !a.bearer && String(body.refused).includes("not this agent's")) {
+      if ((await agentOf($, a.workspace))?.key !== a.key) {
+        agent = undefined
+        return { code: POLL_UNSERVED, woke: arm.woke, said: "the agent holds another key: the hold is armed again on it", refused: arm.refused, session: admitted }
+      }
+      body.retry = false
+    }
     if (r.status !== 200) {
       // An agent serving other workspaces than this session's is the enrolment's diagnosis, not a
       // moment's (#1073), as hold.py reads it; the door's refusals come decided by the agent.

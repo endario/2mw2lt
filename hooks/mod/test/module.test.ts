@@ -2341,6 +2341,34 @@ test("a re-minted bearer's refusal arms the hold again on the new one", async ($
   expect(w.submits).toEqual([])
 })
 
+// A restarted agent refuses the key the arm holds (#12410): one before it says for good, and the
+// module still reads the file again and holds on the key the new agent wrote there.
+test('an agent restarted under a held stream is held again on its new key', async ($, on) => {
+  let refuse: (p: HoldPoll) => void = () => {}
+  const refused = new Promise<HoldPoll>(resolve => { refuse = resolve })
+  const w = world(on, { agent: true, holdRoute: true, holdPolls: [admitted(), refused, admitted('h-2')] })
+  await begin($)
+  await w.clock.settle()
+  w.agentKey = 'restarted-agent-key'
+  refuse(poll(401, { refused: "the agent's key it carries is not this agent's", retry: false }))
+  await w.clock.settle()
+  await w.clock.advance(1_000)
+  const mine = framesFetches(w)
+  expect(mine.map(f => f.headers['X-Steering-Agent-Key'])).toEqual([AGENT.key, AGENT.key, 'restarted-agent-key', 'restarted-agent-key'])
+  expect(mine[2]?.url.split('/frames')[1]).toBe('')   // admitted anew
+  expect(w.submits).toEqual([])
+})
+
+test('a key refused while its file still holds it stops the hold and tells the session', async ($, on) => {
+  const w = world(on, { agent: true, holdRoute: true, holdPolls: [poll(401, { refused: "the agent's key it carries is not this agent's", retry: true })] })
+  await begin($)
+  await w.clock.settle()
+  await w.clock.advance(120_000)
+  expect(framesFetches(w).length).toBe(1)
+  expect(w.submits.length).toBe(1)
+  expect(w.submits[0]).toContain("is not this agent's")
+})
+
 // A launch whose bearer file cannot be read sends nothing: never a key, never a guess.
 test('a sandboxed launch whose bearer file is unread asks its agent nothing', async ($, on) => {
   const w = world(on, { agent: true, holdRoute: true, proofEnv: { STEERING_LAUNCH_BEARER_FILE: BEARER_FILE }, holdPolls: [admitted()] })
