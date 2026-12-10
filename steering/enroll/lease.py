@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """`lease.py [--provider <harness> --provider-session <id>] say [--retry=<id>]` (a verb line on stdin),
-`lease.py [...] post <path>` (a JSON body on stdin) or `lease.py [...] pool-box enter|remove <machine id>`
+`lease.py [...] post <path>` (a JSON body on stdin) or `lease.py [...] pool-box enter <machine id> [--purpose review|ci] or pool-box remove <machine id>`
 (entering reads the InstaBox key from stdin): a lease verb as the seat's holder.
 
 The seat is the holding session's own enrolment, so no model's context, transcript or command line
@@ -155,9 +155,13 @@ _REGROUP = re.compile(r"^regroup:\s*token\s+@lease\s+because\s+(?P<reason>\S.*?)
 _REGROUP_USAGE = "regroup: token @lease because <why reconsider now>"
 # Acts no verb sees (doc 202 D16), recorded by the holder, never by a named actor in the prose.
 _INTERVENED = re.compile(r"^intervened:\s*token\s+@lease\s+(?P<card>[0-9a-f]{1,24})\s+(?P<cause>\S+)\s+(?P<why>\S.*?)\s*$", re.S)
+# The seat holds production on its release, releases its hold, or retries an attempt the host's release
+# deploy made (documentation/ci/34 §5).
+_PRODUCTION = re.compile(r"^production:\s*token\s+@lease\s+(?:(?P<act>hold)\s+(?P<why>\S.*?)|(?P<release>release)|(?P<retry>retry)\s+(?P<attempt>\S+))\s*$", re.S)
+_PRODUCTION_USAGE = "production: token @lease hold <why>` · `production: token @lease release` · `production: token @lease retry <attempt>"
 _INTERVENED_CAUSES = ("unheard", "stalled", "dead", "conflict", "queue-red", "ceiling", "stale-card", "release-red", "other")
 # Every lease verb `go_say` sends to Go, so a refusal of another names what this client takes.
-GO_VERBS = tuple(sorted({"answer-ask", "authorship", "backlog", "cancel", "dispose", "floor", "gate-cancel", "hand-back", "intervened", "launch", "lift", "out-of-band", "promote", "propose-close", "relay", "roster",
+GO_VERBS = tuple(sorted({"answer-ask", "authorship", "backlog", "cancel", "dispose", "floor", "gate-cancel", "hand-back", "intervened", "launch", "lift", "out-of-band", "production", "promote", "propose-close", "relay", "roster",
                          "withdraw", "answer", "regroup", *_ACTION, *_KEEP_USAGE, *_PEAK}))
 # The paths `go_post` takes: each is the seat's own command, translated to the route Go serves.
 POST_TARGETS = ("/steering/seat/read", "/steering/brain/reply", "/steering/brain/attach",
@@ -220,6 +224,8 @@ def go_say(rec: dict, line: str, key: str) -> tuple[int, str, bool]:
         return _go_regroup(rec, line, key)
     if verb == "intervened":
         return _go_intervened(rec, line, key)
+    if verb == "production":
+        return _go_production(rec, line, key)
     lift = _LIFT.match(line)
     if lift:
         return _go_lift(rec, lift, key)
@@ -783,6 +789,35 @@ def _go_intervened(rec: dict, line: str, key: str) -> tuple[int, str, bool]:
     return 0, said, False
 
 
+def _go_production(rec: dict, line: str, key: str) -> tuple[int, str, bool]:
+    """`production:` on Go: the seat holds production, releases its hold, or retries an attempt, under
+    the line's occurrence so a resend writes nothing twice."""
+    import refusal
+    import session_routes
+    m = _PRODUCTION.match(line)
+    if not m:
+        return 2, refusal.use("production", f"malformed production: on Go it is `{_PRODUCTION_USAGE}`"), False
+    act = m["act"] or m["release"] or m["retry"]
+    arg = " ".join(m["why"].split()) if m["why"] else m["attempt"] or ""
+    if act == "hold" and len(arg.encode("utf-8", "replace")) > 1000:
+        return 2, refusal.use("production", "a hold's why is at most 1000 UTF-8 bytes"), False
+    try:
+        said = session_routes.production(rec["session"], rec["token"], act, arg, key)
+    except session_routes.NotSeated as why:
+        return 1, GO_NOT_SEATED.format(why=why), False
+    except session_routes.Unsent as e:
+        return 1, refusal.retry(str(e)), True
+    except session_routes.Refused as e:
+        if (stale := session_routes.unrepairable(e, rec["session"])) is not None:
+            return 1, stale, False
+        if e.code in SEAT_LOST:
+            return 1, GO_NOT_SEATED.format(why=e), False
+        if session_routes.settled(e):
+            return 1, refusal.answered("production", e), False
+        return 1, refusal.retry(str(e)), True
+    return 0, said, False
+
+
 def _go_lift(rec: dict, lift: re.Match, key: str) -> tuple[int, str, bool]:
     """`lift:` on Go: one more round of a review or critic series past its ceiling, as the seat.
     `key` is the line's occurrence, so a resend under `--retry` is answered from the first lift."""
@@ -954,19 +989,22 @@ def go_read(rec: dict, body: bytes) -> tuple[int, str]:
 
 
 _BOX = re.compile(r"m_[a-z0-9]{8,64}")
+POOL_BOX_PURPOSES = ("review", "ci")
 
 
-def go_pool_box(rec: dict, verb: str, machine: str, secret: str | None, key: str) -> tuple[int, str]:
-    """The holder enters a review box with its InstaBox key, or removes one, on the owner's behalf
-    (doc 220 §3.3): (exit code, answer). Nothing said here carries the key."""
+def go_pool_box(rec: dict, verb: str, machine: str, secret: str | None, key: str, purpose: str = "review") -> tuple[int, str]:
+    """The holder enters a pool box with its InstaBox key and purpose, or removes one, on the owner's
+    behalf (doc 220 §3.3): (exit code, answer). Nothing said here carries the key."""
     import refusal
     import session_routes
+    if purpose not in POOL_BOX_PURPOSES:
+        return 2, "refused: a pool box's purpose is review or ci"
     if not _BOX.fullmatch(machine):
-        return 2, "refused: a review box is named by its InstaBox machine id, m_ and 8 to 64 letters or digits"
+        return 2, "refused: a pool box is named by its InstaBox machine id, m_ and 8 to 64 letters or digits"
     if verb == "enter" and not secret:
         return 2, "refused: pool-box enter reads the InstaBox key from stdin, and none arrived"
     try:
-        answer = session_routes.seat_pool_box(rec["session"], rec["token"], machine, secret, key)
+        answer = session_routes.seat_pool_box(rec["session"], rec["token"], machine, secret, key, purpose)
     except session_routes.NotSeated as why:
         return 1, GO_NOT_SEATED.format(why=why)
     except session_routes.Unsent as e:
@@ -978,8 +1016,8 @@ def go_pool_box(rec: dict, verb: str, machine: str, secret: str | None, key: str
             return 1, GO_NOT_SEATED.format(why=e)
         return 1, f"refused: {e}" if session_routes.settled(e) else refusal.retry(str(e))
     if verb == "remove":
-        return 0, f"removed: review box {machine}"
-    return 0, f"entered: review box {machine}, revision {answer['revision']}"
+        return 0, f"removed: pool box {machine}"
+    return 0, f"entered: {purpose} box {machine}, revision {answer['revision']}"
 
 
 def go_post(rec: dict, target: str, body: bytes, occurrence: str | None = None) -> tuple[int, str]:
@@ -1173,14 +1211,21 @@ def main(argv: list[str]) -> int:
         code, said = go_post(rec, rest[1], sys.stdin.buffer.read(), retry)
         print(said)
         return code
-    if rest[:1] == ["pool-box"] and len(rest) == 3 and rest[1] in ("enter", "remove"):
+    if rest[:1] == ["pool-box"] and len(rest) in (3, 5) and rest[1] in ("enter", "remove"):
+        purpose = "review"
+        if len(rest) == 5:
+            if rest[1] != "enter" or rest[3] != "--purpose":
+                return error("lease", "pool-box enter takes --purpose review|ci after its machine id; pool-box remove takes no purpose")
+            purpose = rest[4]
+        if purpose not in POOL_BOX_PURPOSES:
+            return error("lease", "pool-box enter's --purpose is review or ci")
         if rec is None:
             print(NONE)
             return 1
         secret = read_secret("InstaBox key: ") if rest[1] == "enter" else None
         key = retry or door.occurrence()
         print(f"id {key}", file=sys.stderr)
-        code, said = go_pool_box(rec, rest[1], rest[2], secret, key)
+        code, said = go_pool_box(rec, rest[1], rest[2], secret, key, purpose)
         print(said)
         return code
     # A timer verb is the same client the enrolment runs (timer.py), on the lease's own enrolment:
@@ -1194,7 +1239,7 @@ def main(argv: list[str]) -> int:
         if sub[0] not in timer.READS and "--seat" not in sub:
             sub.append("--seat")
         return timer.run(rec["session"], rec["token"], sub, retry, rec["ws"])
-    return error("lease", "say [--retry=<id>], post <path>, post /steering/brain/reply [--retry=<id>], or pool-box enter|remove <machine id> [--retry=<id>]")
+    return error("lease", "say [--retry=<id>], post <path>, post /steering/brain/reply [--retry=<id>], or pool-box enter <machine id> [--purpose review|ci] [--retry=<id>], or pool-box remove <machine id> [--retry=<id>]")
 
 
 if __name__ == "__main__":

@@ -52,6 +52,7 @@ _RAW_FORMS = {
     "answer": ["answer: token <lease token> <episode> acted because <why>", "answer: token <lease token> <episode> considered because <why>"],
     "regroup": ["regroup: token <lease token> because <why reconsider now>"],
     "intervened": ["intervened: token <lease token> <card> <cause> <why>"],
+    "production": ["production: token <lease token> hold <why>", "production: token <lease token> release", "production: token <lease token> retry <attempt>"],
     "roster": ["roster: token <lease token> [with gone]"],
     "gate": ["gate: review <repo> <branch> pr <n> [head <sha>] [tier <tier>] [harness <harness>] [exclude <vendor>[,<vendor>]] [final] token <t>", "gate: critic <repo> <branch> doc <path> [head <sha>] [tier <tier>] [harness <harness>] [exclude <vendor>[,<vendor>]] [final] token <t>", "gate: status <commission> token <t>", "gate: cancel <commission> token <t>", "gate: pr <n> token <t>", "gate: carry <n> head <sha> [equivalent] token <t>"],
     "floor": ["floor: token <lease token> review <repo> pr <n> <rung> <reason>", "floor: token <lease token> critic <repo> branch <branch> <rung> <reason>"],
@@ -72,7 +73,7 @@ _RAW_FORMS = {
 
 _AUDIENCE = {
     **{verb: "session" for verb in ("announce", "blocked", "wait", "done", "recommend", "ask", "claim", "taking", "declare", "checkpoint", "holds", "enroll", "bind", "ack", "say", "detach", "gate")},
-    **{verb: "seat" for verb in ("note", "launch", "withdraw", "relay", "retire", "card", "effort", "wake", "control", "rehome", "park", "interrupt", "respond", "cancel", "keep", "unkeep", "peak-override", "peak-override-end", "answer", "regroup", "intervened", "roster", "lift", "floor", "gate-cancel", "authorship", "dispose", "promote", "answer-ask", "out-of-band", "propose-close", "hand-back", "backlog")},
+    **{verb: "seat" for verb in ("note", "launch", "withdraw", "relay", "retire", "card", "effort", "wake", "control", "rehome", "park", "interrupt", "respond", "cancel", "keep", "unkeep", "peak-override", "peak-override-end", "answer", "regroup", "intervened", "production", "roster", "lift", "floor", "gate-cancel", "authorship", "dispose", "promote", "answer-ask", "out-of-band", "propose-close", "hand-back", "backlog")},
     "rebind": "operator",
     "supersede": "operator",
 }
@@ -120,6 +121,9 @@ _EXAMPLES = {
                "answer: token <lease token> <episode from the snapshot> considered because nothing in it needed me"],
     "regroup": ["regroup: token <lease token> because the owner moved the release to Friday"],
     "intervened": ["intervened: token <lease token> 010101010101010101010101 unheard typed the launch brief into the pane"],
+    "production": ["production: token <lease token> hold the release's contracting migration needs the owner watching",
+                   "production: token <lease token> release",
+                   "production: token <lease token> retry 20261210T030000Z-abcdef012345-4242"],
     "roster": ["roster: token <lease token> with gone"],
     "gate": ["gate: review endario/repo feat/help pr 1 token <t>", "gate: critic endario/repo feat/help doc documentation/plan.md token <t>", "gate: status 010101010101010101010101 token <t>", "gate: cancel 010101010101010101010101 token <t>", "gate: pr 1 token <t>", "gate: carry 1 head abababababababababababababababababababab token <t>"],
     "floor": ["floor: token <lease token> review endario/repo pr 1 uncommon a docs-only change", "floor: token <lease token> critic endario/repo branch feat/help epic it moves a trust boundary"],
@@ -260,7 +264,7 @@ TOOLS = {
     "lease": {"forms": [
         {"topic": "say", "usage": "say " + _SPEAKER_USAGE + " [--retry=<id>]", "example": "lease say < line.txt"},
         {"topic": "post", "usage": "post <path> " + _SPEAKER_USAGE + " [--retry=<id>, a reply only]", "example": "lease post /steering/brain/reply < body.json"},
-        {"topic": "pool-box", "usage": "pool-box enter|remove <machine id> " + _SPEAKER_USAGE + " [--retry=<id>], entering reads the InstaBox key from stdin", "example": "lease pool-box enter m_agq62qx3l4lnhwmsefuqjixeme < key.txt"},
+        {"topic": "pool-box", "usage": "pool-box enter <machine id> [--purpose review|ci] " + _SPEAKER_USAGE + " [--retry=<id>] | pool-box remove <machine id> " + _SPEAKER_USAGE + " [--retry=<id>], entering reads the InstaBox key from stdin", "example": "lease pool-box enter m_agq62qx3l4lnhwmsefuqjixeme --purpose ci < key.txt"},
     ]},
     "seat_section": {"bare": False, "forms": [
         {"topic": None, "usage": "[--holds] " + _SPEAKER_USAGE, "example": "seat_section --provider claude --provider-session 9a77"},

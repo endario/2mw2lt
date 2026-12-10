@@ -6901,6 +6901,43 @@ Problem = typing.TypedDict("Problem", {
     "request": "typing.NotRequired[str]",
 })
 
+# ProductionHoldBody holds production on the release it serves (documentation/ci/34 §5), fenced by
+# the seat's generation. The authenticated carrier names the holder, never this body.
+ProductionHoldBody = typing.TypedDict("ProductionHoldBody", {
+    "why": "str",
+    "generation": "int",
+})
+
+# ProductionHoldAnswer is the hold as serve wrote it.
+ProductionHoldAnswer = typing.TypedDict("ProductionHoldAnswer", {
+    "by": "str",
+    "generation": "int",
+})
+
+# ProductionReleaseBody releases the seat's hold on production, fenced by the seat's generation.
+ProductionReleaseBody = typing.TypedDict("ProductionReleaseBody", {
+    "generation": "int",
+})
+
+# ProductionReleaseAnswer says whether the seat's hold stood to release, and whether the watch
+# workspace's fleet hold still holds production, which only the fleet's release lifts.
+ProductionReleaseAnswer = typing.TypedDict("ProductionReleaseAnswer", {
+    "released": "bool",
+    "fleet_held": "bool",
+})
+
+# ProductionRetryBody asks the next pass to deploy again the release whose attempt it names,
+# fenced by the seat's generation.
+ProductionRetryBody = typing.TypedDict("ProductionRetryBody", {
+    "attempt": "str",
+    "generation": "int",
+})
+
+# ProductionRetryAnswer is the attempt the retry names.
+ProductionRetryAnswer = typing.TypedDict("ProductionRetryAnswer", {
+    "attempt": "str",
+})
+
 # PushSubscriptionBody is the body of POST /push/subscriptions: the browser's PushSubscription as
 # its toJSON() writes it, whose expiry is taken and not kept; or a phone's native address, its
 # transport (fcm), the build variant it names as a routing hint, and its device token. A body is
@@ -6993,7 +7030,7 @@ RebindAnswer = typing.TypedDict("RebindAnswer", {
 })
 
 # Registry is the makers and which makers each account vendor carries, the model cards, the platform
-# ladder's ratings and the gate catalog's judges. Each section is read from the store that holds it today; the document is their one
+# ladder's ratings, the gate catalog's judges, the routes and the vendors' peak rules. Each section is read from the store that holds it today; the document is their one
 # contract, and its version is the digest of its canonical encoding.
 Registry = typing.TypedDict("Registry", {
     "schema": "int",
@@ -7003,6 +7040,7 @@ Registry = typing.TypedDict("Registry", {
     "ladder": "list[RegistryRating] | None",
     "judges": "list[RegistryJudge] | None",
     "routes": "list[RegistryRoute] | None",
+    "peaks": "list[RegistryPeak] | None",
 })
 
 # RegistryRoute is how a harness reaches a model on a vendor: the id its runtime is handed, the provider
@@ -7074,6 +7112,7 @@ RegistryPins = typing.TypedDict("RegistryPins", {
     "catalog_digest": "str",
     "prices": "str",
     "routes": "int",
+    "peaks": "int",
 })
 
 # RegistryRead is the registry as it stands, its version and the pins it was read at.
@@ -7083,12 +7122,29 @@ RegistryRead = typing.TypedDict("RegistryRead", {
     "pins": "RegistryPins",
 })
 
+# RegistryView is what every member reads of the registry (#10142 slice 6): the routes a brain is
+# seated on, and the platform ladder's rung for each model they or the ladder's rows name. It carries no
+# judge, evidence or held write; those are the platform team's to read.
+RegistryView = typing.TypedDict("RegistryView", {
+    "routes": "list[BrainRoute] | None",
+    "rungs": "dict[str, str] | None",
+})
+
+# BrainRoute is a model a brain runs on in a harness whose brains are routed, and the levels it is
+# launched at, shallowest first.
+BrainRoute = typing.TypedDict("BrainRoute", {
+    "harness": "str",
+    "model": "str",
+    "efforts": "list[str] | None",
+})
+
 # RegistryOp is one change to the document: card.set replaces a model's card and card.delete removes
 # it; ladder.rate rates a selector on the platform ladder at a rung with the model a floor starts, or
 # takes it off with the rarity none; judge.add catalogues a judge with the evidence a harness reported
 # it as its expected model, and judge.end takes the judge its vendor, tier, final and expected model name
 # out of the catalog; route.set writes a route whole, and route.end takes out the route its harness,
-# vendor and model name.
+# vendor and model name; peak.set writes a peak rule whole, and peak.end takes out the rule keyed by its
+# vendor and name.
 RegistryOp = typing.TypedDict("RegistryOp", {
     "op": "str",
     "model": "typing.NotRequired[str]",
@@ -7098,6 +7154,7 @@ RegistryOp = typing.TypedDict("RegistryOp", {
     "judge": "typing.NotRequired[RegistryJudge | None]",
     "evidence": "typing.NotRequired[RegistryEvidence | None]",
     "route": "typing.NotRequired[RegistryRoute | None]",
+    "peak": "typing.NotRequired[RegistryPeak | None]",
 })
 
 # RegistryEvidence is what a judge's harness reported as the reviewer's model, and where it read it.
@@ -10390,6 +10447,9 @@ ROUTES = frozenset({
     "GET /{team}/{workspace}/api/v1/pool-boxes",
     "DELETE /{team}/{workspace}/api/v1/pool-boxes/{machine}",
     "PUT /{team}/{workspace}/api/v1/pool-boxes/{machine}",
+    "POST /{team}/{workspace}/api/v1/production/hold",
+    "POST /{team}/{workspace}/api/v1/production/release",
+    "POST /{team}/{workspace}/api/v1/production/retry",
     "POST /{team}/{workspace}/api/v1/providers/models",
     "GET /{team}/{workspace}/api/v1/push/key",
     "POST /{team}/{workspace}/api/v1/push/key",
@@ -10397,6 +10457,7 @@ ROUTES = frozenset({
     "POST /{team}/{workspace}/api/v1/push/subscriptions",
     "POST /{team}/{workspace}/api/v1/push/subscriptions/{subscription}/revocation",
     "POST /{team}/{workspace}/api/v1/push/subscriptions/{subscription}/tests",
+    "GET /{team}/{workspace}/api/v1/registry/view",
     "GET /{team}/{workspace}/api/v1/releases",
     "POST /{team}/{workspace}/api/v1/repositories",
     "DELETE /{team}/{workspace}/api/v1/repositories/{want}",

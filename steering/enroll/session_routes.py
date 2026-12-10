@@ -601,13 +601,15 @@ def timer_answer(session: str, token: str, body: dict, key: str, seat: bool = Fa
     return post(f"/sessions/{session}/timers/answers", body, key, SESSION_CARRIER, token)
 
 
-def seat_pool_box(session: str, token: str, machine: str, secret: str | None, key: str) -> dict:
-    """The holder enters the review box `machine` with its provider key `secret`
+def seat_pool_box(session: str, token: str, machine: str, secret: str | None, key: str, purpose: str = "review") -> dict:
+    """The holder enters the pool box `machine` with its provider key `secret` and purpose
     (`PUT /pool-boxes/{machine}`), or with none removes it, at the generation it holds (doc 220
     §3.3). The secret goes in the body alone. Raises `NotSeated`, `Refused` or `Unsent`."""
     body: dict = {"generation": seat_generation(session, token)}
     if secret is not None:
         body["key"] = secret
+        if purpose != "review":
+            body["purpose"] = purpose
     return post(f"/pool-boxes/{machine}", body, key, SESSION_CARRIER, token, method="DELETE" if secret is None else "PUT")
 
 
@@ -1443,6 +1445,24 @@ def intervened(session: str, token: str, card: str, cause: str, why: str, key: s
     body = {"card": card, "cause": cause, "why": why, "generation": seat_generation(session, token)}
     write("/interventions", body, _own_key("intervention.record", session, key), SESSION_CARRIER, token)
     return f"intervened: {card} {cause}"
+
+
+def production(session: str, token: str, act: str, arg: str, key: str) -> str:
+    """The holder holds production on its release, releases its hold, or retries an attempt
+    (`POST /production/<act>`, documentation/ci/34 §5), at the generation it holds. Go admits it only
+    for the seat of the workspace serve's watch wakes. `key` is the line's occurrence, so a resend
+    after a lost answer writes nothing twice. Raises `NotSeated`, `Refused` or `Unsent`."""
+    generation = seat_generation(session, token)
+    body = {"generation": generation, **({"why": arg} if act == "hold" else {"attempt": arg} if act == "retry" else {})}
+    answer = write(f"/production/{act}", body, _own_key(f"production.{act}", session, key), SESSION_CARRIER, token)
+    if act == "hold":
+        return f"held: production, by {answer['by']} at generation {generation}; a release cut now waits for its release"
+    if act == "release":
+        if answer.get("fleet_held"):
+            stood = "the seat's hold" if answer["released"] else "no hold of the seat's stood"
+            return f"released: {stood}; the fleet's hold still holds production until the fleet is released"
+        return "released: production; the next pass deploys the newest release" if answer["released"] else "released: no hold stood"
+    return f"retry: the next pass deploys again after attempt {answer['attempt']}, if it is still the latest release's"
 
 
 def lift(session: str, token: str, kind: str, repo: str, at: int | str, reason: str, key: str) -> str:

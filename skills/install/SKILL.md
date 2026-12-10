@@ -283,6 +283,12 @@ machine's browser. Its
 last line is `{desk, opened, why?}`. When `opened` is false, give the person the address and the
 `why` in one line.
 
+The closing summary then points at the Codex hook-trust choice, which is the person's and never the
+install's to make. Where a Codex CLI or ChatGPT.app is present and this machine has 2mw2lt.app,
+point them at its **Keep Codex hooks trusted** onboarding step, or at the menu bar's Codex-hooks row
+when that step is already answered. Where the app is absent and Codex is present, point them at
+`2mw2lt codex-hooks keep` in their own terminal. Never run that command for them.
+
 ## ZCode on this machine
 
 The agent installs ZCode's CLI and its 2mw2lt plugin, and keeps both at the release's version, from
