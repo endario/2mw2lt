@@ -8,7 +8,9 @@ how one session came to show two identities (#193).
 
 The seat is Go's, taken only while it is vacant (go-unit8-seat-design.md §2), or, with
 `--take-over`, from its holder when Go admits it; the brain skill passes it only when the person
-typed the skill.
+typed the skill. `--vacant` is the Mac app's opening (#12502): it takes only a vacant seat, as no flag
+does, and refuses beside `--take-over`, so a prompt the person merely pressed Return on never moves
+a seat someone took after the app read it.
 """
 from __future__ import annotations
 
@@ -27,7 +29,7 @@ import hooks  # noqa: E402
 import session_routes  # noqa: E402
 import holder as plugin_holder  # noqa: E402
 
-USAGE = "usage: promote.py [--take-over]"
+USAGE = "usage: promote.py [--take-over | --vacant]"
 
 
 def refuse(why: str) -> None:
@@ -67,7 +69,10 @@ def enrollment(ws: Path) -> tuple[dict, "machine_harness.Harness"]:
 
 
 def main(argv: list[str]) -> int:
-    if argv not in ([], ["--take-over"]):
+    if sorted(argv) == ["--take-over", "--vacant"]:
+        print("refused: --vacant takes only a vacant seat, so it never runs with --take-over", file=sys.stderr)
+        return 2
+    if argv not in ([], ["--take-over"], ["--vacant"]):
         print(USAGE, file=sys.stderr)
         return 2
     take_over = argv == ["--take-over"]

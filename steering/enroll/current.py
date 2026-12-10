@@ -31,7 +31,7 @@ _REGISTRY = json.loads(
     (Path(__file__).resolve().parents[1] / "harness_identity.json").read_text())["harnesses"]
 _ACTIONS = {"claude": "claude plugin update 2mw2lt@2mw2lt", "codex": "codex plugin add 2mw2lt@2mw2lt",
             "zcode": "zcode plugins marketplace update 2mw2lt && zcode plugins update 2mw2lt@2mw2lt",
-            "opencode": None, "devin": None, "antigravity": None}
+            "opencode": None, "devin": None, "antigravity": None, "antigravity-cli": None}
 _UNNAMED = sorted(e["name"] for e in _REGISTRY if e["name"] not in _ACTIONS)
 if _UNNAMED:
     raise ImportError(f"the plugin refresh names no row for {_UNNAMED}: give each a command, or None")

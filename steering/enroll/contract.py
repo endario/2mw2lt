@@ -236,6 +236,103 @@ AccountReportAnswer = typing.TypedDict("AccountReportAnswer", {
     "policy": "typing.NotRequired[AccountReportResult | None]",
 })
 
+# AccountSignin is a member asking to sign a machine of theirs in to a Claude account
+# (documentation/accounts/console-signin-design.md D1, D2): the host, named as the accounts matrix names
+# it, and the account the person picked, or none for a new one.
+AccountSignin = typing.TypedDict("AccountSignin", {
+    "host": "str",
+    "account": "typing.NotRequired[str | None]",
+})
+
+# AccountSigninStarted is the request the ask opened: its id, the host, and the time it stands to.
+AccountSigninStarted = typing.TypedDict("AccountSigninStarted", {
+    "request": "str",
+    "host": "str",
+    "deadline": "str",
+})
+
+# AccountSigninItem is one sign-in request as its requester reads it. State is "requested" until the
+# machine answers a link, "linked" while it waits for the code, "coded" once the code is relayed, "placed"
+# once the machine wrote the token, "failed" when a check refused it (Cause names which), and "expired"
+# past the deadline. PublicKey (base64) and Fingerprint are the machine's key, which the browser seals
+# the code to under Machine, the machine's subject id.
+AccountSigninItem = typing.TypedDict("AccountSigninItem", {
+    "request": "str",
+    "host": "str",
+    "state": "str",
+    "link": "typing.NotRequired[str]",
+    "public_key": "typing.NotRequired[str]",
+    "fingerprint": "typing.NotRequired[str]",
+    "machine": "str",
+    "account": "typing.NotRequired[str]",
+    "label": "typing.NotRequired[str]",
+    "cause": "typing.NotRequired[str]",
+    "deadline": "str",
+})
+
+# AccountSigninCode is the code the person pasted, sealed in their browser to the machine's key (D4).
+AccountSigninCode = typing.TypedDict("AccountSigninCode", {
+    "request": "str",
+    "sealed": "str",
+})
+
+# AccountSigninCoded is the request the code was relayed for, and its state.
+AccountSigninCoded = typing.TypedDict("AccountSigninCoded", {
+    "request": "str",
+    "state": "str",
+})
+
+# MachineAccountSigninBody is what the door offers the machine to start a sign-in (D3): the request, its
+# deadline, and the account the person picked, by its account and organization uuids, empty for a new one.
+MachineAccountSigninBody = typing.TypedDict("MachineAccountSigninBody", {
+    "request": "str",
+    "deadline": "str",
+    "account_uuid": "typing.NotRequired[str]",
+    "organization_uuid": "typing.NotRequired[str]",
+})
+
+# MachineAccountSigninAnswer is the machine's answer to a sign-in's start: Status "linked" with the link
+# the person opens, or a refusal code with its non-secret Cause.
+MachineAccountSigninAnswer = typing.TypedDict("MachineAccountSigninAnswer", {
+    "status": "str",
+    "link": "typing.NotRequired[str]",
+    "cause": "typing.NotRequired[str]",
+})
+
+# MachineAccountSigninReceipt is the machine's answer to its sign-in action, as the answer route takes it.
+MachineAccountSigninReceipt = typing.TypedDict("MachineAccountSigninReceipt", {
+    "uplink": "str",
+    "id": "str",
+    "result": "MachineAccountSigninAnswer",
+})
+
+# MachineAccountSigninCodeBody is what the door offers the machine with the person's code, sealed in the
+# browser to this machine's key under the request and machine it names (D4).
+MachineAccountSigninCodeBody = typing.TypedDict("MachineAccountSigninCodeBody", {
+    "request": "str",
+    "machine": "str",
+    "sealed": "str",
+})
+
+# MachineAccountSigninCodeAnswer is the machine's answer to the code: Status "placed" with the file's
+# label, the account it names and how many of that account's other files it replaced, or a refusal code
+# with its non-secret Cause (D5).
+MachineAccountSigninCodeAnswer = typing.TypedDict("MachineAccountSigninCodeAnswer", {
+    "status": "str",
+    "label": "typing.NotRequired[str]",
+    "account_uuid": "typing.NotRequired[str]",
+    "organization_uuid": "typing.NotRequired[str]",
+    "replaced": "typing.NotRequired[int]",
+    "cause": "typing.NotRequired[str]",
+})
+
+# MachineAccountSigninCodeReceipt is the machine's answer to its code action, as the answer route takes it.
+MachineAccountSigninCodeReceipt = typing.TypedDict("MachineAccountSigninCodeReceipt", {
+    "uplink": "str",
+    "id": "str",
+    "result": "MachineAccountSigninCodeAnswer",
+})
+
 # AccountRule is one standing rule that refuses a candidate's spend intent. Target is the native
 # account, vendor, purpose or model entry the rule matched; it never carries a person or credential.
 AccountRule = typing.TypedDict("AccountRule", {
@@ -353,6 +450,8 @@ ListedAccountUsage = typing.TypedDict("ListedAccountUsage", {
     "peak_override": "typing.NotRequired[PeakOverrideRead | None]",
     "resets_by": "str | None",
     "burn_scope": "typing.NotRequired[str | None]",
+    "mode": "str",
+    "base_mode": "str",
     "stopped_by_login": "str | None",
     "stopped_at": "str | None",
     "halted_at": "str | None",
@@ -603,6 +702,26 @@ AccountBurnStated = typing.TypedDict("AccountBurnStated", {
     "account_id": "str",
     "burn_by": "str | None",
     "scope": "str",
+})
+
+# AccountMode is the body of POST /accounts/mode: how the account is spent in the team. Scope is a
+# burn's reach, named only with Burn; absent, a burn keeps the account's last reach.
+AccountMode = typing.TypedDict("AccountMode", {
+    "vendor": "str",
+    "account_id": "str",
+    "mode": "str",
+    "scope": "typing.NotRequired[str | None]",
+})
+
+# AccountModeStated answers with the mode the account is spent by now and the base mode a burn
+# returns it to; BurnBy and Scope are the burn's while it is the mode.
+AccountModeStated = typing.TypedDict("AccountModeStated", {
+    "vendor": "str",
+    "account_id": "str",
+    "mode": "str",
+    "base_mode": "str",
+    "burn_by": "typing.NotRequired[str | None]",
+    "scope": "typing.NotRequired[str]",
 })
 
 # AccountConcurrencyUsage is an account's concurrency limit as it binds — the owner's stated cap,
@@ -1352,6 +1471,7 @@ SessionReading = typing.TypedDict("SessionReading", {
     "flight": "typing.NotRequired[ReadingFlight | None]",
     "capabilities": "typing.NotRequired[list[str] | None]",
     "commands_hash": "typing.NotRequired[str]",
+    "host": "typing.NotRequired[str]",
 })
 
 # ReadingFlight is the step a reading says is in flight: the tool and when it began, or the model
@@ -1621,6 +1741,7 @@ FleetAccount = typing.TypedDict("FleetAccount", {
     "serves_models": "list[str] | None",
     "labels": "list[FleetLabel] | None",
     "team_owner_label": "str | None",
+    "mode": "str",
 })
 
 # FleetLabel is one member's name for an account, the member as Owner names one.
@@ -1789,6 +1910,7 @@ RetireAction = typing.TypedDict("RetireAction", {
     "landed": "typing.NotRequired[list[str] | None]",
     "left": "typing.NotRequired[bool]",
     "rescue": "typing.NotRequired[list[str] | None]",
+    "dead": "typing.NotRequired[bool]",
 })
 
 # StreamWake is a wake, by the attempt the agent answers with.
@@ -2223,6 +2345,7 @@ StreamRetire = typing.TypedDict("StreamRetire", {
     "landed": "typing.NotRequired[list[str] | None]",
     "left": "typing.NotRequired[bool]",
     "rescue": "typing.NotRequired[list[str] | None]",
+    "dead": "typing.NotRequired[bool]",
 })
 
 # StreamWatch leases a browser's watch of a session this machine holds, by the session's name,
@@ -6893,6 +7016,27 @@ RegistryRoute = typing.TypedDict("RegistryRoute", {
     "window": "typing.NotRequired[int | None]",
     "max_output": "typing.NotRequired[int | None]",
     "roles": "typing.NotRequired[list[str] | None]",
+    "efforts": "typing.NotRequired[list[str] | None]",
+})
+
+# RegistryPeak is one rule of a vendor's peak schedule, keyed by its vendor and name: the hours in
+# which the vendor charges an account's quota at Factor times its usual rate (#10142 slice 6). A rule
+# with a Meter binds only an account whose reading names that limit kind; Models narrow it to work on
+# those canonical models. From and To are clocks in TZ, a fixed offset, and a From after its To wraps
+# past midnight, the window belonging to the day it starts on; a rule giving neither is the whole day. Since and
+# Until are dates in TZ bounding the days a window may start on, Until's own excluded.
+RegistryPeak = typing.TypedDict("RegistryPeak", {
+    "vendor": "str",
+    "name": "str",
+    "meter": "typing.NotRequired[str]",
+    "models": "typing.NotRequired[list[str] | None]",
+    "days": "typing.NotRequired[list[str] | None]",
+    "from": "typing.NotRequired[str]",
+    "to": "typing.NotRequired[str]",
+    "tz": "str",
+    "factor": "float",
+    "since": "typing.NotRequired[str]",
+    "until": "typing.NotRequired[str]",
 })
 
 # RegistryCarriage is Carriage on the wire.
@@ -7309,6 +7453,43 @@ SeatBriefLaunch = typing.TypedDict("SeatBriefLaunch", {
 # SeatBriefWaiting counts the needs on the seat's queue, which reach a holder as their own notices.
 SeatBriefWaiting = typing.TypedDict("SeatBriefWaiting", {
     "backlog": "int",
+})
+
+# SeatGlance is a workspace's seat as the Mac app's row draws it (design open-session §6.2): who holds
+# it, or, while it stands vacant, the brain that held it last. Both are null for a workspace whose
+# seat no session ever took.
+SeatGlance = typing.TypedDict("SeatGlance", {
+    "holder": "GlanceHolder | None",
+    "last": "GlanceLast | None",
+})
+
+# GlanceHolder is the seat's holder as the seat verbs read it, with its session's standing and the
+# form it runs in: cli, vscode or app, or empty where nothing says. Machine is the registration the
+# machine fleet names, the id a machine's own credential holds, empty when none stands.
+GlanceHolder = typing.TypedDict("GlanceHolder", {
+    "session": "str",
+    "machine": "str",
+    "machine_name": "str | None",
+    "harness": "str",
+    "harness_name": "str",
+    "form": "str",
+    "provider_session": "str | None",
+    "activity": "str | None",
+    "since": "str | None",
+    "stuck": "bool",
+})
+
+# GlanceLast is the latest epoch to have held a vacant seat, and when the seat's checkpoint was
+# recorded, null when none was. Its machine and form are empty once the session has enrolled again.
+GlanceLast = typing.TypedDict("GlanceLast", {
+    "session": "str",
+    "machine": "str",
+    "machine_name": "str | None",
+    "harness": "str",
+    "harness_name": "str",
+    "form": "str",
+    "provider_session": "str | None",
+    "checkpoint_at": "str | None",
 })
 
 # DueAnnounce is one engagement's owed announce (doc 203 D3): the card, why a word is owed, and
@@ -10045,6 +10226,7 @@ ROUTES = frozenset({
     "POST /{team}/{workspace}/api/v1/accounts/halt",
     "POST /{team}/{workspace}/api/v1/accounts/label",
     "GET /{team}/{workspace}/api/v1/accounts/matrix",
+    "POST /{team}/{workspace}/api/v1/accounts/mode",
     "POST /{team}/{workspace}/api/v1/accounts/move",
     "POST /{team}/{workspace}/api/v1/accounts/move/answer",
     "POST /{team}/{workspace}/api/v1/accounts/number",
@@ -10054,6 +10236,9 @@ ROUTES = frozenset({
     "POST /{team}/{workspace}/api/v1/accounts/restore",
     "POST /{team}/{workspace}/api/v1/accounts/resume",
     "POST /{team}/{workspace}/api/v1/accounts/serve",
+    "POST /{team}/{workspace}/api/v1/accounts/signin",
+    "POST /{team}/{workspace}/api/v1/accounts/signin/code",
+    "GET /{team}/{workspace}/api/v1/accounts/signin/{request}",
     "POST /{team}/{workspace}/api/v1/accounts/transfer",
     "GET /{team}/{workspace}/api/v1/actions",
     "POST /{team}/{workspace}/api/v1/actions",
@@ -10232,6 +10417,7 @@ ROUTES = frozenset({
     "GET /{team}/{workspace}/api/v1/seat",
     "POST /{team}/{workspace}/api/v1/seat/appointment",
     "GET /{team}/{workspace}/api/v1/seat/brief",
+    "GET /{team}/{workspace}/api/v1/seat/glance",
     "POST /{team}/{workspace}/api/v1/seat/release",
     "GET /{team}/{workspace}/api/v1/sessions",
     "POST /{team}/{workspace}/api/v1/sessions",
@@ -10301,6 +10487,8 @@ ROUTES = frozenset({
     "POST /{team}/{workspace}/steering/agent/account-add",
     "POST /{team}/{workspace}/steering/agent/account-export",
     "POST /{team}/{workspace}/steering/agent/account-receive",
+    "POST /{team}/{workspace}/steering/agent/account-signin",
+    "POST /{team}/{workspace}/steering/agent/account-signin-code",
     "POST /{team}/{workspace}/steering/agent/accounts",
     "POST /{team}/{workspace}/steering/agent/answer",
     "POST /{team}/{workspace}/steering/agent/attachment",

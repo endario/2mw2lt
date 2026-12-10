@@ -229,6 +229,45 @@
       "controls": [
         "model"
       ]
+    },
+    {
+      "name": "antigravity-cli",
+      "delivery": "injected-reach",
+      "session_binding": "host-record",
+      "model_efforts": [
+        {
+          "model": "gemini-4-neon",
+          "efforts": [
+            "low",
+            "medium",
+            "high",
+            "xhigh"
+          ]
+        },
+        {
+          "model": "gemini-4-hydrogen",
+          "efforts": [
+            "low",
+            "medium",
+            "high",
+            "xhigh"
+          ]
+        },
+        {
+          "model": "gemini-4-carbon",
+          "efforts": [
+            "low",
+            "medium",
+            "high"
+          ]
+        }
+      ],
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ]
     }
   ]
 }

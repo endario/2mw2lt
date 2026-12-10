@@ -22,7 +22,7 @@ SAFE = re.compile(r"[A-Za-z0-9_-]{1,128}")
 # ZCode restarts a running session's plugin server when the plugin updates. The rest ship no module
 # and no server — hooks and skills — so they register none, and write no claim.
 KEEPS_LOADED_TOOLS = {"claude": True, "codex": False, "opencode": False, "zcode": False,
-                      "devin": False, "antigravity": False}
+                      "devin": False, "antigravity": False, "antigravity-cli": False}
 
 
 def claim_path(ws: Path, psession: str) -> Path:

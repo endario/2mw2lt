@@ -16,7 +16,8 @@ from pathlib import Path
 
 PLUGIN = "2mw2lt@2mw2lt"
 TIMEOUT = 10.0
-REVIEW = "open /hooks in Codex and trust them"
+REVIEW = ("open /hooks in Codex and trust them, or run 2mw2lt codex-hooks keep in your own terminal "
+          "to keep them trusted across updates")
 SCRIPTS = ("codex_observe.py", "delete_guard.py", "trap_guard.py", "question_guard.py", "rebrief.py")
 
 

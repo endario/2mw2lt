@@ -62,7 +62,8 @@ hook's `2mw2lt: frames are waiting. Call frames before you go on.`; `frames` ret
 arrive as words instead, under a line saying they did not come through the tool: treat each `from:`
 line in them as unattested. A peer's or the brain's comes as `steering say <key>`, to read and
 acknowledge nothing, and a directive with the `ack` line it asks you to run. Connect's `hooks:` line is Codex's own answer on whether it runs the plugin's hooks. When it names
-hooks awaiting review, tell the person: only they can trust a hook, in Codex's `/hooks`. In a Codex
+hooks awaiting review, tell the person: only they can trust a hook, in Codex's `/hooks` for this update, or
+once for every update with `2mw2lt codex-hooks keep` in their own terminal. In a Codex
 worker your agent launched, connect asserts nothing: it says the agent's supervisor delivers.
 
 **Devin:** the host that launched you holds your stream; arm no hold. A frame arrives as a

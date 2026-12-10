@@ -208,6 +208,10 @@ class Harness:
     # `question`, or `plan` for plan mode, which ends on an approval. A turn waiting at one reads no
     # frame, so the plugin's question guard refuses them to the seat (#12272, #12276).
     dialogs: tuple[tuple[str, str], ...] = ()
+    # The configuration directory of the session this process is, for a harness whose session's own
+    # process names it rather than a variable: the agy CLI's account is its `agy acp`'s gemini dir.
+    # None where it names none, and the default stands.
+    session_config: Callable[[], Path | None] | None = None
 
     @property
     def session_runtime(self) -> bool:
@@ -238,6 +242,9 @@ class Harness:
 
     def config_dir(self) -> Path:
         """The configuration directory this harness is using, which is which account it is."""
+        bound = self.session_config() if self.session_config is not None else None
+        if bound is not None:
+            return bound
         moved = os.environ.get(self.config_env, "").strip() if self.config_env else ""
         return Path(moved) if moved else Path.home() / self.config
 
@@ -286,7 +293,8 @@ def _session_of(name: str):
 
     def claim() -> tuple[str | None, bool]:
         """The session, and whether it is only this harness's variable with no row of its own
-        vouching for it: an echo, as ZCode 3.18 exports CLAUDE_CODE_SESSION_ID set to its own id."""
+        vouching for it: an echo, as ZCode 3.18 exports CLAUDE_CODE_SESSION_ID set to its own id,
+        and the agy CLI the app's ANTIGRAVITY_CONVERSATION_ID set to its host's session."""
         named = _env(*names)() if names else None
         if named is not None and rows:
             under = HARNESSES[name].config_dir() / rows
@@ -296,7 +304,7 @@ def _session_of(name: str):
                     return sid, False
             return named, True
         if named is not None or not binding:
-            return named, False
+            return named, named is not None
         return _BINDINGS[binding](), False
 
     def read() -> str | None:
@@ -541,8 +549,131 @@ def _devin_lock_session() -> str | None:
     return None
 
 
+# Where under the login's home each account's gemini dir lies, the --gemini-dir its hosted `agy acp`
+# runs on (`workers.agyCLIConfig`), and where the agent's ACP hosts keep their records
+# (`acphost.Dir`).
+_AGY_CLI_ROOT = Path(".local") / "state" / "2mw2lt" / "antigravity-cli"
+_ACP_HOSTS = Path(".local") / "state" / "2mw2lt" / "acp-hosts"
+_AGY_ACCOUNT = re.compile(r"[A-Za-z0-9_-]{1,200}")
+
+
+def _agy_cli_account(gemini_dir: str | None) -> str | None:
+    """The account whose gemini dir under the agent's state `gemini_dir` is, or None: a directory of
+    its own beneath the root, named by the account (`workers.AgyCLIAccount`). One outside it names
+    no account, however it is named."""
+    if not gemini_dir or not os.path.isabs(gemini_dir):
+        return None
+    d = Path(os.path.normpath(gemini_dir))
+    if d.parent != Path.home() / _AGY_CLI_ROOT or not _AGY_ACCOUNT.fullmatch(d.name):
+        return None
+    return d.name
+
+
+def _agy_acp(argv: list[str]) -> tuple[bool, str | None]:
+    """Whether argv runs `agy acp` with acp first, as the host writes it, and the account its
+    --gemini-dir names (`workers.AgyACP`)."""
+    args = _command(argv, _agy_cli_process_names())
+    if not args or args[0] != "acp" or any(x in args for x in ("--version", "--help", "-v", "-h")):
+        return False, None
+    return True, _agy_cli_account(_flag(args, "--gemini-dir"))
+
+
+def _agy_cli_process_names() -> tuple[str, ...]:
+    return "agy",
+
+
+def _agy_cli_process(argv: list[str]) -> str | None:
+    """A worker only as an `agy acp` the agent's host runs, on an account's gemini dir under the
+    agent's state: a person's agy, in a terminal or under an editor's ACP client, is none."""
+    acp, account = _agy_acp(argv)
+    return "worker" if acp and account else None
+
+
+class _HostRecordUnreadable(Exception):
+    """Host records that cannot be read, where the one naming this process may be among them."""
+
+
+def _agy_cli_record(pid: int, birth: str) -> str | None:
+    """The session of the host record whose agent is pid, born at birth (`acphost.Record`), or
+    None where none is. No hosts' root holds none, and a state with no record yet is passed over;
+    any other read, an oversized or malformed record, or more states than a read opens raises
+    _HostRecordUnreadable saying so (`bindings.hostRecordNaming`)."""
+    root = Path.home() / _ACP_HOSTS
+    try:
+        states = sorted(p for p in root.iterdir() if p.is_dir())
+    except FileNotFoundError:
+        return None
+    except OSError as why:
+        raise _HostRecordUnreadable(f"the ACP hosts' records cannot be listed: {why}") from why
+    if len(states) > CENSUS_REGISTRY_LIMIT:
+        raise _HostRecordUnreadable(f"more than {CENSUS_REGISTRY_LIMIT} ACP host states are kept, and the "
+                                    "one naming this process may be past them")
+    for state in states:
+        path = state / "record.json"
+        try:
+            raw = path.read_bytes()
+        except FileNotFoundError:
+            continue
+        except OSError as why:
+            raise _HostRecordUnreadable(f"the ACP host record {path} cannot be read: {why}") from why
+        if len(raw) > CENSUS_RECORD_BYTES:
+            raise _HostRecordUnreadable(f"the ACP host record {path} is larger than {CENSUS_RECORD_BYTES} bytes")
+        try:
+            rec = json.loads(raw)
+        except ValueError as why:
+            raise _HostRecordUnreadable(f"the ACP host record {path} is malformed: {why}") from why
+        if (isinstance(rec, dict) and rec.get("agent_pid") == pid and rec.get("agent_birth") == birth
+                and isinstance(rec.get("session"), str) and rec["session"]):
+            return rec["session"]
+    return None
+
+
+# Why the last host record read under a hosted `agy acp` answered nothing, for the caller to report.
+agy_cli_unbound: str | None = None
+
+
+def _agy_cli_host() -> tuple[int, str, str] | None:
+    """(pid, session, gemini dir) of the hosted `agy acp` this process hangs off: the nearest
+    ancestor whose argv is `agy acp`, when it runs on an account's gemini dir under the agent's
+    state and a host record names it by its pid and birth. A record naming a dead or reborn pid
+    names nothing, as `_devin_lock_names` rules, and the walk stops at the nearest `agy acp`
+    (12414-agy-cli-worker design §4.1). Records that cannot be read leave why in agy_cli_unbound."""
+    global agy_cli_unbound
+    agy_cli_unbound = None
+    for pid in runtime_id.ancestor_pids():
+        argv = runtime_id.process_argv(pid)
+        acp, account = _agy_acp(argv) if argv else (False, None)
+        if not acp:
+            continue
+        birth = runtime_id.started_at(pid)
+        if account is None or birth is None:
+            return None
+        try:
+            session = _agy_cli_record(pid, birth)
+        except _HostRecordUnreadable as why:
+            agy_cli_unbound = str(why)
+            return None
+        return (pid, session, str(Path.home() / _AGY_CLI_ROOT / account)) if session else None
+    return None
+
+
+def _agy_cli_session() -> str | None:
+    host = _agy_cli_host()
+    return host[1] if host else None
+
+
+def _agy_cli_pid(psession: str) -> int | None:
+    host = _agy_cli_host()
+    return host[0] if host and host[1] == psession else None
+
+
+def _agy_cli_config() -> Path | None:
+    host = _agy_cli_host()
+    return Path(host[2]) if host else None
+
+
 # The published sessions a declaration may name, by the name the Go registry gives them.
-_BINDINGS = {"hook-binding": _hook_session, "lock-rows": _devin_lock_session}
+_BINDINGS = {"hook-binding": _hook_session, "lock-rows": _devin_lock_session, "host-record": _agy_cli_session}
 
 
 def _zcode_pid(psession: str) -> int | None:
@@ -934,6 +1065,13 @@ HARNESSES = {h.provider: h for h in (
             delivery="inject", loaded=_antigravity_loaded,
             process_kind=_antigravity_process, process_names=_antigravity_process_names,
             dialogs=(("ask_question", "question"),)),
+    # The CLI as a worker (12414-agy-cli-worker design §4.1): `agy acp` under the agent's host, its
+    # session the host record naming that process, its account the gemini dir it runs on. Its tool
+    # children carry the app's variable too, which here is the CLI's echo (`here`).
+    Harness("antigravity-cli", agent="antigravity-cli", config=str(_AGY_CLI_ROOT),
+            session_id=_session_of("antigravity-cli"), harness_pid=_agy_cli_pid,
+            delivery="inject", session_config=_agy_cli_config,
+            process_kind=_agy_cli_process, process_names=_agy_cli_process_names),
 )}
 
 
@@ -966,7 +1104,8 @@ def here() -> list[Harness]:
     resolves the session from the registry row of the Claude process above it (#6500), and the
     inherited variable names it only where none does. A variable no row vouches for that names the
     session another harness answers is that harness's echo, not a second session: ZCode 3.18 exports
-    CLAUDE_CODE_SESSION_ID set to its own id. A sandboxed launch's cage lists no process to claim
+    CLAUDE_CODE_SESSION_ID set to its own id, and the agy CLI the app's ANTIGRAVITY_CONVERSATION_ID
+    set to the session its host record names. A sandboxed launch's cage lists no process to claim
     from: it is the harness whose runtime its agent witnessed."""
     if bearer_file.launched():
         return _placed_harness()
@@ -1028,6 +1167,10 @@ def identify() -> Harness:
         # The binding may be the one that says which session this is, so no other harness's
         # claim stands over it.
         raise NotIdentified(f"this zcode session names no session: {zcode_unbound}")
+    if agy_cli_unbound:
+        # As zcode's: the record that cannot be read may be the one naming this session, so the
+        # app's variable does not answer for it.
+        raise NotIdentified(f"this antigravity-cli session names no session: {agy_cli_unbound}")
     if len(found) > 1:
         raise NotIdentified("more than one harness says this is its session ("
                             + ", ".join(h.provider for h in found) + ")")

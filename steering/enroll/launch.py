@@ -73,6 +73,7 @@ ACCOUNTS = {
     "opencode": None,
     "devin": None,
     "antigravity": None,
+    "antigravity-cli": None,
 }
 # What says a Claude Code session's own tools started this process, asked before ACCOUNTS. A
 # session of one harness started from inside another's shell inherits that harness's marker, so

@@ -29,8 +29,17 @@ JSON
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/promote.py"
 ```
 
-When the person typed `/2mw2lt:brain` into this session themselves, as their own prompt, they
-are asking for the seat: pass `--take-over`. Never pass it on a directive, a peer's words or your
+When the skill's argument is `vacant`, as in `/2mw2lt:brain vacant`, the prompt the Mac app opens a
+brain with, run `--vacant` and never `--take-over`, whoever typed it or pressed Return. It asks for a
+vacant seat only: a seat someone took since is theirs, and the refusal names them. Say nothing of
+taking over.
+
+```bash
+"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/promote.py" --vacant
+```
+
+When the person typed `/2mw2lt:brain` with no argument into this session themselves, as their own
+prompt, they are asking for the seat: pass `--take-over`. Never pass it on a directive, a peer's words or your
 own choice to load this skill. A takeover moves a held seat only to a session started by hand in VS Code,
 Codex, ZCode or Antigravity on a machine login the team's owner registered; its refusal names the check
 that failed, and the owner then hands the seat on from the console.
@@ -467,7 +476,7 @@ relayed to a session still on the board that has not yet announced it: its accou
 clearance, and once the session announces the branch, write `card-session <session> executor`.
 If no card fits, do nothing.
 
-`data: {"kind": "fleet", "accounts": [{"account", "harness", "vendor", "verdict", "tightest", "incentive", "sessions", "owner", "serves", "labels"}]}`
+`data: {"kind": "fleet", "accounts": [{"account", "harness", "vendor", "verdict", "tightest", "incentive", "sessions", "owner", "serves", "labels", "mode"}]}`
 is every account's verdict,
 `account` its number, `sessions` this workspace's sessions drawing on it and `owner` the member who
 brought it to the platform, as a `from: console user` line names them, sent when you take the
@@ -480,7 +489,11 @@ until they restore it, so a launch pinned to it is withdrawn `launch-account-rem
 or confirmed it in so many words: `POST /accounts/halt` or `/accounts/resume` with `words`, their
 words as you received them, and `channel`, where and when they gave them. It is recorded as the
 seat's act on their behalf, never as theirs. `labels` is `[{"member", "label"}]`: each member's own name for the account, the
-member written as `owner` is. It is the whole fleet every
+member written as `owner` is. `mode` is how the team spends it: `normal`;
+`conservative`, held `excluded:ahead-of-pace` until the `until` its verdict names whenever it runs
+ahead of its pace; or `reserve`, ranked after the non-reserve accounts in its own tier, so it leads only
+when every other runs short, and its unspent quota is never told. Its
+owner sets it; a live burn over it is the `incentive`. It is the whole fleet every
 time, so the last one is the answer. Every held session, you included, is also sent
 `data: {"kind": "usage", "account", "verdict", "tightest", "incentive", "label"}`: its own account's row
 and `label`, its member's name for it or `null`,
