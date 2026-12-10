@@ -54,35 +54,6 @@
         "CODEX_THREAD_ID",
         "CODEX_SESSION_ID"
       ],
-      "model_efforts": [
-        {
-          "model": "gpt-6.2-sol",
-          "efforts": [
-            "low",
-            "medium",
-            "high",
-            "xhigh"
-          ]
-        },
-        {
-          "model": "gpt-6.2-astra",
-          "efforts": [
-            "low",
-            "medium",
-            "high",
-            "xhigh"
-          ]
-        },
-        {
-          "model": "gpt-6.1-terra",
-          "efforts": [
-            "low",
-            "medium",
-            "high",
-            "xhigh"
-          ]
-        }
-      ],
       "efforts": [
         "low",
         "medium",
@@ -140,28 +111,6 @@
       ],
       "session_binding": "lock-rows",
       "turn_end_gate": true,
-      "model_efforts": [
-        {
-          "model": "swe-2-1",
-          "efforts": [
-            "low",
-            "medium",
-            "high",
-            "xhigh",
-            "max"
-          ]
-        },
-        {
-          "model": "fusion",
-          "efforts": [
-            "low",
-            "medium",
-            "high",
-            "xhigh",
-            "max"
-          ]
-        }
-      ],
       "efforts": [
         "medium",
         "high",
@@ -190,42 +139,6 @@
       ],
       "turn_end_gate": true,
       "session_runtime": true,
-      "model_efforts": [
-        {
-          "model": "gemini-4-hydrogen",
-          "efforts": [
-            "low",
-            "medium",
-            "high",
-            "xhigh"
-          ]
-        },
-        {
-          "model": "gemini-4-neon",
-          "efforts": [
-            "low",
-            "medium",
-            "high",
-            "xhigh"
-          ]
-        },
-        {
-          "model": "gemini-4-argon",
-          "efforts": [
-            "low",
-            "medium",
-            "high"
-          ]
-        },
-        {
-          "model": "gemini-4-carbon",
-          "efforts": [
-            "low",
-            "medium",
-            "high"
-          ]
-        }
-      ],
       "controls": [
         "model"
       ]
@@ -234,34 +147,6 @@
       "name": "antigravity-cli",
       "delivery": "injected-reach",
       "session_binding": "host-record",
-      "model_efforts": [
-        {
-          "model": "gemini-4-neon",
-          "efforts": [
-            "low",
-            "medium",
-            "high",
-            "xhigh"
-          ]
-        },
-        {
-          "model": "gemini-4-hydrogen",
-          "efforts": [
-            "low",
-            "medium",
-            "high",
-            "xhigh"
-          ]
-        },
-        {
-          "model": "gemini-4-carbon",
-          "efforts": [
-            "low",
-            "medium",
-            "high"
-          ]
-        }
-      ],
       "efforts": [
         "low",
         "medium",

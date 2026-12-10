@@ -7115,11 +7115,21 @@ RegistryPins = typing.TypedDict("RegistryPins", {
     "peaks": "int",
 })
 
-# RegistryRead is the registry as it stands, its version and the pins it was read at.
+# RegistryRead is the registry as it stands, its version and the pins it was read at, and what
+# coordination resolves of each model the document names: derived from the document, so no part of
+# its version.
 RegistryRead = typing.TypedDict("RegistryRead", {
     "version": "str",
     "registry": "Registry",
     "pins": "RegistryPins",
+    "models": "dict[str, RegistryModel] | None",
+})
+
+# RegistryModel is a model the registry names, by its maker and its rung on the platform ladder the
+# read holds; each is absent where nothing resolves it.
+RegistryModel = typing.TypedDict("RegistryModel", {
+    "maker": "typing.NotRequired[str]",
+    "rung": "typing.NotRequired[str]",
 })
 
 # RegistryView is what every member reads of the registry (#10142 slice 6): the routes a brain is

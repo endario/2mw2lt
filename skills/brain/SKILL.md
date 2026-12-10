@@ -1465,10 +1465,9 @@ card: token <lease token> retier <card> <stage> <floor> <why>   # legendary|epic
 ```
 
 **Plan the split when you delegate.** When a card's design is hard and much of its build is not,
-launch the designing session on a strong model with a brief that names the intended builders,
-matched to each part of the work by what it needs: a strong model for the contested core, a routine
-one (`glm-5.3`) for ordinary code and tests, a small one (`glm-5.3-flash`) for mechanical
-satellites and docs. Ask for the plan written for those builders.
+launch the designing session on an epic model with a brief that names the intended builders,
+matched to each part of the work by what it needs: epic for the contested core, rare for ordinary
+code and tests, uncommon for mechanical satellites and docs. Ask for the plan written for those builders.
 
 **The plan is gated.** Every major card owes a written plan. One that hands tasks to builders
 other than its author is also gated before any of its build is handed over: committed under its
@@ -1987,28 +1986,30 @@ what a session is running at and hand accordingly.
 The level is on the registry's row for each session, folded from the harness's own transcript.
 
 **Model routing: launch on what the work needs** (owner's ruling, 2026-09-30). The table names the
-model or its rung and leaves effort out, so the rung's default applies: uncommon `max`, rare `high`,
-epic `medium`, legendary `low` (owner's ruling, 2026-10-19). Name an effort only for a stated
-departure, as the design row does:
+rung, never a model, so a model the platform ladder adds or re-rates needs no edit here (owner's
+ruling, 2026-12-10). Launch on the rung's floor and let placement choose the model;
+`models.py <you> show` prints which models stand at each rung. The table leaves effort out, so the
+rung's default applies: uncommon `max`, rare `high`, epic `medium`, legendary `low` (owner's
+ruling, 2026-10-19). Name an effort only for a stated departure, as the design row does:
 
 | The work | Launch |
 |---|---|
-| An exceptionally groundbreaking feature, beyond anything the platform has done | Fable 5.2 (`claude-fable-5-2`) or the latest GPT Astra, and only then (owner's ruling, 2026-10-12) |
-| Any other design, a large epic's or a demanding visual surface's included | Opus 5.5 at `high`, above epic's `medium` for the design |
-| Standard engineering, from the start or once its spec settles | Opus 5.5, at `low` where the work is simple; or an equal such as the latest GPT Sol |
-| Standard engineering that is well scoped and low-risk | Sonnet 5.5, or an equal |
-| Small, routine work | GLM 5.3 Flash, or an equal such as the latest GPT Luna |
+| An exceptionally groundbreaking feature, beyond anything the platform has done | legendary, and only then (owner's ruling, 2026-10-12) |
+| Any other design, a large epic's or a demanding visual surface's included | epic at `high`, above its `medium` for the design |
+| Standard engineering, from the start or once its spec settles | epic, at `low` where the work is simple |
+| Standard engineering that is well scoped and low-risk | rare |
+| Small, routine work | uncommon |
 
 **Spend the cheapest model that can do the work well** (owner's ruling, 2026-10-10: the budget is
-tight). Choose the provider, model and effort per card, not per habit. GLM 5.3 Flash is the
+tight). Choose the provider, model and effort per card, not per habit. Uncommon is the
 default for less complicated pieces: mechanical fixes, guard backfills, doc edits, small ports,
-dependency bumps. Sonnet 5.5 takes well-scoped engineering, which is most follow-through
-once a spec settles. Opus 5.5 is reserved for design, hard debugging and cross-cutting or
+dependency bumps. Rare takes well-scoped engineering, which is most follow-through
+once a spec settles. Epic is reserved for design, hard debugging and cross-cutting or
 security-shaped work, and runs at `medium` or below once that phase ends. When a card could go to
 either of two rows of the table above, take the cheaper one. Escalate only on evidence: a gate
 the session keeps failing, or a bug it cannot find.
 
-**`high` is a phase, not a setting** (owner's ruling, 2026-10-10). Opus 5.5 and GPT Sol 6.1 run at
+**`high` is a phase, not a setting** (owner's ruling, 2026-10-10). An epic model runs at
 `high` only for design and initial debugging. Mildly challenging work runs at `medium`, and common
 issues at `low`. Once a session's plan settles or its bug is found, lower it yourself with
 `control: … effort medium` (or `low`); don't wait for the session to ask. Retire a session with no
@@ -2019,18 +2020,18 @@ same session lowered with `control:`, or a fresh launch. The rules below govern 
 already running.
 
 - Design, critic, security-shaped and cross-cutting work goes to a session **observed at `high`**,
-  or an Opus session at `medium`.
-  Which model is strongest is your judgement: the registry holds names, not an ordering. An Opus
-  session at `medium` takes this work too (owner's ruling, 2026-09-19, repeated 2026-09-22): delegate
-  it, send no `effort: … high` for it, and never ask the owner to raise it.
+  or an epic session at `medium`.
+  The platform ladder orders the models by rung; within a rung, which is strongest is your
+  judgement. An epic session at `medium` takes this work too (owner's ruling, 2026-09-19, repeated
+  2026-09-22): delegate it, send no `effort: … high` for it, and never ask the owner to raise it.
 - Mechanical fixes, doc edits and guard backfills on an uncommon model at its rung's `max`, and on
-  a frontier model at `low`: Opus and the latest GPT Sol at `low` are at least a lesser model's `high` (the
+  an epic model at `low`, which is at least a lower rung's `high` (the
   owner's ruling, 2026-09-20). A level is a
-  dial on one model, not a rank across them, and that includes GPT Sol against GPT Luna: no
-  session-hand-out tie-break singles either out (the short-lived Luna-first rule was withdrawn
+  dial on one model, not a rank across them: no session-hand-out tie-break singles out one model
+  over another by name (the short-lived rule that did was withdrawn
   the same day it shipped, owner's ruling, 2026-09-23). The gate's own reviewer choice has an
   unrelated tie rule of its own — see `gates._ordered`.
-- Nothing else at `low` except relay and simple engineering on a frontier model.
+- Nothing else at `low` except relay and simple engineering on an epic model.
 - When no session is observed at the level, **hold the work and say so**. Handing it down and
   hoping is how a cross-cutting design got done at `medium`.
 

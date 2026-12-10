@@ -198,6 +198,19 @@ def fetch(url: str, token: str | None, method: str = "GET", body: bytes | None =
             raise
 
 
+def refusal_line(status: int, answer: dict, remedy: str | None = None) -> str:
+    """A refusal as the clients print it: the status and title, the check, the field and detail it
+    names, and what to do about its remedy. A caller that knows the remedy does not apply passes
+    `remedy` in its place."""
+    if remedy is None:
+        remedy = REMEDY_ADVICE.get(answer.get("remedy") if isinstance(answer.get("remedy"), str) else "", "")
+    return (f"{status} {answer.get('title') or answer.get('refused') or answer}"
+            + (f" [{answer['code']}]" if answer.get("code") else "")
+            + (f" field {answer['field']}" if isinstance(answer.get("field"), str) and answer["field"] else "")
+            + (f": {answer['detail']}" if isinstance(answer.get("detail"), str) and answer["detail"] else "")
+            + (f" — {remedy}" if remedy else ""))
+
+
 def own_bearer(flags: dict[str, str]) -> tuple[str | None, str | None]:
     """(token, None) for this session's own enrolment, or (None, why there is none)."""
     try:
@@ -350,13 +363,7 @@ def main(argv: list[str], stdin) -> int:
             # contract. On a path this client's own contract holds no route for either they agree,
             # and no update of this one would serve it: the remedy is not said, and what to read is.
             agreed = unknown and hint is not None and not served
-            remedy = "" if agreed else REMEDY_ADVICE.get(
-                answer.get("remedy") if isinstance(answer.get("remedy"), str) else "", "")
-            print(f"{status} {answer.get('title') or answer.get('refused') or answer}"
-                  + (f" [{answer['code']}]" if answer.get("code") else "")
-                  + (f" field {answer['field']}" if isinstance(answer.get("field"), str) and answer["field"] else "")
-                  + (f": {answer['detail']}" if isinstance(answer.get("detail"), str) and answer["detail"] else "")
-                  + (f" — {remedy}" if remedy else ""), file=sys.stderr)
+            print(refusal_line(status, answer, "" if agreed else None), file=sys.stderr)
             if unserved:
                 print(f"{asked} is not a route on Go"
                       + (", nor of this client's contract, so no update of it would serve the path" if agreed else "")

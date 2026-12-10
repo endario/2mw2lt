@@ -325,6 +325,9 @@ TOOLS = {
          "example": "load run --cpus 2 --seconds 120 -- go test -run TestX ./pkg/"},
         {"topic": "reap", "usage": "reap <pidfile>", "example": "load reap load.pids"},
     ]},
+    "models": {"forms": [
+        {"topic": "show", "usage": _SPEAKER_USAGE + " <session> show [--json]", "example": "models violet show"},
+    ]},
     "timer": {"bare": False, "forms": [
         {"topic": "list", "usage": "<session> list [--limit <rows>] [--next <cursor>]", "example": "timer violet list"},
         {"topic": "read", "usage": "<session> read <timer id>", "example": "timer violet read 1b6f6a8e-3c1d-4f7e-9a2b-5d4c3b2a1f00"},

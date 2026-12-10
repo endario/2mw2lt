@@ -71,12 +71,7 @@ def call(base: str, delegated: str | None, method: str, path: str, body: dict | 
         json.dumps(body).encode() if body is not None else None, key, bearer=delegated)
     if 200 <= status < 300:
         return answer
-    remedy = rest.REMEDY_ADVICE.get(answer.get("remedy") if isinstance(answer.get("remedy"), str) else "", "")
-    print(f"{status} {answer.get('title') or answer.get('refused') or answer}"
-          + (f" [{answer['code']}]" if answer.get("code") else "")
-          + (f" field {answer['field']}" if isinstance(answer.get("field"), str) and answer["field"] else "")
-          + (f": {answer['detail']}" if isinstance(answer.get("detail"), str) and answer["detail"] else "")
-          + (f" — {remedy}" if remedy else ""), file=sys.stderr)
+    print(rest.refusal_line(status, answer), file=sys.stderr)
     raise SystemExit(1)
 
 
