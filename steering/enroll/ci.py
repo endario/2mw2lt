@@ -17,6 +17,11 @@ documentation/ci/14 §7). `status` reads a run once; `log` prints a failed
 run's output, cut to one guard's when `--guard` names it. Each goes through
 `gh` on this machine's own credential.
 
+A release's jobs go first (documentation/ci/14 §5). A dispatch made while one runs is not refused:
+the parts a CI box can run go to the boxes, which take no runner the release waits for, and the mac
+shard and the conformance, which a box cannot run, wait for the release to end. The answer says
+which went and which wait.
+
 A `run` whose wait registration's answer was lost is sent again under the id it printed, and the
 retry answers from the record: no second dispatch, the wait bound to the run the first send made
 (#9528).
@@ -68,9 +73,10 @@ def gh_json(path: str):
 
 def release_running(repo: str) -> dict | None:
     """The release run live on `repo` — queued, running or waiting — or None. The pool offers its runners to queued
-    jobs roughly in the order their runs were made, so a dispatch made while a release runs takes
-    runners its later jobs wait for (release 44497747633, documentation/ci/14 §5). A read that fails
-    is no evidence of a release, and the dispatch goes on: the release cancels what it finds."""
+    jobs roughly in the order their runs were made, so a dispatch made while a release runs would take
+    runners its later jobs wait for (release 44497747633, documentation/ci/14 §5): one found sends the
+    dispatch to the boxes instead (`on_boxes`). A read that fails is no evidence of a release, and the
+    dispatch goes on as any other: the release cancels what it finds on the pool's own runners."""
     # Every live state, not queued and in_progress alone: a run also stands waiting, requested or
     # pending. Releases are cut by hand, so the newest few hold any that is live.
     try:
@@ -82,6 +88,35 @@ def release_running(repo: str) -> dict | None:
         if isinstance(r, dict) and isinstance(r.get("id"), int) and r.get("status") != "completed":
             return r
     return None
+
+
+def on_boxes(picked: dict) -> tuple[dict, list[str]]:
+    """A dispatch's parts as a release running beside it asks for them: what a CI box can run, set
+    on the boxes, and the parts held for the release's end, in words. A box runs no mac shard, which
+    takes the one Mac the release's own mac shard waits for, and no conformance, whose fixture maps
+    more memory than a box has (#12591). Every other part goes to the boxes, whose set carries
+    ci-box and no host runner does, so none of its jobs takes a runner the release waits for
+    (documentation/ci/14 §5), and the release leaves such a run alone. Serve's fence is the hosted
+    runner's, and goes as it was."""
+    kept, held = dict(picked), []
+    asked = [n for n in picked.get("shards", "").split(",") if n]
+    if "mac" in asked:
+        kept["shards"] = ",".join(n for n in asked if n != "mac") or "none"
+        held.append("the mac shard")
+    if picked.get("conformance") == "true":
+        kept["conformance"] = "false"
+        held.append("the conformance")
+    kept["boxes"] = "true"
+    return kept, held
+
+
+def waits_for_release(held: list[str]) -> str:
+    """The parts held for a release's end, and what the session does about them; nothing when none."""
+    if not held:
+        return ""
+    if len(held) == 1:
+        return f"{held[0]} can run on no box and waits for the release: dispatch it again when it ends"
+    return f"{' and '.join(held)} can run on no box and wait for the release: dispatch them again when it ends"
 
 
 def known_parts(root: Path) -> tuple[list[str], list[str]]:
@@ -286,6 +321,32 @@ def parse_run(argv: list[str]) -> dict | str:
     return picked
 
 
+def dispatch_inputs(picked: dict, at: str, session: str, known: tuple[list[str], list[str]], merge_parts: str) -> tuple[dict, list[str]]:
+    """The workflow's inputs for a dispatch's parts, and the parts its answer names: an omitted part is
+    none. A shard or chunk this checkout's workflow does not know raises ValueError saying so."""
+    inputs, named = {"head": at, "session": session}, []
+    for part, names in zip(("shards", "chunks"), known):
+        asked = picked.get(part, "none")
+        unknown = [n for n in asked.split(",") if n not in ("all", "none") and n not in names]
+        if unknown:
+            raise ValueError(f"no such {part[:-1]}: {', '.join(unknown)}; this checkout's are {', '.join(names)}")
+        inputs[part], named = asked, named + [f"{part} {asked}"]
+    if merge_parts:
+        inputs["parts"], named = merge_parts, named + [f"parts {merge_parts}"]
+    inputs["conformance"] = "true" if picked.get("conformance") == "true" else "false"
+    if picked.get("conformance") == "true":
+        named.append("conformance")
+    if picked.get("systemd") == "true":
+        inputs["systemd"], named = "true", named + ["serve's fence on a real systemd"]
+    return inputs, named
+
+
+def nothing_to_run(picked: dict) -> bool:
+    """Whether a dispatch's parts name nothing the workflow would run."""
+    return (picked.get("shards", "none") == "none" and picked.get("chunks", "none") == "none"
+            and picked.get("conformance", "false") != "true" and picked.get("systemd") != "true")
+
+
 def main(argv: list[str]) -> int:
     if help_requested("ci", argv):
         print(script_help("ci", topic=argv[0] if len(argv) == 2 else None))
@@ -339,8 +400,9 @@ def run(ws: Path, here: Path, repo: str, session: str, flags, picked: dict, retr
             print(str(why), file=sys.stderr)
             return 1
         run_id = prior["run"]
-        said = (f"dispatched {prior['run']} on {prior['head'][:12]} by that id: {prior['named']} "
-                f"https://github.com/{prior['repo']}/actions/runs/{prior['run']}")
+        url = f"https://github.com/{prior['repo']}/actions/runs/{prior['run']}"
+        said = (f"dispatched {prior['run']} on {prior['head'][:12]} by that id: {prior['named']} {url}"
+                f"{prior.get('note', '')}")
         body = {"kind": "run", "repo": prior["repo"], "run": prior["run"],
                 "head": prior["head"], "branch": prior["branch"]}
     else:
@@ -386,29 +448,12 @@ def run(ws: Path, here: Path, repo: str, session: str, flags, picked: dict, retr
                       "chunks": ",".join(chunks_owed) or "none",
                       "conformance": "true" if conformance else "false"}
         shards, chunks = known_parts(here)
-        inputs = {"head": at, "session": session}
-        named = []
-        for part, known in (("shards", shards), ("chunks", chunks)):
-            asked = picked.get(part, "none")
-            unknown = [n for n in asked.split(",") if n not in ("all", "none") and n not in known]
-            if unknown:
-                print(f"no such {part[:-1]}: {', '.join(unknown)}; this checkout's are {', '.join(known)}", file=sys.stderr)
-                return 1
-            inputs[part] = asked
-            named.append(f"{part} {asked}")
-        if merge_parts:
-            inputs["parts"] = merge_parts
-            named.append(f"parts {merge_parts}")
-        if picked.get("conformance") == "true":
-            inputs["conformance"] = "true"
-            named.append("conformance")
-        else:
-            inputs["conformance"] = "false"
-        if picked.get("systemd") == "true":
-            inputs["systemd"] = "true"
-            named.append("serve's fence on a real systemd")
-        if picked.get("shards", "none") == "none" and picked.get("chunks", "none") == "none" \
-                and picked.get("conformance", "false") != "true" and picked.get("systemd") != "true":
+        try:
+            inputs, named = dispatch_inputs(picked, at, session, (shards, chunks), merge_parts)
+        except ValueError as why:
+            print(str(why), file=sys.stderr)
+            return 1
+        if nothing_to_run(picked):
             print("nothing is selected: no shard, no chunk, no conformance and no systemd", file=sys.stderr)
             return 1
         try:
@@ -416,12 +461,30 @@ def run(ws: Path, here: Path, repo: str, session: str, flags, picked: dict, retr
         except Refused as why:
             print(str(why), file=sys.stderr)
             return 1
-        release = release_running(repo)
+        # A release's jobs go first (documentation/ci/14 §5). One running beside this dispatch
+        # refuses none of it: what a box can run goes to the boxes, which take no runner the release
+        # waits for, and the rest wait for the release to end. A read that fails is no evidence of
+        # one, and the dispatch goes as it was asked.
+        release, waiting, note = release_running(repo), [], ""
         if release is not None:
-            where = release.get("html_url") or f"https://github.com/{repo}/actions/runs/{release['id']}"
-            print(f"not dispatched: release {release['id']} is running, and a release's jobs go first "
-                  f"(documentation/ci/14 §5); dispatch again when it ends: {where}", file=sys.stderr)
-            return 1
+            picked, waiting = on_boxes(picked)
+            inputs, named = dispatch_inputs(picked, at, session, (shards, chunks), merge_parts)
+            if nothing_to_run(picked):
+                where = release.get("html_url") or f"https://github.com/{repo}/actions/runs/{release['id']}"
+                print(f"not dispatched: release {release['id']} is running, and a release's jobs go first "
+                      f"(documentation/ci/14 §5); {waits_for_release(waiting)}: {where}", file=sys.stderr)
+                return 1
+            inputs["boxes"] = "true"
+            # The answer says which parts went to the boxes and which wait, as the run's verdict will.
+            note = (f" — on the boxes, since release {release['id']} is running: a box takes no runner the "
+                    "release waits for, and is three to six times slower than a host on the long shards, "
+                    "so the verdict takes longer")
+            if waiting:
+                note += f"; {waits_for_release(waiting)}"
+            # A workspace whose boxes carry no ci-box has no runner for the lane, and such a run
+            # would sit queued: the answer names that and the way out, before the wait's own notice.
+            note += ("; if no box takes it in fifteen minutes, the workspace may hold no box labelled "
+                     "ci-box: cancel the run and dispatch again when the release ends")
         fields = ["-f", f"ref={on}", "-F", "return_run_details=true"]
         for k, v in inputs.items():
             fields += ["-f", f"inputs[{k}]={v}"]
@@ -435,9 +498,12 @@ def run(ws: Path, here: Path, repo: str, session: str, flags, picked: dict, retr
             why = p.stderr.strip() or "GitHub answered the dispatch without naming its run"
             print(f"not dispatched: {why}", file=sys.stderr)
             return 1
-        write_dispatch_record(ws, key, {"run": run_id, "head": at, "branch": on, "repo": repo,
-                                        "named": ", ".join(named)})
-        said = f"dispatched {run_id} on {at[:12]}: {', '.join(named)} {answer.get('html_url') or ''}".rstrip()
+        # The note rides the record too, so a retry's answer says the same.
+        sent = {"run": run_id, "head": at, "branch": on, "repo": repo, "named": ", ".join(named)}
+        if note:
+            sent["note"] = note
+        write_dispatch_record(ws, key, sent)
+        said = f"dispatched {run_id} on {at[:12]}: {', '.join(named)} {answer.get('html_url') or ''}{note}".rstrip()
         body = {"kind": "run", "repo": repo, "run": run_id, "head": at, "branch": on}
     print(f"id {key}", file=sys.stderr)
     try:

@@ -19,6 +19,7 @@ import python_floor  # noqa: E402
 python_floor.hook(blocking=False)  # SessionStart and SessionEnd: a hook never fails them
 
 import hashlib
+import holder  # noqa: E402
 import hooks  # noqa: E402
 import json
 import os
@@ -133,10 +134,14 @@ def context(payload: dict, ws: Path, records: dict[str, dict]) -> str | None:
         return None
     token = (records.get(session) or {}).get("token")
     holds = _holds(session, token)
-    if holds and (brief := _brief(token)) is not None:
+    # A live plugin module keeps the seat's rulings in the system prompt, which a compaction leaves
+    # whole, so they are neither handed back nor pointed at again. ZCode's frames server writes the
+    # same claim and composes no prompt; its hooks run no re-brief, and wiring one there needs another test.
+    prompted = holds and holder.fresh(ws, str(payload.get("session_id") or ""))
+    if holds and (brief := _brief(token, rulings=not prompted)) is not None:
         return "Your context was compacted. " + brief  # the platform's words, which name what they cut
     return _within("Your context was compacted. " + _handed(ws, session, records),
-                   _rulings(session, token) if holds else None)
+                   _rulings(session, token) if holds and not prompted else None)
 
 
 def _within(handed: str, seat: tuple[str, str] | None) -> str:
@@ -161,11 +166,11 @@ def _holds(session: str, token: str | None) -> bool:
         return False
 
 
-def _brief(token: str | None) -> str | None:
-    """What the seat holds, as the platform words it (`GET /seat/brief`, doc 229), followed by the
-    command for the decisions it leaves out; None where the door gives no text, as an older one does
-    not, and the checkpoint and rulings stand in. The text is bounded by the door to leave room for
-    this framing within `CAP`."""
+def _brief(token: str | None, rulings: bool = True) -> str | None:
+    """What the seat holds, as the platform words it (`GET /seat/brief`, doc 229), followed, with
+    `rulings`, by the command for the decisions it leaves out; None where the door gives no text, as an
+    older one does not, and the checkpoint stands in. The text is bounded by the door to
+    leave room for this framing within `CAP`."""
     import session_routes
     try:
         text = session_routes.read_now("/seat/brief", token or "", SEAT_TIMEOUT).get("text")
@@ -173,6 +178,8 @@ def _brief(token: str | None) -> str | None:
         return None
     if not isinstance(text, str) or not text.strip():
         return None
+    if not rulings:
+        return text.rstrip()
     return (f"{text.rstrip()}\n\nThe committed decisions the seat acts under are not in the brief: "
             f"read them with `{hooks.PYTHON_FORM} {HERE / 'seat_section.py'}`.")
 

@@ -5455,6 +5455,15 @@ FleetSource = typing.TypedDict("FleetSource", {
     "unmet": "typing.NotRequired[list[FleetUnmet] | None]",
     "key_fingerprint": "typing.NotRequired[str | None]",
     "session_kit": "typing.NotRequired[FleetSessionKit | None]",
+    "registry": "typing.NotRequired[FleetRegistry | None]",
+})
+
+# FleetRegistry is the registry a machine routes by, and whether it is the registry this coordination
+# sends now: the part's version once the route store has been written, the machine's own gold before.
+FleetRegistry = typing.TypedDict("FleetRegistry", {
+    "version": "typing.NotRequired[str]",
+    "gold": "typing.NotRequired[str]",
+    "current": "bool",
 })
 
 # FleetSessionKit is one machine's session kit — each CLI utility a session's PATH must reach —
@@ -5736,6 +5745,15 @@ WorkspacePlacementReceiptAnswer = typing.TypedDict("WorkspacePlacementReceiptAns
     "id": "str",
     "state": "str",
     "replayed": "bool",
+})
+
+# MachineRegistry is the registry a machine routes by, as its census says it (#10142, slice 7
+# decision 7). Version is the registry part's version when the machine routes by the part it took
+# from the coordination it reports to; Gold is the sha256 of its own gold's canonical routes when it
+# holds no part. Exactly one is set, each 64 lowercase hex digits.
+MachineRegistry = typing.TypedDict("MachineRegistry", {
+    "version": "typing.NotRequired[str]",
+    "gold": "typing.NotRequired[str]",
 })
 
 # MachineRehomeBinding names one session move. Session is the coordination subject,
@@ -7041,6 +7059,15 @@ Registry = typing.TypedDict("Registry", {
     "judges": "list[RegistryJudge] | None",
     "routes": "list[RegistryRoute] | None",
     "peaks": "list[RegistryPeak] | None",
+})
+
+# RegistryGold is the gold document: the routes and peak rules a release ships, which the registry reads
+# for a section its store has never been written, and the routes alone a machine routes by until a
+# coordination sends it a part (#10142 slice 7).
+RegistryGold = typing.TypedDict("RegistryGold", {
+    "schema": "int",
+    "routes": "list[RegistryRoute] | None",
+    "peaks": "typing.NotRequired[list[RegistryPeak] | None]",
 })
 
 # RegistryRoute is how a harness reaches a model on a vendor: the id its runtime is handed, the provider
@@ -10166,6 +10193,7 @@ WorkerCensusBody = typing.TypedDict("WorkerCensusBody", {
     "rehome_harness": "typing.NotRequired[int]",
     "nested": "typing.NotRequired[list[str] | None]",
     "nested_omitted": "typing.NotRequired[int]",
+    "registry": "typing.NotRequired[MachineRegistry]",
 })
 
 # HarnessSpend is the account an account-free launch of one harness would spend on this machine
@@ -10241,6 +10269,7 @@ ROUTES = frozenset({
     "POST /api/v1/platform/models",
     "GET /api/v1/platform/registry",
     "POST /api/v1/platform/registry",
+    "GET /api/v1/platform/registry/gold",
     "GET /api/v1/platform/team",
     "POST /api/v1/platform/team",
     "POST /api/v1/team-authorizations",
