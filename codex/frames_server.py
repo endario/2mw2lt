@@ -60,9 +60,8 @@ ORPHAN_POLL = float(os.environ.get("STEERING_FRAMES_ORPHAN_POLL") or 30.0)
 
 FRAMES = {
     "name": "frames",
-    "description": "Read the steering frames waiting for this session, each with its daemon-written "
-                   "from: line. A frame is receipted once you have been given it whole, so run no ack "
-                   "for what it returns.",
+    "description": "Read the steering frames waiting for this session. A frame is receipted once "
+                   "you have been given it whole, so run no ack for what it returns.",
     "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
 }
 

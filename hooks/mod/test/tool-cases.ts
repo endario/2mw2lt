@@ -61,6 +61,7 @@ export const CASES: { table: 'seat' | 'timer'; tool: string; args: Record<string
   {"table": "seat", "tool": "nosuch", "args": {}, "expect": {"refused": "no seat tool nosuch"}},
   {"table": "timer", "tool": "timer_list", "args": {}, "expect": {"argv": ["list"]}},
   {"table": "timer", "tool": "timer_list", "args": {"limit": 5, "next": "cur-2"}, "expect": {"argv": ["list", "--limit", "5", "--next", "cur-2"]}},
+  {"table": "timer", "tool": "timer_list", "args": {"history": true}, "expect": {"argv": ["list", "--history"]}},
   {"table": "timer", "tool": "timer_read", "args": {"timer": "t1"}, "expect": {"argv": ["read", "t1"]}},
   {"table": "timer", "tool": "timer_lodge", "args": {"text": "Look at the round.\nThen merge.", "target": "self", "after_seconds": 1800}, "expect": {"argv": ["lodge", "--json-file", "-"], "stdin": "{\"text\":\"Look at the round.\\nThen merge.\",\"target\":{\"kind\":\"self\"},\"when\":{\"after_seconds\":1800}}"}},
   {"table": "timer", "tool": "timer_lodge", "args": {"text": "Check in.", "target": "session", "target_session": "violet", "at": "2026-12-09T08:00:00Z", "seat": true}, "expect": {"argv": ["lodge", "--json-file", "-", "--seat"], "stdin": "{\"text\":\"Check in.\",\"target\":{\"kind\":\"session\",\"session\":\"violet\"},\"when\":{\"at\":\"2026-12-09T08:00:00Z\"}}"}},

@@ -97,7 +97,7 @@ owner knows, end with no closing text on Claude Code. Where the harness requires
 empty final message, which Codex Desktop draws as no bubble at all, so a Codex turn with nothing to
 say ends with no text, not `NO_REPLY`. The Antigravity app refuses an empty final message and
 retries the model until it writes text, so an Antigravity turn with nothing to say ends with only
-`NO_REPLY`, which the app window shows as one line under the frame.
+`<!-- no reply -->`, a markdown comment the app window draws as nothing.
 
 **When connect's `plugin:` line ends `the plugin holds this session's stream, so arm no hold`, arm
 nothing here.** The plugin's module holds one stream for the life of the process and points at
@@ -751,8 +751,9 @@ The reply to a lodge is a **receipt** — the timer's id and revision — and a 
 answers anything. When the timer fires, the addressee's stream carries a frame with the exact
 firing text and a delivery id; it is answered (`timer_answer`) with that exact delivery id,
 `acted` or `considered` and a `because`, or snoozed (`timer_snooze`) at the revision the read
-named. `timer_cancel` ends one the same way. `timer_list`, `timer_read` and `timer_history`
-(under `timer.py <session> history <id>`) page what stands and what fired.
+named. `timer_cancel` ends one the same way. `timer_list` pages what stands; with `history` it
+also pages the settled timers after them. `timer_read` reads one timer, and `timer_history` (under
+`timer.py <session> history <id>`) pages what fired.
 
 This build takes `at` and `after_seconds` only. Cron, conditions, move and re-address are not
 implemented, and a body naming one is refused outright — never accepted and left inert.

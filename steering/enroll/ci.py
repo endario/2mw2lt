@@ -9,7 +9,8 @@ are refused. The tests your
 change touches you spot-run where you sit (a test file, a `-run` pattern, one guard); the pool
 takes the parts too wide for that and the guards your OS cannot run. `run --merge-scope` reads
 the branch's change from `main` and dispatches what the queue's own table names of the merge tier,
-with the parts that run the changed packages' nightly tests (documentation/ci/14 §7); it is refused
+with the parts that run the changed packages' nightly tests, and the merge group's checks on the head
+merged onto `main` (documentation/ci/14 §7); it is refused
 on a head without a passed 2mw2lt/review. Once per passed head,
 after `ship it` and never per round, the session dispatches the named parts that hold the
 guards its changed paths read, and that run passes before ready or merge (the owner, 2026-12-06;
@@ -230,6 +231,13 @@ def merge_scope(here: Path, at: str) -> tuple[bool, str]:
     return steering, " ".join(parts)
 
 
+def takes_checks(here: Path, at: str) -> bool:
+    """Whether the pushed head's workflow, which the run takes, declares the `checks` input."""
+    p = subprocess.run(["git", "-C", str(here), "show", f"{at}:.github/workflows/{WORKFLOW}"],
+                       capture_output=True, text=True, timeout=10)
+    return p.returncode == 0 and re.search(r"^      checks:$", p.stdout, re.M) is not None
+
+
 # A keyed send's dispatch record outlives its answer by a week: long enough for every retry, short
 # enough that a busy workspace keeps no unbounded pile (#9528).
 DISPATCH_KEEP = 7 * 86400
@@ -338,13 +346,16 @@ def dispatch_inputs(picked: dict, at: str, session: str, known: tuple[list[str],
         named.append("conformance")
     if picked.get("systemd") == "true":
         inputs["systemd"], named = "true", named + ["serve's fence on a real systemd"]
+    if picked.get("checks") == "true":
+        inputs["checks"], named = "true", named + ["the checks on its merge with main"]
     return inputs, named
 
 
 def nothing_to_run(picked: dict) -> bool:
     """Whether a dispatch's parts name nothing the workflow would run."""
     return (picked.get("shards", "none") == "none" and picked.get("chunks", "none") == "none"
-            and picked.get("conformance", "false") != "true" and picked.get("systemd") != "true")
+            and picked.get("conformance", "false") != "true" and picked.get("systemd") != "true"
+            and picked.get("checks") != "true")
 
 
 def main(argv: list[str]) -> int:
@@ -432,10 +443,12 @@ def run(ws: Path, here: Path, repo: str, session: str, flags, picked: dict, retr
                 return 1
             shards_owed = ["merge"] * steering + shards_owed
             chunks_owed = ["merge"] * bool(merge_parts) + chunks_owed
-            if not shards_owed and not chunks_owed and not conformance:
-                print("nothing this change touches runs in the merge tier or holds a nightly test; nothing to "
-                      "dispatch — the queue's group still runs the checks on its commits")
-                return 0
+            # A merge group runs the checks on every entry, so the merge scope does too (#12665), and a
+            # branch that cannot is told so rather than passed without them.
+            if not takes_checks(here, at):
+                print(f"not dispatched: {at[:12]}'s {WORKFLOW} predates the checks a merge scope runs: merge "
+                      "origin/main into the branch, push, carry the pass to that head, then dispatch", file=sys.stderr)
+                return 1
             held = review_passed(repo, at)
             if held is not None:
                 print(f"not dispatched: no passed {REVIEW} is established on {at[:12]} — {held}. The merge scope is "
@@ -446,7 +459,7 @@ def run(ws: Path, here: Path, repo: str, session: str, flags, picked: dict, retr
                 return 1
             picked = {"shards": ",".join(shards_owed) or "none",
                       "chunks": ",".join(chunks_owed) or "none",
-                      "conformance": "true" if conformance else "false"}
+                      "conformance": "true" if conformance else "false", "checks": "true"}
         shards, chunks = known_parts(here)
         try:
             inputs, named = dispatch_inputs(picked, at, session, (shards, chunks), merge_parts)

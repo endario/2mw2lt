@@ -551,14 +551,16 @@ def _own_key(*parts: str) -> str:
     return hashlib.sha256("\n".join(parts).encode()).hexdigest()[:32]
 
 
-def _paged(path: str, limit: int | None, after: str | None) -> str:
+def _paged(path: str, limit: int | None, after: str | None, extra: dict[str, str] | None = None) -> str:
     query = {k: v for k, v in (("limit", limit), ("next", after)) if v is not None}
+    query.update(extra or {})
     return path + ("?" + urllib.parse.urlencode(query) if query else "")
 
 
-def timer_list(token: str, limit: int | None = None, after: str | None = None) -> dict:
-    """The workspace's timers, a page of them. Raises `Refused` or `Unsent`."""
-    return get(_paged("/timers", limit, after), token)
+def timer_list(token: str, limit: int | None = None, after: str | None = None, history: bool = False) -> dict:
+    """The workspace's standing timers, a page of them; `history` adds the settled ones after
+    them. Raises `Refused` or `Unsent`."""
+    return get(_paged("/timers", limit, after, {"history": "true"} if history else None), token)
 
 
 def timer_read(token: str, timer: str) -> dict:

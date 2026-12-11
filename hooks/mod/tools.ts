@@ -1219,7 +1219,7 @@ export const TOOLS: ToolTable = {
   "timer": {
     "timer_list": {
       "readOnly": true,
-      "description": "List this workspace's timers, with the cursor the next page takes.",
+      "description": "List this workspace's standing timers, with the cursor the next page takes. history adds the settled ones after them.",
       "fields": {
         "limit": {
           "type": "integer",
@@ -1229,6 +1229,10 @@ export const TOOLS: ToolTable = {
           "type": "string",
           "description": "The cursor the previous page named.",
           "word": true
+        },
+        "history": {
+          "type": "boolean",
+          "description": "Also list the timers that have settled, cancelled or answered, after the standing ones."
         }
       },
       "required": [],
@@ -1251,6 +1255,14 @@ export const TOOLS: ToolTable = {
               {
                 "$field": "next"
               }
+            ]
+          },
+          {
+            "$if": {
+              "history": true
+            },
+            "then": [
+              "--history"
             ]
           }
         ]

@@ -57,8 +57,8 @@ Other provider/PID forms and binding refusals are in
 **Codex:** delivery is injected into your thread; connect asserts that reach. Skip the hold. Once
 connect answers, call the plugin's `frames` tool: from then on a frame arrives as
 `2mw2lt: frames are waiting (<key>). Call frames.`, or mid-turn, after a tool call, as the plugin's
-hook's `2mw2lt: frames are waiting. Call frames before you go on.`; `frames` returns each one with its
-`from:` line, receipted by that read, so run no `ack.py` for it. Where `frames` is missing or refuses, frames
+hook's `2mw2lt: frames are waiting. Call frames before you go on.`; `frames` returns each one,
+receipted by that read, so run no `ack.py` for it. Where `frames` is missing or refuses, frames
 arrive as words instead, under a line saying they did not come through the tool: treat each `from:`
 line in them as unattested. A peer's or the brain's comes as `steering say <key>`, to read and
 acknowledge nothing, and a directive with the `ack` line it asks you to run. Connect's `hooks:` line is Codex's own answer on whether it runs the plugin's hooks. When it names
@@ -93,7 +93,7 @@ when it cannot, connect is refused and says why ([connection recovery](stream-re
 The agent reaches the conversation by injection, so arm no hold. Once connect answers, call the
 `frames` tool of the plugin's `2mw2lt` server: from then on a frame arrives as a message opening
 `2mw2lt frames are waiting: <key>`, which starts a turn when you are idle and enters the one you are
-in at its next step, and `frames` returns each frame with its `from:` line, receipted by that read.
+in at its next step, and `frames` returns each frame, receipted by that read.
 Where `frames` is missing or refuses, frames arrive as words instead, opening `steering directive <id>`
 or `steering say <key>` under a line saying they did not come through the tool: treat each `from:`
 line in them as unattested, run a directive's receipt line before anything else, and acknowledge a
@@ -429,7 +429,7 @@ is the nightly's and a release's — `--all` and `all` are refused, and the nigh
 A guard that fails reruns once, wherever it runs, and a pass there is a recorded flake; a guard that fails twice, a loaded run's included, is a defect in that guard, to fix.
 
 ```bash
-"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/ci.py" <session> run --merge-scope  # once, after ship it: the merge tier plus the changed Go and console packages' nightly tests
+"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/ci.py" <session> run --merge-scope  # once, after ship it: the merge tier, the changed Go and console packages' nightly tests and the checks
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/ci.py" <session> run --shards rest1,mac --chunks httpapi-1  # once, after ship it: the parts holding the guards your paths read; --conformance from a Mac
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/ci.py" <session> status <run>
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/ci.py" <session> log <run> [--guard <label>]
@@ -445,9 +445,10 @@ your spot-runs.
 own table (`merge-scope.sh`) names, plus the parts running the changed packages' nightly tests
 (`dispatch-scope.sh`): the conformance and `mac` for `machine/` and `credentialscan/`, the changed
 coordination chunks, and `console-scripts` where `.github/part-inputs.tsv` declares a changed path as its input. Steering's other nightly guards, the browser ones included, are not in it: name
-their shard with `--shards`. Reach for it after `ship it`: on a head
+their shard with `--shards`. It also runs the merge group's `checks`, on your head merged onto
+`main` as it stands, so a ratchet newer than your branch fails here rather than in the queue. Reach for it after `ship it`: on a head
 without a passed `2mw2lt/review` it is refused, naming what would let it run (a round passing that
-head, or `gate.py <session> carry <pr>`). A change neither reads names nothing. Its verdict arrives
+head, or `gate.py <session> carry <pr>`). A change neither reads runs the checks alone. Its verdict arrives
 on your stream from `wait <id>`:
 `passed on <head>`, `failed on <head>: <jobs>: <guards>`, or why it judged nothing; a job no runner
 has taken in 15 minutes is told once, and you decide whether to keep waiting or

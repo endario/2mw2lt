@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """`timer.py <session> <action> …`: the brain's timers, on the session's own credential.
 
-Reads (`list`, `read`, `history`) page the workspace's timers; mutations (`lodge`, `cancel`,
+Reads (`list`, `read`, `history`) page the workspace's timers; `list --history` adds the settled
+ones after the standing. Mutations (`lodge`, `cancel`,
 `snooze`, `answer`) take the exact JSON the routes take, from a file or `-` for stdin, so no
 timer's text is ever passed through a shell. `--seat` sends a mutation on the seat's route at the
 generation this session holds, which conveys the holder's authority and nothing else: a session
@@ -162,6 +163,12 @@ def run(session: str, token: str, rest: list[str], retry: str | None, ws: Path |
             return error("timer", f"a {action} is a workspace read and takes no --seat")
         seat = True
         args.remove("--seat")
+    history = False
+    if "--history" in args:
+        if action != "list":
+            return error("timer", f"{action} takes no --history")
+        history = True
+        args.remove("--history")
     limit = after = None
     if "--limit" in args or "--next" in args:
         if action not in READS:
@@ -189,7 +196,7 @@ def run(session: str, token: str, rest: list[str], retry: str | None, ws: Path |
 
     key: str | None = retry
     if action in READS:
-        reads = {"list": lambda: session_routes.timer_list(token, limit, after),
+        reads = {"list": lambda: session_routes.timer_list(token, limit, after, history),
                  "read": lambda: session_routes.timer_read(token, args[0]),
                  "history": lambda: session_routes.timer_history(token, args[0], limit, after)}
         got = _said(reads[action], key)
@@ -258,7 +265,7 @@ def main(argv: list[str]) -> int:
     if not ack.valid_token(session) or session.startswith("-"):
         return error("timer", "timer requires a session name")
     for flag in rest:
-        if flag.startswith("--") and flag.split("=")[0] not in ("--json-file", "--retry", "--limit", "--next", "--seat"):
+        if flag.startswith("--") and flag.split("=")[0] not in ("--json-file", "--retry", "--limit", "--next", "--seat", "--history"):
             named = flag.split("=")[0]
             if named in ("--provider", "--provider-session", "--as", "--token"):
                 return error("timer", f"a timer goes on the enrolment's own credential: {named} names one, and none is taken")

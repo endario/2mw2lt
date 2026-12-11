@@ -814,17 +814,23 @@ test('a hold refused for good starts one turn saying the refusal, the remedy and
 })
 
 test('a contested stream keeps backing off however long each hold lasted, so two holders do not trade it every second', async ($, on) => {
-  const w = world(on, { rounds: [{ lines: [], code: 3, holdMs: 120_000 }, { lines: [], code: 3, holdMs: 120_000 }, { lines: [], code: 0, hold: never }] })
+  const holds = Array.from({ length: 30 }, () => ({ lines: [], code: 3, holdMs: 61_000 }))
+  const w = world(on, { agent: true, rounds: [...holds, { lines: [], code: 0, hold: never }] })
   await begin($)
   await w.clock.settle()
-  await w.clock.advance(120_000)
-  await w.clock.advance(1_000)
-  expect(w.spawns.length).toBe(2)
-  await w.clock.advance(120_000)
-  await w.clock.advance(1_500)
-  expect(w.spawns.length).toBe(2)                       // a hold that lasted earns no reset here
-  await w.clock.advance(1_000)
-  expect(w.spawns.length).toBe(3)
+  const waits: number[] = []
+  for (let i = 0; i < holds.length; i++) {
+    await w.clock.advance(61_000)
+    await w.clock.settle()
+    const shown = lastHold(w)
+    const waitMs = Math.round((shown.next_at - shown.at) * 1000)
+    waits.push(waitMs)
+    await w.clock.advance(waitMs)
+    await w.clock.settle()
+  }
+  expect(w.spawns.length).toBe(holds.length + 1)
+  // Each wait is drawn over a rung that doubles past the first; a reset to the first rung never waits past it.
+  expect(waits.slice(1).some(ms => ms > 1000)).toBe(true)
 })
 
 test('a hold that ends badly says why in the debug log, and one that broke its recording is held again', async ($, on) => {
@@ -1516,9 +1522,37 @@ test('a refusal a retry can outlive is recorded as retrying, with the attempt, t
   ] })
   await begin($)
   await w.clock.settle()
-  expect(lastHold(w)).toEqual({ state: 'retrying', attempt: 1, refusal: 'refused 403: incarnation-unobserved', at: 1000, next_at: 1001 })
+  expect(lastHold(w)).toMatchObject({ state: 'retrying', attempt: 1, refusal: 'refused 403: incarnation-unobserved', at: 1000 })
+  expect(lastHold(w).next_at).toBeGreaterThanOrEqual(1000)
+  expect(lastHold(w).next_at).toBeLessThanOrEqual(1001)
   await w.clock.advance(1_000)
   expect(w.spawns.length).toBe(2)
+})
+
+test('a retry sleeps the wait it shows the person, and each wait is drawn anew, so holds that ended together do not return together', async ($, on) => {
+  // A clean hold of over a minute resets the rung to its first step, 1 s, so each retry here is drawn over [0, 1 s).
+  const holds = Array.from({ length: 30 }, () => ({ lines: [], code: 0, holdMs: 61_000 }))
+  const w = world(on, { agent: true, rounds: [...holds, { lines: [], code: 0, hold: never }] })
+  await begin($)
+  await w.clock.settle()
+  const waits: number[] = []
+  for (let i = 0; i < holds.length; i++) {
+    await w.clock.advance(61_000)
+    await w.clock.settle()
+    const shown = lastHold(w)
+    const waitMs = Math.round((shown.next_at - shown.at) * 1000)
+    expect(waitMs).toBeGreaterThanOrEqual(0)
+    expect(waitMs).toBeLessThan(1000)
+    waits.push(waitMs)
+    if (waitMs > 0) {
+      await w.clock.advance(waitMs - 1)
+      expect(w.spawns.length).toBe(i + 1)
+    }
+    await w.clock.advance(1)
+    expect(w.spawns.length).toBe(i + 2)
+  }
+  // A fixed wait hands every retry the same instant; thirty draws over a second are not one value.
+  expect(new Set(waits).size).toBeGreaterThan(1)
 })
 
 test('a refusal no retry outlives stops the loop, records its remedy and tells the session once', async ($, on) => {

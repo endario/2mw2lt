@@ -574,9 +574,10 @@ def hand_over_tab(ws: Path, provider: str, psession: str, rid: str, pid: int, pr
     return None
 
 AGENT_PORT = os.environ.get("STEERING_AGENT_PORT") or "9990"
-# Seconds: past the agent's own wait for an uplink (UPLINK_WAIT) and for the orchestrator to answer
-# the reach it commits (COMMIT_WAIT), or a reach that landed is reported here as none (#1961).
-REACH_WAIT = 105.0
+# Seconds: past the agent's own wait for an uplink (UPLINK_WAIT), the draw it waits out after a
+# relink (holdReachPhase) and its wait for the orchestrator to answer the reach it commits
+# (COMMIT_WAIT), or a reach that landed is reported here as none (#1961).
+REACH_WAIT = 115.0
 
 
 RETRIES = 1        # #1690: one refused connection is not "no agent," it may be one mid-restart

@@ -1563,6 +1563,13 @@ StreamKeepalive = typing.TypedDict("StreamKeepalive", {
     "kind": "str",
 })
 
+# StreamRestart is the door's last word on a stream it ends because it is shutting down, to an agent
+# that asks for it (accepts=restart): draw the next reconnect from [0, SpreadMS) milliseconds.
+StreamRestart = typing.TypedDict("StreamRestart", {
+    "kind": "str",
+    "spread_ms": "int",
+})
+
 # StreamPolicy is the team's policy for the stream's machine (2395-machine-policy design, decision
 # 5): every machine key's effective value, and the version that names them, written when the stream
 # opens and again whenever the version moves. The agent answers it on POST …/agent/policy.
@@ -10717,10 +10724,10 @@ QUERY = {
     "GET /{team}/{workspace}/api/v1/sessions/{session}/history": {"before": None, "limit": None},
     "GET /{team}/{workspace}/api/v1/sessions/{session}/live": {"after": None},
     "GET /{team}/{workspace}/api/v1/snapshot": {"feed": None},
-    "GET /{team}/{workspace}/api/v1/timers": {"limit": None, "next": None},
+    "GET /{team}/{workspace}/api/v1/timers": {"limit": None, "next": None, "history": frozenset({"true"})},
     "GET /{team}/{workspace}/api/v1/timers/{timer}/firings": {"limit": None, "next": None},
     "GET /{team}/{workspace}/api/v1/work/regroups": {"state": frozenset({"pending"}), "limit": None},
-    "GET /{team}/{workspace}/steering/agent/stream": {"accepts": frozenset({"policy", "watch", "unwatch", "history", "keepalive", "ci", "gate-stop"})},
+    "GET /{team}/{workspace}/steering/agent/stream": {"accepts": frozenset({"policy", "watch", "unwatch", "history", "keepalive", "ci", "gate-stop", "restart"})},
 }
 
 

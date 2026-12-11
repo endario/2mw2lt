@@ -1452,10 +1452,12 @@ async function holdLoop($: EngineInterface, session: string, gen: number) {
     }
     if (code !== 1 && code !== 3 && now - began > 60_000) { wait = 1000; attempt = 0 }   // it held: this is no crash loop
     attempt++
-    hold = { state: 'retrying', attempt, at: now / 1000, next_at: (now + wait) / 1000,
+    // Full jitter over the rung: a fleet whose holds ended together returns spread across it, not at its edge.
+    const delay = Math.floor(Math.random() * wait)
+    hold = { state: 'retrying', attempt, at: now / 1000, next_at: (now + delay) / 1000,
       refusal: refused?.why ?? (code === 3 ? 'another hold took this stream' : `the hold ended (${code ?? 'broke'})`) }
     await claim($, true, ps).catch(() => undefined)
-    await new Promise<void>(resolve => { $.clock.after(wait, resolve) })
+    await new Promise<void>(resolve => { $.clock.after(delay, resolve) })
     wait = Math.min(wait * 2, 60_000)
   }
 }
