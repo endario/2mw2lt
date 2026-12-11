@@ -705,12 +705,17 @@ AccountBurnStated = typing.TypedDict("AccountBurnStated", {
 })
 
 # AccountMode is the body of POST /accounts/mode: how the account is spent in the team. Scope is a
-# burn's reach, named only with Burn; absent, a burn keeps the account's last reach.
+# burn's reach, named only with Burn; absent, a burn keeps the account's last reach. The seat speaks
+# it on the owner's ask, and then states it as it states a halt (#12595): Words, the owner's words as
+# the seat received them, and Channel, where and when they were given. The owner's own word carries
+# neither.
 AccountMode = typing.TypedDict("AccountMode", {
     "vendor": "str",
     "account_id": "str",
     "mode": "str",
     "scope": "typing.NotRequired[str | None]",
+    "words": "typing.NotRequired[str]",
+    "channel": "typing.NotRequired[str]",
 })
 
 # AccountModeStated answers with the mode the account is spent by now and the base mode a burn
@@ -1471,6 +1476,7 @@ SessionReading = typing.TypedDict("SessionReading", {
     "flight": "typing.NotRequired[ReadingFlight | None]",
     "capabilities": "typing.NotRequired[list[str] | None]",
     "commands_hash": "typing.NotRequired[str]",
+    "files_max": "typing.NotRequired[int]",
     "host": "typing.NotRequired[str]",
 })
 
@@ -6244,6 +6250,7 @@ MovingSession = typing.TypedDict("MovingSession", {
     "context": "SessionContext | None",
     "cards": "list[MovingCard] | None",
     "capabilities": "list[str] | None",
+    "files_max": "typing.NotRequired[int | None]",
 })
 
 # MovingSessionAccount names the account a session spends, as MovingAccount names one.
@@ -8113,6 +8120,7 @@ SessionVitals = typing.TypedDict("SessionVitals", {
     "step_at": "str | None",
     "steps": "bool",
     "overflow_at": "str | None",
+    "files_max": "typing.NotRequired[int | None]",
     "live_until": "str",
 })
 
@@ -10195,6 +10203,7 @@ WorkerCensusBody = typing.TypedDict("WorkerCensusBody", {
     "spends": "typing.NotRequired[list[HarnessSpend] | None]",
     "harness_commands": "typing.NotRequired[dict[str, str]]",
     "harness_models": "typing.NotRequired[dict[str, dict[str, list[str] | None] | None]]",
+    "harness_levels": "typing.NotRequired[dict[str, dict[str, dict[str, list[str] | None] | None] | None]]",
     "launches": "typing.NotRequired[list[str] | None]",
     "fresh_proofs": "typing.NotRequired[list[str] | None]",
     "harness_preferences": "typing.NotRequired[dict[str, str]]",

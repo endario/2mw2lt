@@ -278,6 +278,56 @@ def _claude_pid(psession: str) -> int | None:
 IDENTITY = json.loads((Path(__file__).resolve().parent / "harness_identity.json").read_text())["harnesses"]
 
 
+# Why a harness's variable no row vouches for still stands beside another harness's claim, by how the
+# walk of this process's ancestry ended (`runtime_id.ancestry`); one read to launchd or init stands
+# for nothing.
+ANCESTRY_UNREAD = {"unread": "a parent along this process's ancestry could not be read",
+                   "outside": "a parent along this process's ancestry is outside its namespace",
+                   "cycle": "this process's ancestry loops back on itself",
+                   "limit": "this process's ancestry runs deeper than the walk reads"}
+# Why a row along it left the variable standing, by `runtime_id.serving_row`'s answer, and why no
+# row's absence is evidence where the registry could not be placed (`_registry`).
+ROW_UNREAD = {"unreadable": "{name}'s registry row for a process along this process's ancestry could not be read",
+              "malformed": "{name}'s registry row for a process along this process's ancestry is malformed",
+              "stale": "{name}'s registry row for a process along this process's ancestry is an earlier process's",
+              "unborn": "the start of a process along this process's ancestry could not be read",
+              "homeless": "{name}'s registry could not be placed: this process's account home is unknown",
+              "relative": "{name}'s registry could not be placed: its configuration directory is not an absolute path",
+              "missing": "{name}'s registry directory could not be read"}
+
+
+def _account_home() -> str:
+    """This process's account home as Go's `thisProcess` reads it: HOME where it is set and not
+    empty, else the account's passwd entry; "" where neither says."""
+    home = os.environ.get("HOME", "")
+    if home:
+        return home
+    try:
+        import pwd
+        return pwd.getpwuid(os.getuid()).pw_dir
+    except (ImportError, KeyError):
+        return ""
+
+
+def _registry(name: str, rows: str) -> tuple[Path, str]:
+    """Where harness `name` keeps its session rows, and why a row's absence there is no evidence,
+    "" where it is: the home is unknown, the directory is relative, so under whatever directory this
+    process runs in, or it is no directory this can read, a dangling link among them (#12752). A row
+    found there still vouches for its session."""
+    h = HARNESSES[name]
+    moved = os.environ.get(h.config_env, "").strip() if h.config_env else ""
+    bound = h.session_config() if h.session_config is not None else None
+    home = _account_home()
+    under = (bound or (Path(moved) if moved else Path(home) / h.config)) / rows
+    if bound is None and not moved and not home:
+        return under, "homeless"
+    if not under.is_absolute():
+        return under, "relative"
+    if not under.is_dir():
+        return under, "missing"
+    return under, ""
+
+
 def _session_of(name: str):
     """The reader of the session `name`'s process is, as its declaration says, or None for a
     harness that says no process is its session.
@@ -291,25 +341,38 @@ def _session_of(name: str):
     if not names and not binding:
         return None
 
-    def claim() -> tuple[str | None, bool]:
-        """The session, and whether it is only this harness's variable with no row of its own
-        vouching for it: an echo, as ZCode 3.18 exports CLAUDE_CODE_SESSION_ID set to its own id,
-        and the agy CLI the app's ANTIGRAVITY_CONVERSATION_ID set to its host's session."""
+    def claim() -> tuple[str | None, bool, str | None]:
+        """The session; whether it is only this harness's variable with no row of its own vouching
+        for it: an echo, as ZCode 3.18 exports CLAUDE_CODE_SESSION_ID set to its own id, and the agy
+        CLI the app's ANTIGRAVITY_CONVERSATION_ID set to its host's session; and, for a harness that
+        keeps rows, why its variable stands beside another harness's claim, "" where it does not:
+        every forebear was read to launchd or init and none, init among them, has a row in a registry
+        this could place, so it came from a session this process does not run under (#12752)."""
         named = _env(*names)() if names else None
         if named is not None and rows:
-            under = HARNESSES[name].config_dir() / rows
-            for pid in runtime_id.ancestor_pids():
-                sid = runtime_id.serving_session(pid, under)
+            under, unplaced = _registry(name, rows)
+            chain, end = runtime_id.ancestry()
+            # A walk read to the root ends at init, which in a container may be a harness itself.
+            unread = ""
+            for pid in (chain + [1] if end == "root" else chain):
+                sid, why = runtime_id.serving_row(pid, under)
                 if sid is not None:
-                    return sid, False
-            return named, True
+                    return sid, False, f"a live {name} session's row along this process's ancestry names its session"
+                if why != "absent":
+                    unread = unread or why
+            if unread:
+                return named, True, ROW_UNREAD[unread].format(name=name)
+            if end != "root" or not unplaced:
+                return named, True, ANCESTRY_UNREAD.get(end, "")
+            return named, True, ROW_UNREAD[unplaced].format(name=name)
         if named is not None or not binding:
-            return named, named is not None
-        return _BINDINGS[binding](), False
+            return named, named is not None, None
+        return _BINDINGS[binding](), False, None
 
     def read() -> str | None:
         return claim()[0]
     read.names = names
+    read.rows = bool(rows)
     read.claim = claim
     return read
 
@@ -455,8 +518,13 @@ def _codex_workspace(fd: int, _rel: Path, workspace: str) -> str | None:
     return None
 
 
-# Why the last binding read inside a zcode session answered nothing, for the caller to report.
+# Why the last binding read inside a zcode session answered nothing, for the caller to report, and
+# which check said so in fixed words, for a log to keep.
 zcode_unbound: str | None = None
+zcode_unbound_reason = ""
+
+
+ZCODE_ENTRY = "ZCODE_APP_CLI_ENTRY"
 
 
 def _zcode_binding() -> dict | None:
@@ -464,9 +532,9 @@ def _zcode_binding() -> dict | None:
 
     The runtime exports `ZCODE_APP_CLI_ENTRY` to its tool children (measured 2026-10-14), so its
     absence says this is no zcode session without walking a process chain."""
-    global zcode_unbound
-    zcode_unbound = None
-    if not os.environ.get("ZCODE_APP_CLI_ENTRY"):
+    global zcode_unbound, zcode_unbound_reason
+    zcode_unbound, zcode_unbound_reason = None, ""
+    if not os.environ.get(ZCODE_ENTRY):
         return None
     import zcode_binding
     from local_workspace import workspace_root
@@ -475,19 +543,28 @@ def _zcode_binding() -> dict | None:
     except subprocess.TimeoutExpired as why:
         zcode_unbound = (f"its workspace lookup took longer than {why.timeout:g}s; the machine is busy, "
                          "so run it again")
+        zcode_unbound_reason = "its workspace lookup timed out"
         return None
     except subprocess.CalledProcessError as why:
         zcode_unbound = ("its workspace lookup failed outside a readable checkout; run the session's hooks "
                          "from the workspace they serve")
+        zcode_unbound_reason = f"its workspace lookup failed (exit {why.returncode})"
         return None
-    except (zcode_binding.Refused, OSError, RuntimeError) as why:
+    except zcode_binding.Refused as why:
+        zcode_unbound, zcode_unbound_reason = str(why), why.reason or "its binding could not be resolved"
+        return None
+    except OSError as why:
         zcode_unbound = str(why)
+        zcode_unbound_reason = f"its workspace could not be read ({_errno_name(why)})"
+        return None
+    except RuntimeError as why:
+        zcode_unbound, zcode_unbound_reason = str(why), "its binding could not be resolved"
         return None
 
 
 def zcode_binding_refusal() -> str | None:
     """Why this zcode tool child's binding cannot be read, or None outside one or when it can."""
-    if not os.environ.get("ZCODE_APP_CLI_ENTRY"):
+    if not os.environ.get(ZCODE_ENTRY):
         return None
     _zcode_binding()
     return zcode_unbound
@@ -589,8 +666,18 @@ def _agy_cli_process(argv: list[str]) -> str | None:
     return "worker" if acp and account else None
 
 
+def _errno_name(why: OSError) -> str:
+    from local_workspace import errno_name
+    return errno_name(why)
+
+
 class _HostRecordUnreadable(Exception):
-    """Host records that cannot be read, where the one naming this process may be among them."""
+    """Host records that cannot be read, where the one naming this process may be among them, with
+    which read failed in fixed words."""
+
+    def __init__(self, message: str, reason: str):
+        super().__init__(message)
+        self.reason = reason
 
 
 def _agy_cli_record(pid: int, birth: str) -> str | None:
@@ -604,10 +691,12 @@ def _agy_cli_record(pid: int, birth: str) -> str | None:
     except FileNotFoundError:
         return None
     except OSError as why:
-        raise _HostRecordUnreadable(f"the ACP hosts' records cannot be listed: {why}") from why
+        raise _HostRecordUnreadable(f"the ACP hosts' records cannot be listed: {why}",
+                                    f"its ACP hosts' records cannot be listed ({_errno_name(why)})") from why
     if len(states) > CENSUS_REGISTRY_LIMIT:
         raise _HostRecordUnreadable(f"more than {CENSUS_REGISTRY_LIMIT} ACP host states are kept, and the "
-                                    "one naming this process may be past them")
+                                    "one naming this process may be past them",
+                                    "more ACP host states are kept than a read opens")
     for state in states:
         path = state / "record.json"
         try:
@@ -615,21 +704,26 @@ def _agy_cli_record(pid: int, birth: str) -> str | None:
         except FileNotFoundError:
             continue
         except OSError as why:
-            raise _HostRecordUnreadable(f"the ACP host record {path} cannot be read: {why}") from why
+            raise _HostRecordUnreadable(f"the ACP host record {path} cannot be read: {why}",
+                                        f"an ACP host record cannot be read ({_errno_name(why)})") from why
         if len(raw) > CENSUS_RECORD_BYTES:
-            raise _HostRecordUnreadable(f"the ACP host record {path} is larger than {CENSUS_RECORD_BYTES} bytes")
+            raise _HostRecordUnreadable(f"the ACP host record {path} is larger than {CENSUS_RECORD_BYTES} bytes",
+                                        "an ACP host record is larger than a read takes")
         try:
             rec = json.loads(raw)
         except ValueError as why:
-            raise _HostRecordUnreadable(f"the ACP host record {path} is malformed: {why}") from why
+            raise _HostRecordUnreadable(f"the ACP host record {path} is malformed: {why}",
+                                        "an ACP host record is malformed") from why
         if (isinstance(rec, dict) and rec.get("agent_pid") == pid and rec.get("agent_birth") == birth
                 and isinstance(rec.get("session"), str) and rec["session"]):
             return rec["session"]
     return None
 
 
-# Why the last host record read under a hosted `agy acp` answered nothing, for the caller to report.
+# Why the last host record read under a hosted `agy acp` answered nothing, for the caller to report, and
+# which check said so in fixed words, for a log to keep.
 agy_cli_unbound: str | None = None
+agy_cli_unbound_reason = ""
 
 
 def _agy_cli_host() -> tuple[int, str, str] | None:
@@ -638,8 +732,8 @@ def _agy_cli_host() -> tuple[int, str, str] | None:
     state and a host record names it by its pid and birth. A record naming a dead or reborn pid
     names nothing, as `_devin_lock_names` rules, and the walk stops at the nearest `agy acp`
     (12414-agy-cli-worker design §4.1). Records that cannot be read leave why in agy_cli_unbound."""
-    global agy_cli_unbound
-    agy_cli_unbound = None
+    global agy_cli_unbound, agy_cli_unbound_reason
+    agy_cli_unbound, agy_cli_unbound_reason = None, ""
     for pid in runtime_id.ancestor_pids():
         argv = runtime_id.process_argv(pid)
         acp, account = _agy_acp(argv) if argv else (False, None)
@@ -651,7 +745,7 @@ def _agy_cli_host() -> tuple[int, str, str] | None:
         try:
             session = _agy_cli_record(pid, birth)
         except _HostRecordUnreadable as why:
-            agy_cli_unbound = str(why)
+            agy_cli_unbound, agy_cli_unbound_reason = str(why), why.reason
             return None
         return (pid, session, str(Path.home() / _AGY_CLI_ROOT / account)) if session else None
     return None
@@ -1105,35 +1199,49 @@ def here() -> list[Harness]:
     inherited variable names it only where none does. A variable no row vouches for that names the
     session another harness answers is that harness's echo, not a second session: ZCode 3.18 exports
     CLAUDE_CODE_SESSION_ID set to its own id, and the agy CLI the app's ANTIGRAVITY_CONVERSATION_ID
-    set to the session its host record names. A sandboxed launch's cage lists no process to claim
-    from: it is the harness whose runtime its agent witnessed."""
+    set to the session its host record names. Where the ancestry was read whole and no row vouches
+    for such a variable, it was inherited from a session this process does not run under, and another
+    harness's claim answers over it. A sandboxed launch's cage lists no process to claim from: it is
+    the harness whose runtime its agent witnessed."""
     if bearer_file.launched():
         return _placed_harness()
-    claims = [(h, *getattr(h.session_id, "claim", lambda: (h.session_id(), False))())
+    global contested_why
+    contested_why = ""
+    claims = [(h, *getattr(h.session_id, "claim", lambda: (h.session_id(), False, None))())
               for h in HARNESSES.values() if h.exports]
     claims = [c for c in claims if c[1] is not None]
-    vouched = {sid for _, sid, echo in claims if not echo}
+    inherited = [c for c in claims if c[3] == ""]
+    if inherited and len(inherited) < len(claims):
+        # A variable of a harness that keeps rows, which no row along an ancestry read whole to
+        # launchd vouches for, came from a session this process does not run under: an app started
+        # from a Claude session's shell hands its processes that session's variable (#12752).
+        claims = [c for c in claims if c[3] != ""]
+    vouched = {sid for _, sid, echo, _ in claims if not echo}
     if len(claims) > 1:
         # Another harness's session id echoed in this harness's variable is that session, not a
         # second one: two different sessions answering still refuse.
         claims = [c for c in claims if not (c[2] and c[1] in vouched)]
-    return [h for h, _, _ in claims]
+    if len(claims) > 1:
+        contested_why = next((c[3] for c in claims if c[3]), "")
+    return [h for h, _, _, _ in claims]
 
 
 def _placed_harness() -> list[Harness]:
     """The harness of the process a sandboxed launch's agent placed, or none, saying why in
     `launch_unplaced`. A session nested in the launch is told apart only by a session variable it
     exports: one of a harness that exports none is taken for the launch's."""
-    global launch_unplaced
+    global launch_unplaced, launch_unplaced_reason
     from local_workspace import launch_process
     try:
         placed = launch_process()
     except OSError as why:
         launch_unplaced = str(why)
+        launch_unplaced_reason = getattr(why, "reason", "") or f"its placement could not be read ({_errno_name(why)})"
         return []
     h = of_runtime(placed.get("runtime"))
     if h is None:
         launch_unplaced = "its agent placed a runtime no registered harness names"
+        launch_unplaced_reason = launch_unplaced
         return []
     # A session started inside the launch inherits its bearer, and exports a session of its own the
     # agent never enrolled: it is not the launch's, and the cage cannot tell which it is.
@@ -1144,15 +1252,31 @@ def _placed_harness() -> list[Harness]:
             if exported and exported != enrolled:
                 launch_unplaced = (f"{name} names session {exported}, not the launch's {enrolled}: a session "
                                    "started inside a sandboxed launch is not the launch's")
+                launch_unplaced_reason = f"{name} names a session other than the launch's"
                 return []
     return [h]
 
 
 launch_unplaced = ""
+launch_unplaced_reason = ""   # which check left it unplaced, in fixed words, for a log to keep
+contested_why = ""   # why `here` left more than one claim standing, where a walk could say
+
+
+def contention(found: list[Harness]) -> str:
+    """The refusal of a process more than one harness claims: their names, and why `here` could set
+    none aside where a walk could say."""
+    return ("more than one harness says this is its session (" + ", ".join(h.provider for h in found) + ")"
+            + (f": {contested_why}" if contested_why else ""))
 
 
 class NotIdentified(Exception):
-    """Why no one harness says which session this process is."""
+    """Why no one harness says which session this process is. `reason` says it in the registry's own
+    words, harness names and fixed text, never a value read from the environment or a record, so it
+    may be kept where the message may not."""
+
+    def __init__(self, message: str, reason: str = ""):
+        super().__init__(message)
+        self.reason = reason
 
 
 class Unclaimed(NotIdentified):
@@ -1166,16 +1290,19 @@ def identify() -> Harness:
     if zcode_unbound:
         # The binding may be the one that says which session this is, so no other harness's
         # claim stands over it.
-        raise NotIdentified(f"this zcode session names no session: {zcode_unbound}")
+        raise NotIdentified(f"this zcode session names no session: {zcode_unbound}",
+                            f"this zcode session names no session: {zcode_unbound_reason}")
     if agy_cli_unbound:
         # As zcode's: the record that cannot be read may be the one naming this session, so the
         # app's variable does not answer for it.
-        raise NotIdentified(f"this antigravity-cli session names no session: {agy_cli_unbound}")
+        raise NotIdentified(f"this antigravity-cli session names no session: {agy_cli_unbound}",
+                            f"this antigravity-cli session names no session: {agy_cli_unbound_reason}")
     if len(found) > 1:
-        raise NotIdentified("more than one harness says this is its session ("
-                            + ", ".join(h.provider for h in found) + ")")
+        said = contention(found)
+        raise NotIdentified(said, said)
     if not found and launch_unplaced:
-        raise NotIdentified(f"this sandboxed launch's harness is unknown: {launch_unplaced}")
+        raise NotIdentified(f"this sandboxed launch's harness is unknown: {launch_unplaced}",
+                            f"this sandboxed launch's harness is unknown: {launch_unplaced_reason}")
     if not found:
         raise Unclaimed(f"process {os.getpid()} ({Path(sys.argv[0]).name or sys.executable}) is no "
                         f"registered harness's session: none of {', '.join(PROVIDERS)} says so")
@@ -1188,9 +1315,10 @@ def of_runtime(runtime: str | None) -> Harness | None:
     return of((runtime or "").split(":", 1)[0] or None)
 
 
-# Every variable by which a process says it is some harness's session; a child that speaks as a
-# session it names in full is started without them, or `speaking_as` meets two identities.
-IDENTITY_ENV = (*(n for h in HARNESSES.values() for n in getattr(h.session_id, "names", ())), "CLAUDE_PID")
+# The variables by which `speaking_as` reads a process as some harness's session; a child that
+# speaks as a session it names in full is started without them, or it meets two identities.
+IDENTITY_ENV = (*(n for h in HARNESSES.values() for n in getattr(h.session_id, "names", ())), "CLAUDE_PID",
+                ZCODE_ENTRY)
 PROVIDERS = tuple(HARNESSES)       # every provider this machine answers for, and the only list of them
 if PROVIDERS != tuple(e["name"] for e in IDENTITY):
     raise ImportError(f"harness_identity.json declares {[e['name'] for e in IDENTITY]}, not {list(PROVIDERS)}")

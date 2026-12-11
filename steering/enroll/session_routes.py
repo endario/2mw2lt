@@ -1418,6 +1418,19 @@ def seat_peak_override(session: str, token: str, verb: str, body: dict, key: str
     return f"peak override: {o['vendor']} {o['work']} until {o['until'][11:16]} UTC: {o['why']}"
 
 
+def seat_spend_mode(session: str, token: str, body: dict, key: str) -> str:
+    """The holder sets how an account is spent in the team (`POST /accounts/mode`, doc 230 D2) on the
+    owner's ask, keyed by the line's own key so a rerun after a lost answer is answered from the first.
+    Go keeps it as the seat's act with the owner's words (#12595). Under the owner's live burn the word
+    sets the base the burn returns to, and the burn runs on. Raises `NotSeated`, `Refused` or `Unsent`."""
+    seat_generation(session, token)
+    answer = write("/accounts/mode", body, key, SESSION_CARRIER, token)
+    said = f"spend mode: {answer['vendor']} {body['account_id']} ({answer['account_id']}) is {answer['base_mode']}"
+    if answer.get("mode") == "burn" and answer.get("burn_by"):
+        said += f", under the owner's burn until {answer['burn_by'][:16].replace('T', ' ')} UTC, which returns it to that"
+    return said
+
+
 def seat_regroup(session: str, token: str, reason: str, request: str, key: str) -> str:
     """The holder asks for a regroup by hand (`POST /sessions/{session}/regroups`). `request` names
     the invocation, so a resend under it returns the regroup the first raised or joined. Raises

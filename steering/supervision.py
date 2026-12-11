@@ -81,15 +81,22 @@ def _version(v: str) -> tuple[int, ...]:
 
 
 def _cut(text: object) -> bool:
-    """Whether `head` would leave any of this behind."""
-    return isinstance(text, str) and len(text.encode()) > HEAD_BYTES
+    """Whether `head` leaves any of this behind: text longer than HEAD_BYTES, or text it cannot encode."""
+    if not isinstance(text, str):
+        return False
+    try:
+        return len(text.encode()) > HEAD_BYTES
+    except UnicodeEncodeError:
+        return True
 
 
 def head(text: object) -> str | None:
-    if not isinstance(text, str) or not text:
+    """text whole when it fits HEAD_BYTES, else None: withheld, never cut (#12513). The rules that scan
+    it downstream match a credential whole, and a cut can end inside one, leaving its first characters
+    past every rule. Text that cannot be encoded is withheld too, and the observation still stands."""
+    if not isinstance(text, str) or not text or _cut(text):
         return None
-    b = text.encode()[:HEAD_BYTES]
-    return b.decode(errors="ignore")
+    return text
 
 
 def ask(tool_name: object, tool_input: object) -> dict | None:
@@ -108,7 +115,7 @@ def ask(tool_name: object, tool_input: object) -> dict | None:
         options = q.get("options") if isinstance(q.get("options"), list) else []
         named = [o["label"] for o in options
                  if isinstance(o, dict) and isinstance(o.get("label"), str) and o["label"]]
-        labels = [head(label) for label in named[:ASK_OPTIONS]]
+        labels = [head(label) or "" for label in named[:ASK_OPTIONS]]
         out = {"ask": head(text)} if isinstance(text, str) and text else {}
         if labels:
             out["options"] = labels

@@ -54,6 +54,13 @@ Other provider/PID forms and binding refusals are in
 
 ## Keep your reach open
 
+A plugin's wake that points at your frames carries none: a pointer such as
+`Call mcp__2mw2lt__frames.`, `2mw2lt: frames are waiting (<key>). Call frames.` or
+`2mw2lt frames are waiting: <key>`, or a `steering wake` that names the frames tool. Call that tool and
+act on what it returns. If a hook timeout refuses the call, call it again rather than ending the turn.
+When nothing it returned needs anyone, end the turn with no text, or with only `NO_REPLY` where your
+harness must end a turn with text (Antigravity: `<!-- no reply -->`).
+
 **Codex:** delivery is injected into your thread; connect asserts that reach. Skip the hold. Once
 connect answers, call the plugin's `frames` tool: from then on a frame arrives as
 `2mw2lt: frames are waiting (<key>). Call frames.`, or mid-turn, after a tool call, as the plugin's

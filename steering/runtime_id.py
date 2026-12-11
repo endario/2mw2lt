@@ -4,6 +4,7 @@ import ctypes
 import ctypes.util
 import hashlib
 import json
+import math
 import os
 import time
 import re
@@ -389,44 +390,149 @@ def registered_session(pid: int) -> str | None:
     return None
 
 
-def ancestor_pids(limit: int = 16) -> list[int]:
-    """This process and its forebears, nearest first, along the kernel's own parentage
-    (`parent_of`). The first Claude process among them — the one a registry row names — is the
+def ancestry(limit: int = 16) -> tuple[list[int], str]:
+    """This process and up to `limit` of its forebears, nearest first, along the kernel's own
+    parentage (`parent_of`), and why the walk stopped: "root" where the last one's parent is launchd
+    or init, so every forebear was read; "unread" at a parent no call could read; "outside" at a
+    parent outside this process's namespace (0); "cycle" at a parent already walked; "limit" where
+    the chain runs deeper than the walk. Go's `proc.Ancestry` walks the same edges, its hops this
+    limit plus one. The first Claude process among them — the one a registry row names — is the
     session this process hangs off, where the environment it inherited cannot say (#6500)."""
     out = [os.getpid()]
-    for _ in range(limit):
+    while True:
         parent = parent_of(out[-1])
-        if parent is None or parent <= 1 or parent in out:
-            break
+        if parent == 1:
+            return out, "root"
+        if parent is None:
+            return out, "unread"
+        if parent <= 0:
+            return out, "outside"
+        if parent in out:
+            return out, "cycle"
+        if len(out) > limit:
+            return out, "limit"
         out.append(parent)
-    return out
+
+
+def ancestor_pids(limit: int = 16) -> list[int]:
+    """This process and its forebears, nearest first (`ancestry`)."""
+    return ancestry(limit)[0]
+
+
+# The largest registry row read, as the Go census's `recordBytes`, and the deepest nesting it may hold.
+ROW_BYTES = 65536
+ROW_DEPTH = 32
+# The two fields a row is read by, in the one grammar Go's `readRow` takes too (#12752): a session id,
+# and the process's start as boot ticks or as `ps -o lstart` prints it.
+_ROW_SESSION = re.compile(r"[0-9A-Za-z][0-9A-Za-z._:-]{0,255}")
+_ROW_TICKS = re.compile(r"[0-9]{1,20}")
+_ROW_LSTART = re.compile(r"[A-Z][a-z]{2} [A-Z][a-z]{2} {1,2}[0-9]{1,2} [0-9]{2}:[0-9]{2}:[0-9]{2} [1-9][0-9]{3}")
+
+
+def _no_constant(name: str):
+    raise ValueError(f"{name} is not JSON")
+
+
+def _row_depth(raw: bytes) -> int:
+    """The deepest nesting of arrays and objects in `raw`, outside its strings."""
+    depth = deepest = 0
+    inside = escaped = False
+    for b in raw:
+        if inside:
+            if escaped:
+                escaped = False
+            elif b == 0x5C:
+                escaped = True
+            elif b == 0x22:
+                inside = False
+        elif b == 0x22:
+            inside = True
+        elif b in (0x5B, 0x7B):
+            depth += 1
+            deepest = max(deepest, depth)
+        elif b in (0x5D, 0x7D):
+            depth -= 1
+    return deepest
+
+
+def row_reading(raw: bytes, pid: int, epoch, ticks) -> tuple[str | None, str]:
+    """The session a Claude registry row's bytes say `pid` serves, and why none where it names none:
+    "stale" for a whole row for an earlier process at that pid, "malformed" for anything that is not
+    a whole row for it, "unborn" where the process's start cannot be read. `epoch` and `ticks` read
+    the live process's start, as `started_epoch` and `boot_ticks` do. Go's `readRow` reads the same
+    bytes to the same answer: `machine/internal/workers/testdata/claude_rows.json` holds both to it.
+
+    A whole row is UTF-8 JSON of at most `ROW_BYTES`, nested at most `ROW_DEPTH` deep, with no NaN or
+    Infinity: an object whose integer `pid` is this one, whose `sessionId` and `procStart` fit their
+    grammar, and whose ticks fit 64 bits."""
+    if len(raw) > ROW_BYTES:
+        return None, "malformed"
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return None, "malformed"
+    if _row_depth(raw) > ROW_DEPTH:
+        return None, "malformed"
+    try:
+        row = json.loads(text, parse_constant=_no_constant, parse_int=lambda s: int(s) if len(s) <= 20 else None)
+    except ValueError:
+        return None, "malformed"
+    if not isinstance(row, dict):
+        return None, "malformed"
+    owner, sid, start = row.get("pid"), row.get("sessionId"), row.get("procStart")
+    if type(owner) is not int or owner != pid or not isinstance(sid, str) or not _ROW_SESSION.fullmatch(sid) \
+            or not isinstance(start, str):
+        return None, "malformed"
+    if _ROW_TICKS.fullmatch(start):
+        if int(start) >= 2 ** 64:
+            return None, "malformed"
+        now = ticks()
+        if now is None:
+            return None, "unborn"
+        return (sid, "") if now == start else (None, "stale")
+    if not _ROW_LSTART.fullmatch(start):
+        return None, "malformed"
+    try:
+        from datetime import datetime, timezone
+        when = datetime.strptime(" ".join(start.split()), "%a %b %d %H:%M:%S %Y") \
+            .replace(tzinfo=timezone.utc).timestamp()
+    except (ValueError, OverflowError):
+        return None, "malformed"
+    born = epoch()
+    if born is None:
+        return None, "unborn"
+    return (sid, "") if math.floor(born) == int(when) else (None, "stale")
+
+
+def _epoch_of(pid: int) -> float | None:
+    try:
+        return started_epoch(pid)
+    except OSError:
+        return None
+
+
+def serving_row(pid: int, sessions: Path) -> tuple[str | None, str]:
+    """The session Claude's own registry says `pid` serves, under the one home `sessions` names,
+    when the live process at that pid started when the row says it did, and why none where it
+    names none: "absent" where no row is, "unreadable" where a row is and no read returned it, a
+    dangling link among them, or `row_reading`'s why for the row read.
+
+    One home, where `registered_session` spans them all: this answers whose process this is, and
+    another account's row must not answer for it."""
+    path = sessions / f"{pid}.json"
+    try:
+        with open(path, "rb") as f:
+            raw = f.read(ROW_BYTES + 1)
+    except FileNotFoundError:
+        return None, ("unreadable" if os.path.lexists(path) else "absent")
+    except OSError:
+        return None, "unreadable"
+    return row_reading(raw, pid, lambda: _epoch_of(pid), lambda: boot_ticks(pid))
 
 
 def serving_session(pid: int, sessions: Path) -> str | None:
-    """The session Claude's own registry says `pid` serves, under the one home `sessions` names,
-    when the live process at that pid started when the row says it did — a `procStart` that does
-    not match is a pid the kernel reused, and it names no live session. None where that home
-    holds no vouched row.
-
-    One home, where `registered_session` spans them all: this answers whose process this is, and
-    another account's row must not answer for it. The row's two `procStart` forms are read as the
-    census reads them (`_claude_live_workers`)."""
-    try:
-        row = json.loads((sessions / f"{pid}.json").read_text())
-    except (OSError, ValueError):
-        return None
-    sid, start = row.get("sessionId"), row.get("procStart")
-    if not isinstance(sid, str) or not sid or not isinstance(start, str) or not start:
-        return None
-    if start.isascii() and start.isdigit():
-        return sid if boot_ticks(pid) == start else None
-    try:
-        from datetime import datetime, timezone
-        when = datetime.strptime(start, "%a %b %d %H:%M:%S %Y").replace(tzinfo=timezone.utc).timestamp()
-        epoch = started_epoch(pid)
-    except (ValueError, OverflowError, OSError):
-        return None
-    return sid if epoch is not None and int(epoch) == int(when) else None
+    """The session `serving_row` reads, None where that home holds no vouched row."""
+    return serving_row(pid, sessions)[0]
 
 
 def claude_pid(psession: str | None = None, timeout: float = 1.0) -> int | None:

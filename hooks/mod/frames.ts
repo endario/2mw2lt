@@ -4,10 +4,10 @@
 // Spelled with its extension: the console's tests load this file under Node, which resolves no bare import.
 import { TOOLS } from './tools.ts'
 
-export type Line = { id: string | null; seq?: number; kind: string; wakes: boolean; inform?: boolean; hold?: string; session?: string; why?: string; retry?: boolean; remedy?: string }
+export type Line = { id: string | null; seq?: number; kind: string; wakes: boolean; inform?: boolean; hold?: string; session?: string; why?: string; retry?: boolean; remedy?: string; superseded?: boolean }
 
 export const POINTER_TOOL = 'mcp__2mw2lt__frames'
-export const POINTER = `Call ${POINTER_TOOL}.\nIf a hook timeout refuses the call, retry it rather than ending the turn.`
+export const POINTER = `Call ${POINTER_TOOL}.`
 export const CHECKPOINT = 'Compaction is near. Write your checkpoint with mcp__2mw2lt__checkpoint now.'
 export const FLOOR = [2, 1, 289] as const
 

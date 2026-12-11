@@ -49,6 +49,7 @@ _RAW_FORMS = {
     "unkeep": ["unkeep: token <lease token> <session>"],
     "peak-override": ["peak-override: token <lease token> <vendor> for builds|gates|both [until <time or duration>] because <why>"],
     "peak-override-end": ["peak-override-end: token <lease token> <vendor> [because <why>]"],
+    "spend-mode": ["spend-mode: token <lease token> <vendor> <account> normal|conservative|reserve via <where and when>: <their words>"],
     "answer": ["answer: token <lease token> <episode> acted because <why>", "answer: token <lease token> <episode> considered because <why>"],
     "regroup": ["regroup: token <lease token> because <why reconsider now>"],
     "intervened": ["intervened: token <lease token> <card> <cause> <why>"],
@@ -73,7 +74,7 @@ _RAW_FORMS = {
 
 _AUDIENCE = {
     **{verb: "session" for verb in ("announce", "blocked", "wait", "done", "recommend", "ask", "claim", "taking", "declare", "checkpoint", "holds", "enroll", "bind", "ack", "say", "detach", "gate")},
-    **{verb: "seat" for verb in ("note", "launch", "withdraw", "relay", "retire", "card", "effort", "wake", "control", "rehome", "park", "interrupt", "respond", "cancel", "keep", "unkeep", "peak-override", "peak-override-end", "answer", "regroup", "intervened", "production", "roster", "lift", "floor", "gate-cancel", "authorship", "dispose", "promote", "answer-ask", "out-of-band", "propose-close", "hand-back", "backlog")},
+    **{verb: "seat" for verb in ("note", "launch", "withdraw", "relay", "retire", "card", "effort", "wake", "control", "rehome", "park", "interrupt", "respond", "cancel", "keep", "unkeep", "peak-override", "peak-override-end", "spend-mode", "answer", "regroup", "intervened", "production", "roster", "lift", "floor", "gate-cancel", "authorship", "dispose", "promote", "answer-ask", "out-of-band", "propose-close", "hand-back", "backlog")},
     "rebind": "operator",
     "supersede": "operator",
 }
@@ -117,6 +118,7 @@ _EXAMPLES = {
     "unkeep": ["unkeep: token <lease token> violet"],
     "peak-override": ["peak-override: token <lease token> zai for gates until 2h because the release review needs a GLM judge"],
     "peak-override-end": ["peak-override-end: token <lease token> zai because the review landed"],
+    "spend-mode": ["spend-mode: token <lease token> anthropic 3 reserve via the desk's Direct line, 2026-12-10 14:20Z: keep account 3 for when the others run short"],
     "answer": ["answer: token <lease token> <episode from the snapshot> acted because I relaunched the stalled worker",
                "answer: token <lease token> <episode from the snapshot> considered because nothing in it needed me"],
     "regroup": ["regroup: token <lease token> because the owner moved the release to Friday"],

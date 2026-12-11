@@ -21,9 +21,8 @@ test('the floor admits 2.1.289 and later, and nothing older', async () => {
   expect(atLeast('2.0.999')).toBe(false)
 })
 
-test('the frames pointer says to retry a call a hook timeout refused', async () => {
-  expect(POINTER).toContain('hook timeout refuses')
-  expect(POINTER).toContain('retry')
+test('the frames pointer is one line that names the tool and nothing else', async () => {
+  expect(POINTER).toBe('Call mcp__2mw2lt__frames.')
 })
 
 const ENVELOPE = '{"kind":"envelope","id":"e1","ulid":"01JENV","from":"from: the seat","text":"do it"}'
@@ -831,6 +830,75 @@ test('a contested stream keeps backing off however long each hold lasted, so two
   expect(w.spawns.length).toBe(holds.length + 1)
   // Each wait is drawn over a rung that doubles past the first; a reset to the first rung never waits past it.
   expect(waits.slice(1).some(ms => ms > 1000)).toBe(true)
+})
+
+// Measured 2026-12-11 (#12733): after an agent's uplink reopened, two holds of one session traded its
+// stream about every second. The door writes every directive the session has not acknowledged to
+// each new hold again, and each arm counted that replay as a wake, which put its backoff back on the
+// first rung.
+test('a contested hold handed again what the session is already owed keeps backing off', async ($, on) => {
+  const n = 8
+  const holdPolls = Array.from({ length: n }, (_, i) => [admitted(`h-${i + 1}`, 's1', [{ id: 'e1', kind: 'envelope', wakes: true }]),
+    framesOf({ id: null, kind: 'closed', wakes: true, why: 'revoked' })]).flat()
+  const w = world(on, { agent: true, holdRoute: true, holdPolls })
+  await begin($)
+  await w.clock.settle()
+  const waits: number[] = []
+  for (let i = 0; i < n; i++) {
+    const shown = lastHold(w)
+    expect(shown?.state).toBe('retrying')
+    const waitMs = Math.round((shown.next_at - shown.at) * 1000)
+    waits.push(waitMs)
+    await w.clock.advance(waitMs)
+    await w.clock.settle()
+  }
+  expect(framesFetches(w).filter(f => !f.url.includes('?hold=')).length).toBe(n + 1)
+  expect(waits.slice(1).some(ms => ms > 1000)).toBe(true)
+})
+
+// The agent says when another hold of the session there took its stream (#12733): this hold then
+// asks to be admitted only once that one ends, rather than taking the stream back and having it
+// taken back in turn, and holds as before once admitted.
+// A loop that yields asks again within 15 s from its first ask, though it was on a higher rung when
+// another hold superseded it (#12733 review). The wait is a draw over the rung: each first ask after a
+// supersession is drawn here from the 60 s rung, which an uncapped draw passes 15 s on three in four.
+test('a yielding hold asks again within its cap from its first ask, whatever rung it was on', async ($, on) => {
+  let n = 0
+  const arm = (why: 'revoked', superseded = false) =>
+    [admitted(`h-${++n}`), framesOf({ id: null, kind: 'closed', wakes: false, why, ...(superseded ? { superseded } : {}) })]
+  const climb = Array.from({ length: 7 }, () => arm('revoked')).flat()
+  const cycles = Array.from({ length: 6 }, () => [...arm('revoked'), ...arm('revoked'), ...arm('revoked', true)]).flat()
+  const w = world(on, { agent: true, holdRoute: true, holdPolls: [...climb, ...cycles, admitted('h-last')] })
+  await begin($)
+  await w.clock.settle()
+  const yielded: number[] = []
+  for (let i = 0; i < 7 + 18; i++) {
+    const shown = lastHold(w)
+    expect(shown?.state).toBe('retrying')
+    const waitMs = Math.round((shown.next_at - shown.at) * 1000)
+    if (String(shown.refusal).includes('held again once that one ends')) yielded.push(waitMs)
+    await w.clock.advance(waitMs)
+    await w.clock.settle()
+  }
+  expect(yielded.length).toBe(6)
+  expect(yielded.every(ms => ms <= 15_000)).toBe(true)
+  expect(lastHold(w).hold).toBe('h-last')
+})
+
+test('a hold another of its session superseded yields until that one ends, and stops yielding once admitted', async ($, on) => {
+  const w = world(on, { agent: true, holdRoute: true, holdPolls: [admitted(),
+    framesOf({ id: null, kind: 'closed', wakes: true, why: 'revoked', superseded: true }),
+    poll(409, { refused: 'another hold of this session stands on this machine; this one is held again once that one ends', retry: true }),
+    admitted('h-2'), framesOf({ id: null, kind: 'closed', wakes: false, why: 'uplink' }), admitted('h-3')] })
+  await begin($)
+  await w.clock.settle()
+  for (let i = 0; i < 12; i++) await w.clock.advance(1_000)
+  const fetches = framesFetches(w).filter(f => f.method !== 'DELETE')
+  expect(fetches.map(f => f.url.split('/frames')[1])).toEqual(['', '?hold=h-1', '', '', '?hold=h-2', '', '?hold=h-3'])
+  expect(fetches.map(f => f.headers['X-Steering-Hold-Yield'] ?? '')).toEqual(['', '', '1', '1', '', '', ''])
+  expect(w.logs.some(l => l.includes('the hold exited 3: the stream closed: revoked, superseded by another hold of this session'))).toBe(true)
+  expect(w.submits).toEqual([])                          // the session is asked nothing
+  expect(lastHold(w).hold).toBe('h-3')
 })
 
 test('a hold that ends badly says why in the debug log, and one that broke its recording is held again', async ($, on) => {

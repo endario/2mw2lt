@@ -1168,6 +1168,15 @@ let bypassed = false
 // session coordination admitted where the enrolment reconciled a retained name (#5661).
 type Ended = { code: number | null; woke: boolean; said: string; refused?: Line; session?: string }
 
+// Whether the loop yields the stream to another hold of its session (#12733): set when the agent says
+// another hold of it there superseded this one, cleared when this one is admitted again. A yielding
+// arm asks to be admitted only once that other hold has ended, so the two stop taking the stream from
+// each other; an agent older than that admits it anyway, and the backoff keeps that trade slow.
+type Yielding = { on: boolean }
+
+// How long a yielding loop waits at most between asking: the agent answers it without the door.
+const YIELD_WAIT_MAX = 15_000
+
 // The poll's own codes, where the child's are hold.py's: a hold the agent could not serve just
 // then is held again as a child that exited is.
 const POLL_UNSERVED = 2
@@ -1248,7 +1257,6 @@ async function onLine($: EngineInterface, l: Line, ps: string, session: string, 
     return
   }
   if (!l.wakes || l.kind === 'closed') return
-  arm.woke = true
   await locked($, async () => {
     const { value: pending = [] } = await $.state.get(PENDING)
     const { value: read = [] } = await $.state.get(READ)
@@ -1256,6 +1264,10 @@ async function onLine($: EngineInterface, l: Line, ps: string, session: string, 
       debug($, `2mw2lt: a ${l.kind} frame ${l.id ? `${l.id} is already pending or read` : 'carries no id'}; no pointer`)
       return
     }
+    // Only a frame the session is newly owed woke it. The door writes every unacknowledged directive
+    // to each new hold again, and counting that replay as a wake reset the backoff of two holders
+    // trading the stream to its first rung, every time (#12733).
+    arm.woke = true
     await $.state.set(PENDING, [...pending, l.id])
     if (l.inform) {
       const { value: inform = [] } = await $.state.get(INFORM)
@@ -1271,7 +1283,7 @@ async function onLine($: EngineInterface, l: Line, ps: string, session: string, 
 // One arm of the hold: polls on the agent where the workspace names one and it serves the frames
 // route, else hold.py's child. The agent is resolved with the live view's channel's own resolver,
 // and again after an arm that could not reach it: a restarted agent may hold a new key.
-async function holdOnce($: EngineInterface, ps: string, session: string, gen: number): Promise<Ended> {
+async function holdOnce($: EngineInterface, ps: string, session: string, gen: number, yielding: Yielding = { on: false }): Promise<Ended> {
   const workspace = workspaceOf()
   if (workspace) {
     // Resolved into a local and installed only past the generation check, so an arm made obsolete
@@ -1280,7 +1292,7 @@ async function holdOnce($: EngineInterface, ps: string, session: string, gen: nu
     if (gen !== generation) return { code: null, woke: false, said: '' }
     agent ??= resolved
     if (agent) {
-      const polled = await holdPolled($, ps, session, gen)
+      const polled = await holdPolled($, ps, session, gen, yielding)
       if (polled) return polled
       debug($, '2mw2lt: the agent serves no frames route; hold.py holds this arm')
     }
@@ -1294,7 +1306,7 @@ async function holdOnce($: EngineInterface, ps: string, session: string, gen: nu
 // frame ends the arm as it ends a child: revoked is 3, and the rest hold again. A refusal of the
 // hold is hold.py's `refused` line, and ends the arm with 1. Nothing when the agent serves no such
 // route, for the child to hold this arm.
-async function holdPolled($: EngineInterface, ps: string, session: string, gen: number): Promise<Ended | undefined> {
+async function holdPolled($: EngineInterface, ps: string, session: string, gen: number, yielding: Yielding): Promise<Ended | undefined> {
   const a = agent!
   const arm: { woke: boolean; refused?: Line } = { woke: false }
   let admitted: string | undefined
@@ -1307,7 +1319,8 @@ async function holdPolled($: EngineInterface, ps: string, session: string, gen: 
     const { value: bulletins = [] } = await $.state.get(BULLETINS)
     const r = await $.http.fetch(framesRoute(a, admitted ?? session, held),
       { headers: { ...holdHeaders(a, ps), 'X-Steering-Frames-Delivery': '2', 'X-Steering-Frames-Through': String(through),
-        'X-Steering-Frames-Pending': JSON.stringify([...new Set([...pending, ...bulletins])]) } })
+        'X-Steering-Frames-Pending': JSON.stringify([...new Set([...pending, ...bulletins])]),
+        ...(yielding.on && !held ? { 'X-Steering-Hold-Yield': '1' } : {}) } })
     let body: { held?: Record<string, unknown>; frames?: Line[]; refused?: unknown; retry?: unknown; remedy?: unknown; serves?: unknown } = {}
     try { body = JSON.parse(r.text) } catch { /* not the agent's answer */ }
     if (gen !== generation) {
@@ -1352,6 +1365,7 @@ async function holdPolled($: EngineInterface, ps: string, session: string, gen: 
     if (body.held) {
       held = String(body.held.hold_id ?? '')
       through = 0
+      yielding.on = false
       holdId = held
       holdName = String(body.held.session ?? session)
       if (typeof body.held.frames === 'string') framesPath = body.held.frames
@@ -1363,7 +1377,8 @@ async function holdPolled($: EngineInterface, ps: string, session: string, gen: 
       if (typeof l.seq === 'number' && Number.isSafeInteger(l.seq) && l.seq > through) through = l.seq
       if (l.kind === 'closed') {
         holdId = ''
-        return { code: l.why === 'revoked' ? 3 : 0, woke: arm.woke, said: `the stream closed: ${l.why ?? ''}`, refused: arm.refused, session: admitted }
+        if (l.why === 'revoked' && l.superseded === true) yielding.on = true
+        return { code: l.why === 'revoked' ? 3 : 0, woke: arm.woke, said: `the stream closed: ${l.why ?? ''}${yielding.on ? ', superseded by another hold of this session' : ''}`, refused: arm.refused, session: admitted }
       }
     }
   }
@@ -1404,6 +1419,7 @@ async function holdLoop($: EngineInterface, session: string, gen: number) {
   let retry = false
   let attempt = 0
   let named = session
+  const yielding: Yielding = { on: false }
   while (gen === generation) {
     const began = await $.clock.now()
     let code: number | null = null
@@ -1414,11 +1430,12 @@ async function holdLoop($: EngineInterface, session: string, gen: number) {
       if (retry) await claim($, true, ps)
       if (gen !== generation) return
       retry = true
-      const ended = await holdOnce($, ps, named, gen)
+      const ended = await holdOnce($, ps, named, gen, yielding)
       code = ended.code
       refused = ended.refused
       admitted = ended.session
-      if (ended.woke) wait = 1000
+      // A revoked or refused arm keeps backing off whatever it delivered, as below.
+      if (ended.woke && code !== 1 && code !== 3) wait = 1000
       if (code !== 0) debug($, `2mw2lt: the hold exited ${code}: ${ended.said.trim()}`)
     } catch (err) {                            // a child that broke is held again, as one that exited
       debug($, `2mw2lt: the hold broke: ${String(err)}`)
@@ -1442,6 +1459,8 @@ async function holdLoop($: EngineInterface, session: string, gen: number) {
     // hold lasted. A refusal hold.py names as one no retry outlives stops the loop — and is the
     // one exception (#6308): nothing else will ever reach the session, so it is told, once, below.
     const now = await $.clock.now()
+    // A yielding loop asks again within its own cap from its first ask, whatever rung it was on.
+    if (yielding.on) wait = Math.min(wait, YIELD_WAIT_MAX)
     if (refused && refused.retry === false) {
       hold = { state: 'stopped', refusal: refused.why ?? `the hold exited ${code}`, remedy: refused.remedy ?? '', at: now / 1000 }
       await claim($, true, ps).catch(() => undefined)
@@ -1455,10 +1474,10 @@ async function holdLoop($: EngineInterface, session: string, gen: number) {
     // Full jitter over the rung: a fleet whose holds ended together returns spread across it, not at its edge.
     const delay = Math.floor(Math.random() * wait)
     hold = { state: 'retrying', attempt, at: now / 1000, next_at: (now + delay) / 1000,
-      refusal: refused?.why ?? (code === 3 ? 'another hold took this stream' : `the hold ended (${code ?? 'broke'})`) }
+      refusal: refused?.why ?? (code === 3 ? (yielding.on ? 'another hold of this session took its stream; this one is held again once that one ends' : 'another hold took this stream') : `the hold ended (${code ?? 'broke'})`) }
     await claim($, true, ps).catch(() => undefined)
     await new Promise<void>(resolve => { $.clock.after(delay, resolve) })
-    wait = Math.min(wait * 2, 60_000)
+    wait = Math.min(wait * 2, yielding.on ? YIELD_WAIT_MAX : 60_000)
   }
 }
 

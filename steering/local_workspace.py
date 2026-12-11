@@ -539,20 +539,39 @@ def agent_request(anchor: Path, path: str, body: dict | None, timeout: float | N
         headers={"Content-Type": "application/json", **auth, **workspace_header(str(anchor))})
 
 
+def errno_name(why: OSError) -> str:
+    """An OS error's symbolic name, which says what failed without the path or text it carries."""
+    import errno
+    return errno.errorcode.get(why.errno, type(why).__name__) if why.errno else type(why).__name__
+
+
+class LaunchUnplaced(OSError):
+    """Why a sandboxed launch's agent did not say what it placed, with `reason` naming the check in
+    fixed words and the agent's HTTP status where it answered one, for a log to keep."""
+
+    def __init__(self, message: str, reason: str):
+        super().__init__(message)
+        self.reason = reason
+
+
 def launch_process(timeout: float = 5.0) -> dict:
     """What this sandboxed launch's agent placed it as: its `runtime`, the `pid` of the process its
     start placed where it named one, and once it is enrolled `session` and `psession`.
-    OSError saying why when the agent will not say."""
+    LaunchUnplaced saying why when the agent will not say."""
     import json
     import urllib.error
     import urllib.request
     import bearer_file
-    bearer = bearer_file.bearer()
+    try:
+        bearer = bearer_file.bearer()
+    except OSError as why:
+        raise LaunchUnplaced(str(why), f"its bearer file could not be read ({errno_name(why)})") from None
     if not bearer:
-        raise OSError("this session is no sandboxed launch, so no agent placed it")
+        raise LaunchUnplaced("this session is no sandboxed launch, so no agent placed it", "it is no sandboxed launch")
     port = agent_port(Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()), timeout=timeout)
     if not port.isdigit():
-        raise OSError("a sandboxed launch's session asks its agent, and STEERING_AGENT_PORT names none")
+        raise LaunchUnplaced("a sandboxed launch's session asks its agent, and STEERING_AGENT_PORT names none",
+                             "its agent's port is named nowhere")
     req = urllib.request.Request(f"http://127.0.0.1:{port}/steering/launch-process",
                                  headers={"Authorization": f"Bearer {bearer}"})
 
@@ -569,11 +588,24 @@ def launch_process(timeout: float = 5.0) -> dict:
             why = json.loads(e.read()).get("refused")
         except (OSError, ValueError, AttributeError):
             why = None
-        raise OSError(f"its agent would not say which process it placed ({e.code}): {why or 'no reason given'}") from None
+        raise LaunchUnplaced(f"its agent would not say which process it placed ({e.code}): {why or 'no reason given'}",
+                             f"its agent refused to say what it placed (HTTP {e.code})") from None
+    except urllib.error.URLError as e:
+        cause = e.reason if isinstance(e.reason, OSError) else e
+        raise LaunchUnplaced(f"its agent could not be reached: {e.reason}",
+                             f"its agent could not be reached ({errno_name(cause)})") from None
+    except OSError as e:
+        raise LaunchUnplaced(f"its agent's answer could not be read: {e}",
+                             f"its agent's answer could not be read ({errno_name(e)})") from None
     except ValueError:
-        raise OSError("its agent named the process it placed in an answer that is not JSON") from None
-    if not isinstance(said, dict) or not isinstance(said.get("runtime"), str) or not said["runtime"]:
-        raise OSError("its agent answered without naming the runtime it placed")
+        raise LaunchUnplaced("its agent named the process it placed in an answer that is not JSON",
+                             "its agent's answer is not JSON") from None
+    if not isinstance(said, dict):
+        raise LaunchUnplaced("its agent answered without naming the runtime it placed",
+                             "its agent's answer is not a JSON object")
+    if not isinstance(said.get("runtime"), str) or not said["runtime"]:
+        raise LaunchUnplaced("its agent answered without naming the runtime it placed",
+                             "its agent's answer names no runtime")
     return said
 
 

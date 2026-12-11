@@ -100,6 +100,12 @@ nothing to say ends with no text, not `NO_REPLY`. The Antigravity app refuses an
 message and retries the model until it writes text, so an Antigravity turn with nothing to say
 ends with only `<!-- no reply -->`, a markdown comment the app window draws as nothing.
 
+A plugin's wake that points at your frames carries none: a pointer such as
+`Call mcp__2mw2lt__frames.`, or a `steering wake` that names the frames tool. Call that tool and act
+on what it returns. If a hook timeout refuses the call, call it again rather than ending the turn.
+When nothing it returned needs anyone, end the turn as your harness's wording above says: `NO_REPLY`,
+no text, or `<!-- no reply -->`.
+
 **When connect's `plugin:` line ends `the plugin holds this session's stream, so arm no hold`, arm
 nothing here.** The plugin's module holds one stream for the life of the process and points at
 waking frames with `Call mcp__2mw2lt__frames.`, which you do. A hold re-armed by hand on
@@ -495,7 +501,8 @@ member written as `owner` is. `mode` is how the team spends it: `normal`;
 `conservative`, held `excluded:ahead-of-pace` until the `until` its verdict names whenever it runs
 ahead of its pace; or `reserve`, ranked after the non-reserve accounts in its own tier, so it leads only
 when every other runs short, and its unspent quota is never told. Its
-owner sets it; a live burn over it is the `incentive`. It is the whole fleet every
+owner sets it, and you may on their word, as you halt one (below); a live burn over it is the
+`incentive`, and the burn is theirs alone. It is the whole fleet every
 time, so the last one is the answer. Every held session, you included, is also sent
 `data: {"kind": "usage", "account", "verdict", "tightest", "incentive", "label"}`: its own account's row
 and `label`, its member's name for it or `null`,
@@ -512,6 +519,21 @@ below 1x lowers the account's numeric score proportionally, symmetrically with a
 `unread` is not room. A gate's reviewer is chosen by the same evaluator (#2135). When you
 recommend an account to the owner, name its forecast — `used`, `at_reset`, `resets_at`, runway —
 never a band.
+
+**An account's spend mode, on the owner's word.** Set `normal`, `conservative` or `reserve` on an
+account your team's owner owns only when they asked or confirmed it in so many words (#12595). Name
+the account as `launch:` does, within its vendor (the team's number, their label for it, or its id);
+after `via`, where and when they said it, and after the first `: `, their words as you received them:
+
+```bash
+echo "spend-mode: token @lease anthropic 3 reserve via the desk's Direct line, 2026-12-10 14:20Z: keep 3 for when the others run short" \
+  | "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/lease.py" say
+```
+
+The base mode is set as the owner's, and the word is kept as the seat's act on their behalf, with
+your session, epoch, their words and the channel. A line without their words, or naming `burn`, is
+refused before it is sent: a burn is the owner's alone, from the console. Under their live burn your
+word sets the mode the burn returns to, and the answer says the burn runs on.
 
 An `account-rate` notice is a vendor price change, not the owner's incentive or a forced
 exclusion. The `fleet` verdict's `rate` and `next_rate` give the account-wide current price and

@@ -20,6 +20,7 @@ from pathlib import Path
 
 import atomic_file  # noqa: E402  # steering/ is on the path of every importer
 import bearer_file  # noqa: E402
+from local_workspace import errno_name  # noqa: E402
 
 # The claim cadence (holder.FRESH_S): a binding older than this names a process whose session
 # had no hook fire for that long — gone, or close enough that guessing by it is wrong.
@@ -28,7 +29,13 @@ _SAFE_PID = re.compile(r"^[0-9]+$")
 
 
 class Refused(Exception):
-    """Why no binding was resolved. The caller reports it; nothing is guessed."""
+    """Why no binding was resolved. The caller reports it; nothing is guessed. `reason` says which
+    check refused in fixed words, never a value read from a binding or the environment, so it may
+    be kept where the message may not."""
+
+    def __init__(self, message: str, reason: str = ""):
+        super().__init__(message)
+        self.reason = reason
 
 
 def binding_path(ws: Path, pid) -> Path:
@@ -162,21 +169,28 @@ def resolve(ws: Path, cwd: str | None = None, at: float | None = None, entry: st
     path = binding_path(ws, pid)
     try:
         binding = json.loads(path.read_text())
-    except (OSError, ValueError):
+    except (OSError, ValueError) as why:
         raise Refused(f"the binding for zcode pid {pid} is unreadable; run the session's hooks "
-                      f"(a SessionStart publishes it)") from None
+                      f"(a SessionStart publishes it)",
+                      f"its binding could not be read ({errno_name(why)})" if isinstance(why, OSError)
+                      else "its binding is malformed") from None
     if not isinstance(binding, dict) or not isinstance(binding.get("psession"), str):
-        raise Refused(f"the binding for zcode pid {pid} is unreadable; run the session's hooks")
+        raise Refused(f"the binding for zcode pid {pid} is unreadable; run the session's hooks",
+                      "its binding is malformed")
     named = binding.get("workspace") or binding.get("cwd")
     mine = os.path.realpath(str(ws))
     reader = os.path.realpath(str(cwd if cwd is not None else os.getcwd()))
     if not isinstance(named, str) or _workspace(named) != mine:
         raise Refused(f"the binding for zcode pid {pid} names another workspace ({named!r}, "
-                      f"this reader serves {mine!r}); a reused pid, or another session's file")
+                      f"this reader serves {mine!r}); a reused pid, or another session's file",
+                      "its binding names another workspace")
     then = binding.get("at")
-    if not isinstance(then, (int, float)) or (at if at is not None else time.time()) - then > BINDING_FRESH:
+    if not isinstance(then, (int, float)) or isinstance(then, bool):
+        raise Refused(f"the binding for zcode pid {pid} names no time it was published; run the session's hooks",
+                      "its binding's time is malformed")
+    if (at if at is not None else time.time()) - then > BINDING_FRESH:
         raise Refused(f"the binding for zcode pid {pid} is stale; its session had no hook fire "
-                      f"for over {BINDING_FRESH} s")
+                      f"for over {BINDING_FRESH} s", "its binding is stale")
     return binding
 
 
@@ -206,9 +220,12 @@ def _zcode_pid(chain=None, entry: str | None = None) -> int:
         try:
             pid = launch_process().get("pid")
         except OSError as why:
-            raise Refused(f"this sandboxed launch's zcode process is unknown: {why}") from None
+            raise Refused(f"this sandboxed launch's zcode process is unknown: {why}",
+                          "this sandboxed launch's placement could not be read: "
+                          + (getattr(why, "reason", "") or errno_name(why))) from None
         if not isinstance(pid, int) or pid <= 1:
-            raise Refused("this sandboxed launch's agent names no process its start placed")
+            raise Refused("this sandboxed launch's agent names no process its start placed",
+                          "this sandboxed launch's agent names no process its start placed")
         return pid
     want = entry or os.environ.get("ZCODE_APP_CLI_ENTRY")
     for pid, cmdline in (chain() if chain is not None else _walk()):
@@ -220,7 +237,7 @@ def _zcode_pid(chain=None, entry: str | None = None) -> int:
         if os.path.basename(argv0) == "zcode-cli" or (want is not None and want in cmdline):
             return pid
     raise Refused("no zcode process in this process's ancestry; a zcode session's hook, server "
-                  "or tool child resolves, nothing else does")
+                  "or tool child resolves, nothing else does", "no zcode process is in this process's ancestry")
 
 
 def _walk():

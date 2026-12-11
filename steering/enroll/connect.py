@@ -137,6 +137,8 @@ def harness_of(provider: str | None) -> harness_mod.Harness:
         except harness_mod.Unclaimed as why:
             raise Unclaimed(f"{why}: pass --provider <harness> --provider-session <id>") from None
         except harness_mod.NotIdentified as why:
+            if why.reason:
+                _record_unidentified(why.reason)
             raise Refused(f"{why}: name the one you mean with --provider") from None
     h = harness_mod.of(provider)
     if h is None:
@@ -281,6 +283,20 @@ def speaking_as(ws: Path, session: str | None, flags: dict[str, str]) -> tuple[s
     return own_enrolment(ws, provider_session(flags), session)
 
 
+def _record_unidentified(reason: str) -> None:
+    """Why this process was not one harness's session, on stderr and, where the workspace can be
+    found, in its hook log: `NotIdentified.reason`, never the refusal's own text, which may carry a
+    value read from the environment. Finding the workspace is best-effort: no failure of it stands in
+    for the refusal being explained."""
+    import door
+    try:
+        # bound: the same lookup budget as the refusal's own workspace reads, so a note never outwaits them
+        ws = required_workspace_root(project_dir(), timeout=2.0)
+    except (SystemExit, Exception):
+        ws = None
+    door.record("speaker-unidentified", reason, ws)
+
+
 def provider_session(flags: dict[str, str]) -> str:
     """The provider session this process runs in, or the one the flags name where no harness
     identifies the process. A harness that does say is not overruled by the flag, and a named
@@ -291,6 +307,8 @@ def provider_session(flags: dict[str, str]) -> str:
     if why := harness_mod.zcode_binding_refusal():
         # The binding may be the one that says which session this is, so no flag or other
         # harness's claim stands over it.
+        _record_unidentified("this zcode session names no session: "
+                             + (harness_mod.zcode_unbound_reason or "its binding could not be read"))
         raise Refused(f"this zcode session names no session: {why}")
     try:
         own = harness_of(provider).whoami()[0]
@@ -319,8 +337,12 @@ def provider_session(flags: dict[str, str]) -> str:
         # A silent named provider is not this process's silence to claim: which harness runs it
         # is a fact of the process, not a flag.
         found = harness_mod.here()
+        if len(found) > 1:
+            said = harness_mod.contention(found)
+            _record_unidentified(said)
+            raise Refused(f"{said}: a session speaks only as itself")
         if found:
-            raise Refused("this process is a session of " + ", ".join(h.provider for h in found)
+            raise Refused("this process is a session of " + found[0].provider
                           + ", which names its sessions itself: a session speaks only as itself")
     psession = own or named
     if not psession:

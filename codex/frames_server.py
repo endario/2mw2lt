@@ -320,10 +320,17 @@ def read(params: dict, home: Path | None = None) -> str:
 
 
 def run(argv: list[str], stdin: str | None, cwd: Path) -> tuple[int, str, str]:
-    """One client, in the thread's own directory, where it finds the workspace itself."""
+    """One client, in the thread's own directory, where it finds the workspace itself. Each names the
+    session it speaks as in full, so it starts without the variables that say a process is some
+    harness's session, or which project it serves: an app started from a Claude session's shell passes
+    that session's on to this server, and a client carrying them would take the conversation for the
+    shell's session, or look for its enrolment in the shell's project (#12730)."""
     import subprocess
+    from machine_harness import IDENTITY_ENV
+    env = {k: v for k, v in os.environ.items() if k not in (*IDENTITY_ENV, "CLAUDE_PROJECT_DIR")}
     try:
-        r = subprocess.run(argv, input=stdin or "", cwd=cwd, capture_output=True, text=True, timeout=CLIENT_TIMEOUT)
+        r = subprocess.run(argv, input=stdin or "", cwd=cwd, env=env, capture_output=True, text=True,
+                           timeout=CLIENT_TIMEOUT)
     except subprocess.TimeoutExpired:
         raise Refused(f"{Path(argv[1]).name} did not answer within {CLIENT_TIMEOUT:.0f} s, and what it sent may "
                       "have landed: read the state it changes before calling again")
