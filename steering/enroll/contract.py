@@ -7047,13 +7047,13 @@ RebindAnswer = typing.TypedDict("RebindAnswer", {
     "replayed": "bool",
 })
 
-# Registry is the makers and which makers each account vendor carries, the model cards, the platform
-# ladder's ratings, the gate catalog's judges, the routes and the vendors' peak rules. Each section is read from the store that holds it today; the document is their one
+# Registry is the makers and the account vendors that differ from the default, the model cards, the
+# platform ladder's ratings, the gate catalog's judges, the routes and the vendors' peak rules. Each section is read from the store that holds it today; the document is their one
 # contract, and its version is the digest of its canonical encoding.
 Registry = typing.TypedDict("Registry", {
     "schema": "int",
     "makers": "list[str] | None",
-    "carriage": "dict[str, RegistryCarriage] | None",
+    "vendors": "dict[str, RegistryVendor] | None",
     "cards": "dict[str, ModelCard] | None",
     "ladder": "list[RegistryRating] | None",
     "judges": "list[RegistryJudge] | None",
@@ -7104,10 +7104,20 @@ RegistryPeak = typing.TypedDict("RegistryPeak", {
     "until": "typing.NotRequired[str]",
 })
 
-# RegistryCarriage is Carriage on the wire.
-RegistryCarriage = typing.TypedDict("RegistryCarriage", {
-    "makers": "list[str] | None",
+# RegistryVendor is an account vendor's record where it differs from the default, which carries its own
+# name's maker, resells nothing and lists what it serves (#10142 slice 7k).
+RegistryVendor = typing.TypedDict("RegistryVendor", {
+    "carries": "VendorCarriage",
     "unrouted": "list[str] | None",
+    "resells": "bool",
+    "lists_more_than_serves": "bool",
+})
+
+# VendorCarriage is which makers a vendor's accounts serve: own, its own name's maker, so a vendor named
+# for no maker carries none; or listed, the makers it names, never empty.
+VendorCarriage = typing.TypedDict("VendorCarriage", {
+    "kind": "str",
+    "makers": "typing.NotRequired[list[str] | None]",
 })
 
 # RegistryRating is one platform ladder row.
