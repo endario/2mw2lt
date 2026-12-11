@@ -99,24 +99,50 @@ def _clear(*paths: Path) -> None:
             path.unlink(missing_ok=True)
 
 
-async def fetch(stream, door: str, target: dict, root: Path) -> Path:
+def paced_retry_after(response) -> int | None:
+    """The server's pacing on a transient package refusal: a positive whole-second Retry-After
+    on 503. Anything else is the permanent refusal the fetch has always counted."""
+    if getattr(response, "status_code", None) != 503:
+        return None
+    headers = getattr(response, "headers", None)
+    if headers is None:
+        return None
+    try:
+        value = headers.get("Retry-After")
+    except AttributeError:
+        value = None
+    try:
+        seconds = int(str(value or "").strip())
+    except ValueError:
+        return None
+    return seconds if seconds > 0 else None
+
+
+async def fetch(stream, door: str, target: dict, root: Path, log=None) -> Path:
     """The package `door` stated, checked against its digest and size, unpacked beside the
     releases as `.<sha>.part`, which is never taken for a release. `stream(path)` opens a GET on
     that door with the workspace's own credential."""
     sha = target["sha"]
+    say = print if log is None else log
     releases = root / "releases"
     releases.mkdir(parents=True, exist_ok=True)
     part, archive = releases / f".{sha}.part", releases / f".{sha}.tar.gz.part"
     _clear(part, archive)
     digest, size = hashlib.sha256(), 0
     try:
-        async with stream(f"/steering/agent/package/{sha}") as r:
-            if r.status_code != 200:
-                raise Refused(f"{door} answered {r.status_code} for the package of {sha}")
-            with open(archive, "wb") as out:
-                async for chunk in r.aiter_bytes():
-                    digest.update(chunk); size += len(chunk)
-                    out.write(chunk)
+        while True:
+            async with stream(f"/steering/agent/package/{sha}") as r:
+                retry = paced_retry_after(r)
+                if retry is None:
+                    if r.status_code != 200:
+                        raise Refused(f"{door} answered {r.status_code} for the package of {sha}")
+                    with open(archive, "wb") as out:
+                        async for chunk in r.aiter_bytes():
+                            digest.update(chunk); size += len(chunk)
+                            out.write(chunk)
+                    break
+            say(f"the door is pacing downloads, asking again in {retry}s")
+            await asyncio.sleep(retry)
         if size != target["bytes"] or f"sha256:{digest.hexdigest()}" != target["digest"]:
             raise Refused(f"the package of {sha} is not the one {door} stated")
         await asyncio.to_thread(_unpack, archive, part)
@@ -210,7 +236,7 @@ async def follow_once(m, served: list, own: str | None, root: Path, *, workers, 
         release = built(root, sha)
         if release is None:
             source = next(s for s in served if s.orch == door)
-            release = await asyncio.to_thread(build, await fetch(source.stream, door, target, root), root)
+            release = await asyncio.to_thread(build, await fetch(source.stream, door, target, root, log=log), root)
     except Refused as e:
         log(f"follow: {sha} refused: {e}")
         return "refused"

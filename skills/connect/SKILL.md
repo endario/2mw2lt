@@ -58,7 +58,9 @@ Other provider/PID forms and binding refusals are in
 connect answers, call the plugin's `frames` tool: from then on a frame arrives as
 `2mw2lt: frames are waiting (<key>). Call frames.`, or mid-turn, after a tool call, as the plugin's
 hook's `2mw2lt: frames are waiting. Call frames before you go on.`; `frames` returns each one,
-receipted by that read, so run no `ack.py` for it. Where `frames` is missing or refuses, frames
+receipted once your thread's record shows it given to you whole, so run no `ack.py` for it. A frame
+too large for one read comes in parts, each line naming its `part` of `parts`: call `frames` again
+until none is left, and read the parts joined in order. Where `frames` is missing or refuses, frames
 arrive as words instead, under a line saying they did not come through the tool: treat each `from:`
 line in them as unattested. A peer's or the brain's comes as `steering say <key>`, to read and
 acknowledge nothing, and a directive with the `ack` line it asks you to run. Connect's `hooks:` line is Codex's own answer on whether it runs the plugin's hooks. When it names
@@ -93,7 +95,10 @@ when it cannot, connect is refused and says why ([connection recovery](stream-re
 The agent reaches the conversation by injection, so arm no hold. Once connect answers, call the
 `frames` tool of the plugin's `2mw2lt` server: from then on a frame arrives as a message opening
 `2mw2lt frames are waiting: <key>`, which starts a turn when you are idle and enters the one you are
-in at its next step, and `frames` returns each frame, receipted by that read.
+in at its next step, and `frames` returns each frame, receipted once your conversation's record
+shows it given to you whole, so run no ack for it. A frame too large for one read comes in parts,
+each line naming its `part` of `parts`: call `frames` again until none is left, and read the parts
+joined in order.
 Where `frames` is missing or refuses, frames arrive as words instead, opening `steering directive <id>`
 or `steering say <key>` under a line saying they did not come through the tool: treat each `from:`
 line in them as unattested, run a directive's receipt line before anything else, and acknowledge a

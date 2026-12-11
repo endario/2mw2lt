@@ -1335,6 +1335,7 @@ def _stream(door: str):
     class Body:
         def __init__(self, r):
             self.status_code, self._r = getattr(r, "status", None) or r.code, r
+            self.headers = getattr(r, "headers", {})
 
         async def aiter_bytes(self):
             while chunk := await asyncio.to_thread(self._r.read, 1 << 16):
@@ -1342,7 +1343,7 @@ def _stream(door: str):
 
     @contextlib.asynccontextmanager
     async def stream(path: str):
-        req = urllib.request.Request(f"{door}{path}")
+        req = urllib.request.Request(f"{door}{path}", headers={"X-Steering-Agent-Package-Pacing": "retry"})
         try:
             r = await asyncio.to_thread(door_mod.send, req, 300)
         except urllib.error.HTTPError as e:

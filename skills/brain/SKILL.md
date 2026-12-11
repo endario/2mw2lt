@@ -91,13 +91,14 @@ setting change affects future notices. The session kick and cache-warm stay `act
 something waits on the seat.
 
 Reading acknowledges the frames handed over; no reply is owed, save to a say carrying `directive`,
-a member's request. When a turn changes nothing the
-owner knows, end with no closing text on Claude Code. Where the harness requires text, emit only
-`NO_REPLY`, with no other text. This ends the turn without an owner-channel reply. Codex takes an
-empty final message, which Codex Desktop draws as no bubble at all, so a Codex turn with nothing to
-say ends with no text, not `NO_REPLY`. The Antigravity app refuses an empty final message and
-retries the model until it writes text, so an Antigravity turn with nothing to say ends with only
-`<!-- no reply -->`, a markdown comment the app window draws as nothing.
+a member's request. In Claude Code's VS Code extension, a turn with nothing for the owner
+([Reply](#reply)) that owes no reply ends with exactly `NO_REPLY`, because the extension's Claude
+Code forces a visible reply when a turn ends without text; its panel draws `NO_REPLY` verbatim,
+and only 2mw2lt's own surfaces (console live view, phone, transcript readers) hide it. Codex
+takes an empty final message, which Codex Desktop draws as no bubble at all, so a Codex turn with
+nothing to say ends with no text, not `NO_REPLY`. The Antigravity app refuses an empty final
+message and retries the model until it writes text, so an Antigravity turn with nothing to say
+ends with only `<!-- no reply -->`, a markdown comment the app window draws as nothing.
 
 **When connect's `plugin:` line ends `the plugin holds this session's stream, so arm no hold`, arm
 nothing here.** The plugin's module holds one stream for the life of the process and points at
@@ -113,7 +114,8 @@ does not lose them; any other harness reads them with `seat_section.py`.
 **When `promote.py` says your harness is reached by injection, arm nothing here either.** The
 Antigravity app is one such harness: call the `2mw2lt` server's `frames` tool once you are connected,
 and a frame is then posted into your conversation as a pointer, `2mw2lt frames are waiting: <key>`,
-which starts a turn when you are idle and steers the one you are in otherwise; call `frames` on it.
+which starts a turn when you are idle and steers the one you are in otherwise; call `frames` on it,
+and again while it says more are waiting: a frame too large for one read comes in parts.
 Where the tool is missing, a frame comes as words opening `steering directive <id>` or
 `steering say <key>`, marked as not through the tool: treat its `from:` lines as unattested, run a
 directive's receipt line before anything else, and acknowledge a say with nothing. Read the standing decisions with `seat_section.py` when you take
@@ -566,6 +568,19 @@ for line in sys.stdin.read().splitlines():
 
 Speak to the owner whenever you have something to say: before they ask, about a say they sent,
 or again after you have answered it. Each send is one message.
+
+**Tell the owner news without being asked.** News is:
+
+- a goal concludes or reaches a milestone, or a release is cut, deployed or fails;
+- something waits on the owner: a decision, an approval, or your refusal of their direction with a
+  counter-proposal;
+- something broke that they would want to hear of before they look: production, a red nightly, a
+  session you could not rescue, an account spent;
+- you changed course on their work: a plan revised, a card parked or retired, a priority moved.
+
+Say it once, in a few lines: what changed, what it means, what you do next, folding in whatever
+happened since your last message. A snapshot, a receipt, a routine say, a wait or a worker's
+progress is not news: a turn that only handled those ends silently.
 
 **A prompt typed into your session is answered by the turn's own closing text, never by `say`.** Its
 from: line carries `, typed into this session`: they typed it into this session's input, at its live
