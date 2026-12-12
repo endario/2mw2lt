@@ -2,6 +2,7 @@ import type { Register, EngineInterface, Timer, HookStream, ProcessSpawnChunk, P
 import { lines, atLeast, pick, invokes, lifecycle, tokensOf, due, owed, pointing, quiet, framesEntry, obsoleteSeatRefusal, nextSeat, asksSeat, seatCall, seatSchema, resendId, entryRefusal, checkpointCall, FRAMES_TOOL, CHECKPOINT_ENTRY, CHECKPOINT_TOOL, refusalTurn, bypassTurn, bypassSay, BYPASS_WHY, classicHold, unansweredFrames, framesCalls, stampFramesResult, capBulletin, moduleLine, sectionRevision, READ_KEPT, installs, behind, packsDiff, staleTurn, POINTER, CHECKPOINT, SEAT_SECTION, BULLETIN_SECTION, SEAT_TOOLS, TIMER_TOOLS, timerCall, timerSchema, TIMER_ENTRY } from './frames'
 import type { Install, Line, SeatCall } from './frames'
 import * as surface from './surface'
+import { registerSilent } from './silent'
 import type { CommandReceipt } from './types'
 
 // The plugin's hooks module (#3872): it holds a connected Claude session's steering stream, wakes
@@ -1624,6 +1625,8 @@ async function tellStale($: EngineInterface, turn: string) {
 }
 
 export const register: Register = on => {
+  registerSilent(on)
+
   on('session.start', async ($, e, next) => {
     const started = await next(e)
     if (!atLeast((await $.session.version()).version)) return started
