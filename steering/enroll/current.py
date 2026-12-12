@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import sys
 from pathlib import Path
 
@@ -29,8 +30,11 @@ _REQUIRED = ("steering/enroll/observe.py", "steering/enroll/readout.py")
 # takes its harnesses from the registry.
 _REGISTRY = json.loads(
     (Path(__file__).resolve().parents[1] / "harness_identity.json").read_text())["harnesses"]
+# A ZCode launch names the zcode it runs in STEERING_ZCODE_BINARY (interactive.ZcodeCLIEnv): a bare name is
+# whichever zcode PATH finds first, and a login's own older build there refuses the refresh (#12649).
+_ZCODE = shlex.quote(os.environ.get("STEERING_ZCODE_BINARY") or "zcode")
 _ACTIONS = {"claude": "claude plugin update 2mw2lt@2mw2lt", "codex": "codex plugin add 2mw2lt@2mw2lt",
-            "zcode": "zcode plugins marketplace update 2mw2lt && zcode plugins update 2mw2lt@2mw2lt",
+            "zcode": f"{_ZCODE} plugins marketplace update 2mw2lt && {_ZCODE} plugins update 2mw2lt@2mw2lt",
             "opencode": None, "devin": None, "antigravity": None, "antigravity-cli": None}
 _UNNAMED = sorted(e["name"] for e in _REGISTRY if e["name"] not in _ACTIONS)
 if _UNNAMED:

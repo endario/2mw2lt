@@ -25,7 +25,7 @@ from local_workspace import required_workspace_root  # noqa: E402
 from ack import token_path  # noqa: E402
 from bind import Refused, bind, incarnation, records  # noqa: E402
 from process_probe import Undetermined  # noqa: E402
-from connect import account, enrol, harness_of, options, project_dir, reached  # noqa: E402
+from connect import account, enrol, frames_evidence, harness_of, options, project_dir, reached  # noqa: E402
 import hooks  # noqa: E402
 import bearer_file  # noqa: E402
 from verb_help import current_args, error, help_requested, script_help  # noqa: E402
@@ -183,7 +183,7 @@ def main(argv: list[str]) -> int:
     else:
         # The same three facts revoke the standing hold here as in a connect, and a harness that
         # holds no stream has nothing to reopen — the reach is what it has instead (#663).
-        print(reached(session, psession, ws))
+        print(reached(session, psession, ws, frames=frames_evidence(h.provider)))
     print(f"STEERING_RUNTIME_ID={rid}")
     return 0
 

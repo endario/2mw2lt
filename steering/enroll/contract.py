@@ -460,8 +460,6 @@ ListedAccountUsage = typing.TypedDict("ListedAccountUsage", {
     "halted_channel": "str | None",
     "halted_words": "str | None",
     "owner_login": "str | None",
-    "owner_outside": "bool",
-    "owned_in": "str | None",
     "unserved_elsewhere": "int",
     "label": "str | None",
     "team_owner_label": "str | None",
@@ -3478,6 +3476,24 @@ CIRunnerAnswer = typing.TypedDict("CIRunnerAnswer", {
     "jit_config": "str",
 })
 
+# CIStartRefused is the agent's word that ci-host refused to start a runner it pulled the config of,
+# on its uplink: the offer and the runner, as the pull named them, and ci-host's refusal slug. Only an
+# explicit refusal is said: an exchange that failed may have started the runner after all. The door
+# ends the runner and deletes its registration, so the set's next pass places its job again rather than
+# waiting out the idle expiry.
+CIStartRefused = typing.TypedDict("CIStartRefused", {
+    "uplink": "str",
+    "offer": "str",
+    "runner": "str",
+    "refused": "str",
+})
+
+# CIStartRefusedAnswer is the runner the refusal ended.
+CIStartRefusedAnswer = typing.TypedDict("CIStartRefusedAnswer", {
+    "runner": "str",
+    "state": "str",
+})
+
 # CIRunners is a workspace's own CI fleet as coordination knows it (documentation/ci/runners-desk/
 # design.md §6): each pool and runner, what it runs now and what waits for it, the queued jobs no pool
 # takes, and every source the answer rests on with when it was heard. Since is the oldest kept run's
@@ -5120,7 +5136,7 @@ LaunchRead = typing.TypedDict("LaunchRead", {
 # offered to start: the vendor and account it spends, the account's team number where it has one, and
 # the harness, model and effort, each null where it named none. HarnessWhy is the placement's fixed
 # words for why a fallback did not start the vendor's own harness, never the machine's free census
-# text. Offered, Delivered and Settled are when the offer was made, taken by its machine and answered
+# text, and null once the placement journal no longer holds the attempt's admission (#10509). Offered, Delivered and Settled are when the offer was made, taken by its machine and answered
 # or ended.
 LaunchAttempt = typing.TypedDict("LaunchAttempt", {
     "machine": "str",
@@ -9262,10 +9278,12 @@ CardRed = typing.TypedDict("CardRed", {
     "at": "str",
 })
 
-# CardReleased is the release that shipped a card's merge: its tag, and when it was published.
+# CardReleased is the release that shipped a card's merge: its tag, when it was published, and where
+# it runs.
 CardReleased = typing.TypedDict("CardReleased", {
     "tag": "str",
     "at": "str",
+    "deployed": "typing.NotRequired[list[ReleaseDeploymentDTO] | None]",
 })
 
 # CardKnowledge is a card's three knowledge stages at the applied knowledge commit.
@@ -10621,6 +10639,7 @@ ROUTES = frozenset({
     "POST /{team}/{workspace}/steering/agent/census",
     "GET /{team}/{workspace}/steering/agent/checkpoint/{session}",
     "POST /{team}/{workspace}/steering/agent/ci/runner",
+    "POST /{team}/{workspace}/steering/agent/ci/runner/refused",
     "POST /{team}/{workspace}/steering/agent/command",
     "POST /{team}/{workspace}/steering/agent/commands",
     "POST /{team}/{workspace}/steering/agent/control",

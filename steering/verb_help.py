@@ -249,8 +249,8 @@ TOOLS = {
         {"topic": "show", "usage": "show [workspace]", "example": "hooks show"},
     ]},
     "install": {"forms": [
-        {"topic": "install", "usage": "[workspace] [invite-code] [--codex] [--team <id>] [--gh-account <login>] [--login <login>]", "example": "install . 2MW-7KQ4-XN2D-9HTB-M3PC"},
-        {"topic": "--machine-only", "usage": "--machine-only <owner>/<repo> [invite-code] [--team <id>] [--login <login>]", "example": "install --machine-only example-org/example-repo"},
+        {"topic": "install", "usage": "[workspace] [invite-code] [--codex] [--team <id>] [--gh-account <login>] [--login <login>] [--door <door>]", "example": "install . 2MW-7KQ4-XN2D-9HTB-M3PC"},
+        {"topic": "--machine-only", "usage": "--machine-only <owner>/<repo> [invite-code] [--team <id>] [--login <login>] [--door <door>]", "example": "install --machine-only example-org/example-repo"},
         {"topic": "lanes", "usage": "lanes [workspace] [--merge] [--gh-account <login>]", "example": "install lanes . --merge"},
         {"topic": "desk", "usage": "desk [workspace]", "example": "install desk ."},
         {"topic": "uninstall", "usage": "uninstall [workspace] [--machine]", "example": "install uninstall ."},

@@ -2,7 +2,7 @@
 """`/2mw2lt:install`'s engine (doc 129): a repository becomes a working, observed workspace.
 
     install.py [workspace] [invite-code] [--codex] [--team <id>] [--gh-account <login>] [--login <login>]
-                                        install, or resume one half done; --codex writes no hooks;
+               [--door <door>]          install, or resume one half done; --codex writes no hooks;
                                         --team names the team when the person may install in
                                         several, a new team of their own among them;
                                         --gh-account names the workspace's GitHub login when
@@ -11,8 +11,9 @@
                                         is not the workspace's; --move-root moves this machine's
                                         served root for the repository to this checkout even with
                                         sessions live in the one it serves now, which the move
-                                        strands
-    install.py --machine-only <owner>/<repo> [invite-code] [--team <id>] [--login <login>]
+                                        strands; --door admits only to the workspace that door
+                                        names, never another or a new one
+    install.py --machine-only <owner>/<repo> [invite-code] [--team <id>] [--login <login>] [--door <door>]
                                         install this login as a lent machine's service user
                                         (doc 209): no GitHub login and no checkout are read; an
                                         empty served root under this home names the repository,
@@ -430,27 +431,101 @@ def elapsed(seconds: float) -> str:
     return f"{int(seconds) // 60}m{int(seconds) % 60:02d}s"
 
 
-def checked_door(value: object, authority: str) -> str:
-    """A console-returned or recorded workspace door, valid for the authority it names."""
-    if not isinstance(value, str):
-        raise Stop("the workspace answer carried no door")
+def valid_door(value: str) -> str:
+    """`value` as door.py judges a configured door, or its InvalidDoor: the contract's grammar, and
+    https off this machine, so no credential travels to a remote door in plaintext."""
     previous = os.environ.get("STEERING_DOOR")
     try:
         os.environ["STEERING_DOOR"] = value
-        door, _ = door_mod.door()
-    except door_mod.InvalidDoor as e:
-        raise Stop(str(e)) from None
+        return door_mod.door()[0]
     finally:
         if previous is None:
             os.environ.pop("STEERING_DOOR", None)
         else:
             os.environ["STEERING_DOOR"] = previous
+
+
+def checked_door(value: object, authority: str) -> str:
+    """A console-returned or recorded workspace door, valid for the authority it names."""
+    if not isinstance(value, str):
+        raise Stop("the workspace answer carried no door")
+    try:
+        door = valid_door(value)
+    except door_mod.InvalidDoor as e:
+        raise Stop(str(e)) from None
     named = door_mod.split(door)[1]
     # A door by address names the workspace by its slugs, not the uuid the checkout is bound to:
     # the door's own authorities view, which names the uuid, is checked against the binding.
     if named != authority and (named is None or "/" not in named):
         raise Stop(f"the workspace door does not name {authority}")
     return door
+
+
+def door_refused(door: str, check: str, why: str) -> Stop:
+    """A refusal of `--door`, naming the check that made it (#11847)."""
+    return Stop(f"--door {door} refused by its {check} check: {why}")
+
+
+def held_door(value: str) -> str:
+    """The door `--door` names, judged before anything is asked of anyone: door.py's own rule, and a
+    workspace's address, the one thing an install holds itself to."""
+    try:
+        door = valid_door(value)
+    except door_mod.InvalidDoor as e:
+        raise door_refused(value, "door", str(e).split(": ", 1)[-1]) from None
+    if "/" not in (door_mod.split(door)[1] or ""):
+        raise door_refused(door, "door", f"it names no workspace's address; {door_mod.GRAMMAR}")
+    return door
+
+
+def door_workspace(door: str, teams: list[dict], repo: str, bound: str | None) -> tuple[dict, dict]:
+    """The team and workspace `door` names among the person's, by identity: its team's current slug or
+    a former one, and its workspace's current slug or a former one, each of which coordination still
+    routes. A current address is taken ahead of a former one. Checked before any admission write."""
+    team_slug, slug = door_mod.split(door)[1].split("/", 1)
+    named = []
+    for t in teams:
+        for w in t.get("workspaces") or []:
+            address = w.get("address") if isinstance(w, dict) and isinstance(w.get("id"), str) else None
+            if not isinstance(address, str) or "/" not in address:
+                continue
+            now_team, now_slug = address.split("/", 1)
+            if (team_slug in (now_team, *(t.get("formerly") or []))
+                    and slug in (now_slug, *(w.get("formerly") or []))):
+                named.append((address == f"{team_slug}/{slug}", t, w))
+    current = [(t, w) for now, t, w in named if now]
+    found = current or [(t, w) for _, t, w in named]
+    if len({w.get("workspace_id") for _, w in found}) > 1:
+        raise door_refused(door, "workspace", "its address names several of your workspaces' former addresses: "
+                           + ", ".join(f"{w.get('workspace_id')} (now {w['address']})" for _, w in found))
+    if not found:
+        raise door_refused(door, "workspace", f"no workspace of your teams has the address {team_slug}/{slug}, "
+                           "now or formerly; sign in as a member of the team that door names")
+    t, w = found[0]
+    if (w.get("repo") or "").lower() != repo.lower():
+        raise door_refused(door, "repository", f"it opens {w.get('workspace_id')}, whose repo is "
+                           f"{w.get('repo') or 'none'}, and this install's repository is {repo}")
+    if is_uuid(bound) and bound != w.get("workspace_id"):
+        raise door_refused(door, "binding", f"it opens {w.get('workspace_id')}, and this checkout is bound to "
+                           f"{bound}; run `install.py uninstall` here first to install it elsewhere")
+    return t, w
+
+
+def held_view(asked: str, door: str, view: dict) -> dict | None:
+    """The view of the checkout's recorded `door` kept when `asked`, the door `--door` names, opens the
+    same workspace: its own address, or a door this machine's credential opens as that workspace. None
+    when this machine cannot tell, which the sign-in then resolves by identity (door_workspace)."""
+    if door_mod.authority(asked) == door_mod.authority(door):
+        return view
+    other = authorities(asked)
+    if other is not None and opened(other) is not None:
+        if opened(other) != opened(view):
+            raise door_refused(asked, "binding", f"it opens {opened(other)}, and this checkout is bound to "
+                               f"{opened(view)} at {door}; run `install.py uninstall` here first to install it elsewhere")
+        return view
+    say("machine", f"{door} is this checkout's door, and this machine cannot tell which workspace {asked} opens; "
+                   "signing in to resolve it")
+    return None
 
 
 def assigned(line: str) -> tuple[str, str]:
@@ -725,14 +800,18 @@ def let_go(priors: list[str], authority: str, door: str, root: Path) -> tuple[bo
     return left, held
 
 
-def admit_on_go(console: str, token: str, access: dict, repo: str, team: str | None) -> tuple[str, str, str, bool]:
+def admit_on_go(console: str, token: str, access: dict, repo: str, team: str | None,
+                door: str | None = None, bound: str | None = None) -> tuple[str, str, str, bool]:
     """This machine admitted to the workspace serving `repo`, on the person's terminal session, by
     what coordination says the repository is (go-dc2-onboarding-design.md §5): a team of theirs
     serves it; they own a team, which installs it; or they hold an operator's team of their own,
     which they create with it. Its door, workspace uuid, team id, and whether the person owns that team.
 
     The door is the workspace's address, whatever door the checkout recorded before
-    (go-alias-removal-design.md D2): the alias door a checkout held is replaced, not kept."""
+    (go-alias-removal-design.md D2): the alias door a checkout held is replaced, not kept.
+
+    With `door`, the workspace that door names is the only one admitted to, nothing is created, and a
+    checkout bound to another workspace is refused, all before the approval (#11847)."""
     # A team without an id is passed over, as a malformed workspace is; one without a name is named by its id.
     teams = [{**t, "name": t.get("name") or t["id"]} for t in access["teams"]
              if isinstance(t, dict) and isinstance(t.get("id"), str) and (team is None or t["id"] == team)]
@@ -745,12 +824,16 @@ def admit_on_go(console: str, token: str, access: dict, repo: str, team: str | N
                # GitHub reads a repository's name in any case, as coordination compares it.
                if isinstance(w, dict) and isinstance(w.get("repo"), str) and w["repo"].lower() == repo.lower()
                and isinstance(w.get("id"), str)]
-    if len(serving) > 1:
+    if door is None and len(serving) > 1:
         raise Stop(f"several of your teams serve {repo}; name one with --team: "
                    + ", ".join(f"{t['name']} ({t['id']})" for t, _ in serving))
     owned = [t for t in teams if t.get("owner")]
     created = False
-    if serving:
+    if door is not None:
+        t, w = door_workspace(door, teams, repo, bound)
+        say("team", f"{t['name']}{'' if t.get('owner') else ' (you joined it)'}")
+        say("workspace", f"{w['id']} found at {door}")
+    elif serving:
         t, w = serving[0]
         say("team", f"{t['name']}{'' if t.get('owner') else ' (you joined it; installing a new repository is its owner’s)'}")
         say("workspace", f"{w['id']} found")
@@ -1543,6 +1626,39 @@ def followed_door(where: Path, authority: str, root: Path, door: str) -> str:
     return entry.door
 
 
+def follow(root: Path, door: str, view: dict) -> None:
+    """The agent's move of `root` to its workspace's current address, asked now when the door this
+    install recorded is a former one, whose authorities name another address
+    (go-door-follows-address-design.md), so a person sees the move here rather than at the agent's next
+    read. The publish takes the door it moved to (`followed_door`). Whatever it comes to is said, and
+    none stops the install: the agent asks again on its own."""
+    rows = view.get("authorities")
+    address = rows[0].get("address") if isinstance(rows, list) and len(rows) == 1 and isinstance(rows[0], dict) else None
+    if not isinstance(address, str) or not address or address == door_mod.split(door)[1]:
+        return
+    say("machine", f"{door} is a former address of the workspace, now {address}; asking the agent to move {root} there")
+    code, said = run_follow(root)
+    say("machine", said if code == 0 else f"not moved now: {said}; the agent asks again at its next read of the door")
+
+
+def run_follow(root: Path) -> tuple[int, str]:
+    """`2mw2lt follow root` by the machine's active agent release: its exit and what it said last."""
+    try:
+        active = (agentjob.root(Path.home()) / "current").resolve(strict=True)
+    except OSError:
+        return 1, "no agent release is active on this machine"
+    try:
+        # The agent's move waits out the launches already starting, up to half a minute, and the door.
+        done = subprocess.run([str(agentjob.go_agent(active)), "follow", str(root)], capture_output=True, text=True,
+                              timeout=150)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return 1, f"the agent release's `2mw2lt follow` did not answer: {e}"
+    if done.returncode == 2 and "2mw2lt follow" not in done.stderr:
+        return 2, f"the agent release at {active} has no `follow`"
+    lines = [line.strip() for line in (done.stdout + "\n" + done.stderr).splitlines() if line.strip()]
+    return done.returncode, " ".join(lines) or f"`2mw2lt follow` exited {done.returncode} and said nothing"
+
+
 def wire(root: Path, door: str, authority: str, codex: bool = False) -> None:
     """The door and id `record` writes, and Claude's hook pack; nothing else local. Codex runs
     no hooks: its sessions share only the enrolment tokens' directory."""
@@ -1874,7 +1990,7 @@ def hook_python() -> None:
 
 def install(root: Path | None, codex: bool = False, team: str | None = None,
             gh_account: str | None = None, invite: str | None = None, login: str | None = None,
-            machine: str | None = None, move_root: bool = False) -> int:
+            machine: str | None = None, move_root: bool = False, door_named: str | None = None) -> int:
     """`machine`, an `owner/name`, installs this login as a lent machine's service user (doc 209)
     in place of a checkout at `root`: the served root is made here, and no GitHub login is read.
     The login was only ever the sign-in's hint and the registry's pin for a full host's sessions;
@@ -1887,6 +2003,9 @@ def install(root: Path | None, codex: bool = False, team: str | None = None,
             raise Stop(f"this login cannot be installed machine-only: {why}")
     hook_python()
     console = platform_url()
+    if door_named is not None and door_mod.split(door_named)[0].lower() != console.lower():
+        raise door_refused(door_named, "console", f"its platform is {door_mod.split(door_named)[0]}, and this run's "
+                           f"console is {console} (STEERING_PLATFORM)")
     unnamed: list[str] = []  # the identity keys a machine-only install's served root still lacks
     if machine is not None:
         root = served_root(machine)
@@ -1938,6 +2057,8 @@ def install(root: Path | None, codex: bool = False, team: str | None = None,
         # workspace of the repository it came from (#2618). GitHub reads a name in any case.
         raise Stop(f"{root} is bound to {bound}, which serves {other or 'no repository it names'}, and its "
                    f"origin is {repo}; run `install.py uninstall` here, then install again")
+    if door_named is not None and view is not None and view.get("coordination") is True:
+        view = held_view(door_named, door, view)
     # A coordination door answering on this machine's credential has admitted it: the run goes on
     # to the hooks and the agent, as after a first admission below. A checkout the incumbent's door
     # serves moves to coordination: admitted there as a first install is, and the incumbent's door
@@ -1972,7 +2093,7 @@ def install(root: Path | None, codex: bool = False, team: str | None = None,
             checked_login(access, login or name, named)
             # Named before admission, written after it: a sign-in that cannot admit leaves the root bare.
             author = noreply_identity(access, console) if unnamed else {}
-            door, authority, team_id, owner = admit_on_go(console, token, access, repo, team)
+            door, authority, team_id, owner = admit_on_go(console, token, access, repo, team, door_named, bound)
             if unnamed:
                 give_identity(root, unnamed, author)
             begin_move(root, door, priors)
@@ -2006,6 +2127,9 @@ def install(root: Path | None, codex: bool = False, team: str | None = None,
     # The .env and the entry are published under the registry's lock, which the agent's move of a
     # checkout to its workspace's current address holds too: a reinstall that verified the door the
     # move left publishes the door the move took it to, never the old one over it.
+    # Before the lock, which the agent's move takes.
+    if reinstalled:
+        follow(root, door, view)
     # Said before the lock: it asks the agent which sessions each moved root holds.
     say_moves(root, authority, door)
     where = machine_workspaces.directory(Path.home())
@@ -2708,6 +2832,7 @@ def main(argv: list[str]) -> int:
     invite = None
     login = None
     machine_only = None
+    door = None
     paths: list[str] = []
     i = 0
     while i < len(args):
@@ -2760,6 +2885,14 @@ def main(argv: list[str]) -> int:
             if login is not None:
                 return verb_help.error("install", "login may appear once")
             login = args[i + 1].removeprefix("@"); i += 2; continue
+        if arg == "--door":
+            if action != "install":
+                return verb_help.error("install", "--door is only for install")
+            if i + 1 >= len(args) or args[i + 1].startswith("-") or not args[i + 1].strip():
+                return verb_help.error("install", "missing door value")
+            if door is not None:
+                return verb_help.error("install", "door may appear once")
+            door = args[i + 1]; i += 2; continue
         if arg == "--machine-only":
             if action != "install":
                 return verb_help.error("install", "--machine-only is only for install")
@@ -2796,6 +2929,11 @@ def main(argv: list[str]) -> int:
         if codex:
             return verb_help.error("install", "--machine-only wires the hooks a sandboxed session's connect needs, "
                                               "which --codex does not write")
+    if door is not None:
+        # Judged before any sign-in or request; the console is the door's own unless one is named.
+        door = held_door(door)
+        if not os.environ.get("STEERING_PLATFORM", "").split():
+            os.environ["STEERING_PLATFORM"] = door_mod.split(door)[0]
     root = None
     if action not in ("create", "delete") and machine_only is None:
         anchor = Path(paths[0]) if paths else Path.cwd()
@@ -2824,7 +2962,7 @@ def main(argv: list[str]) -> int:
         if action == "desk":
             return open_desk(root)
         return uninstall(root, machine) if action == "uninstall" else install(root, codex, team, gh_account, invite,
-                                                                              login, machine_only, move_root)
+                                                                              login, machine_only, move_root, door)
     except KeyboardInterrupt:
         raise Stop(f"stopped at {_at or action}; run {action} again to resume") from None
     except subprocess.TimeoutExpired as e:

@@ -187,6 +187,9 @@ class Harness:
     # connect has anything to repin (#340). Only the harness that produces observations
     # through workspace hooks has.
     hooks: bool = False
+    # Whether connect shows that this harness's plugin gives its sessions the `frames` tool, from the
+    # plugin's own server config, which the agent takes with the reach (frames-ownership D4).
+    frames_shown: bool = False
     # What this harness calls itself and at what version, which an observation carries as its
     # `source_version`. Read from the harness itself rather than written down here.
     version: Callable[[], str | None] | None = None
@@ -1120,7 +1123,7 @@ HARNESSES = {h.provider: h for h in (
             dialogs=(("AskUserQuestion", "question"), ("EnterPlanMode", "plan"), ("ExitPlanMode", "plan"))),
     Harness("codex", agent="codex", config=".codex", config_env="CODEX_HOME",
             transcript_root="sessions",
-            session_id=_session_of("codex"), harness_pid=_codex_pid,
+            session_id=_session_of("codex"), harness_pid=_codex_pid, frames_shown=True,
             transcript=_codex_transcript, version=_cli_version("codex", "--version"),
             shape=_codex_shape, workspace=_codex_workspace,
             delivery="inject", loaded=_codex_loaded,

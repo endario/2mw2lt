@@ -600,6 +600,7 @@ AGENT_PORT = os.environ.get("STEERING_AGENT_PORT") or "9990"
 # earlier bind, its wait for an uplink, the draw it waits out after a relink and its wait for the
 # orchestrator to answer, or a reach that landed is reported here as none (#1961).
 REACH_WAIT = 115.0
+REACH_QUIET = 5.0  # seconds before a reach still unanswered says what it may be waiting on
 
 
 RETRIES = 1        # #1690: one refused connection is not "no agent," it may be one mid-restart
@@ -682,38 +683,180 @@ def agent_says(port: str, workspace: Path, session: str, silent_ok: bool = False
     return port, None
 
 
-def reached(session: str, psession: str, workspace: Path | None = None) -> str:
+def _json_object(path: Path) -> tuple[dict, str]:
+    """(the JSON object at path, ""), or ({}, why it cannot be read as one)."""
+    import json  # noqa: E402
+    try:
+        said = json.loads(path.read_text(encoding="utf-8"))
+    except UnicodeDecodeError:
+        return {}, f"{path} is not UTF-8 text"
+    except OSError as e:
+        return {}, f"cannot read {path}: {e.strerror or type(e).__name__}"
+    except json.JSONDecodeError:
+        return {}, f"{path} is not JSON"
+    except ValueError:
+        return {}, f"{str(path)!r} is not a path this system can open"
+    return (said, "") if isinstance(said, dict) else ({}, f"{path} is not a JSON object")
+
+
+# The server Codex starts for the plugin's tools, as codex/mcp.json names it: the agent looks for its
+# calls in a thread's rollout under the same name (codexFramesServer).
+FRAMES_SERVER, FRAMES_COMMAND = "2mw2lt", "./codex/frames"
+
+
+def frames_unmet(root: Path = HERE.parent.parent) -> str:
+    """Why this plugin does not give Codex its `frames` tool, or "" where it does: its manifest names the
+    server config, the config lets the plugin's server give the tool with nobody asked and starts it with
+    the plugin's own launcher, and the launcher is there to run. The agent takes it as the thread's evidence that it reads
+    its frames by tool from its first frame (frames-ownership D4). Nothing the config names is run. Each
+    reason names the file it stopped at, and none carries a secret."""
+    manifest_path = root / ".codex-plugin" / "plugin.json"
+    manifest, why = _json_object(manifest_path)
+    if why:
+        return why
+    if not isinstance(manifest.get("mcpServers"), str):
+        return f"{manifest_path} names no server config"
+    config_path = root / manifest["mcpServers"]
+    config, why = _json_object(config_path)
+    if why:
+        return why
+    servers = config.get("mcpServers")
+    server = servers.get(FRAMES_SERVER) if isinstance(servers, dict) else None
+    if not isinstance(server, dict):
+        return f"{config_path} names no {FRAMES_SERVER} server"
+    for field in ("enabled_tools", "disabled_tools"):
+        if not isinstance(server.get(field, []), list):
+            return f"the {FRAMES_SERVER} server in {config_path} gives {field} as no list"
+    if (server.get("enabled", True) is not True or "frames" in server.get("disabled_tools", [])
+            or "frames" not in server.get("enabled_tools", ["frames"])):
+        return f"the {FRAMES_SERVER} server in {config_path} is kept from giving the frames tool"
+    settings = server.get("tools")
+    frames = settings.get("frames") if isinstance(settings, dict) else None
+    if not isinstance(frames, dict) or frames.get("approval_mode") != "approve":
+        return f"the {FRAMES_SERVER} server in {config_path} does not let the frames tool run unasked"
+    if server.get("command") != FRAMES_COMMAND:
+        return f"the {FRAMES_SERVER} server in {config_path} is not started by {FRAMES_COMMAND}"
+    if server.get("cwd") != ".":
+        return f"the {FRAMES_SERVER} server in {config_path} is not started in the plugin's directory"
+    return _unrunnable(root / FRAMES_COMMAND) or _unreadable(root / "codex" / "frames_server.py")
+
+
+def _unreadable(path: Path) -> str:
+    """Why the file at path cannot be read as one with something in it, naming it, or ""."""
+    import stat  # noqa: E402
+    try:
+        at = path.stat()
+        if not stat.S_ISREG(at.st_mode):
+            return f"{path} is not a file"
+        with path.open("rb"):
+            pass
+    except FileNotFoundError:
+        return f"{path} is not there"
+    except OSError as e:
+        return f"cannot read {path}: {e.strerror or type(e).__name__}"
+    return "" if at.st_size else f"{path} is empty"
+
+
+def _unrunnable(path: Path) -> str:
+    """Why the script at path cannot be run, naming it, or "": it is an executable file whose first line
+    names an interpreter that is here."""
+    why = _unreadable(path)
+    if why:
+        return why
+    if not os.access(path, os.X_OK):
+        return f"{path} is not executable"
+    with path.open("rb") as f:
+        first = f.readline(512)
+    interpreter = first[2:].split()[:1] if first.startswith(b"#!") else []
+    if not interpreter:
+        return f"{path} names no interpreter"
+    if not os.access(interpreter[0], os.X_OK):
+        return f"{path} names an interpreter that is not here: {os.fsdecode(interpreter[0])}"
+    return ""
+
+
+def frames_evidence(provider: str | None, root: Path = HERE.parent.parent) -> bool | None:
+    """Whether a bind of provider's thread shows the frames tool: Codex's, with this plugin's
+    frames server, or None for a harness whose evidence is the agent's to find. A Codex bind
+    without it says why on stderr. Never raises: a check that fails is no evidence, and the reach
+    it goes with is still asserted."""
+    h = harness_mod.of(provider) if provider else None
+    if h is None or not h.frames_shown:
+        return None
+    try:
+        why = frames_unmet(root)
+    except Exception as e:
+        why = f"the check for the plugin's frames server failed ({type(e).__name__})"
+    if why:
+        print(frames_unshown(why), file=sys.stderr)
+    return not why
+
+
+def frames_unshown(why: str) -> str:
+    return f"frames: {why}; a thread not already reading by the frames tool is given its frames as words"
+
+
+def reached(session: str, psession: str, workspace: Path | None = None, frames: bool | None = None) -> str:
     """Tell this machine's agent it can reach this session, and say how it went.
 
     A harness that holds no stream is reached by injection, and nothing else asserts that: until
     it does, the session is enrolled, bound, and receives nothing (#663). Never raises — the
     connect above it has already succeeded, and a session told its connect failed re-runs it,
     which mints a new epoch and orphans the reach this was trying to make.
+
+    `frames` is frames_evidence's answer: None leaves it to the agent. Why the agent did not set the
+    session to read by the tool is said here, except over a False, whose reason connect has said.
     """
     import door  # noqa: E402
     import json  # noqa: E402
+    import threading  # noqa: E402
     import urllib.error  # noqa: E402
     import urllib.request  # noqa: E402
-    body = json.dumps({"session": session, "provider_session": psession}).encode()
+    body = json.dumps({"session": session, "provider_session": psession,
+                       **({"frames": True} if frames else {})}).encode()
     url = f"http://127.0.0.1:{AGENT_PORT}/steering/reach"
     req = urllib.request.Request(url, data=body, method="POST",
                                  headers={"Content-Type": "application/json",
                                           **agent_auth(workspace, AGENT_PORT),
                                           **(workspace_header(workspace) if workspace else {})})
+    waiting = threading.Timer(REACH_QUIET, lambda: print(
+        "reach: still waiting on this machine's agent, for an earlier reach of this session, its credential, "
+        "its uplink or the orchestrator's answer", file=sys.stderr, flush=True))
+    waiting.daemon = True
+    waiting.start()
     try:
         # Clear of the agent's own `UPLINK_WAIT`: at the same value, an agent whose uplink is
         # down answers its 409 exactly as this gives up, and the operator is told to start an
         # agent that is already running instead of being told the uplink is the fault.
         with door.send(req, timeout=REACH_WAIT) as r:
-            return f"reach: asserted for {psession} at {url}"
+            if r.status != 200:
+                return (f"reach: {url} answered {r.status}, which asserts nothing; this session receives "
+                        f"nothing until it is asserted")
+            # The 200 is the reach landing: its body only adds a note on the frames, so one that cannot
+            # be read is said apart from it.
+            line = f"reach: asserted for {psession} at {url}"
+            try:
+                said = json.loads(r.read())
+                note = said.get("frames", "")
+                if not isinstance(note, str):
+                    raise ValueError("frames is not text")
+            except Exception as e:
+                return (f"{line}\nframes: the agent's note on how this session reads its frames could not be "
+                        f"read ({type(e).__name__}); the reach stands")
+        return f"{line}\n{frames_unshown(note)}" if note and frames is not False else line
     except urllib.error.HTTPError as e:
-        why = (e.read() or b"").decode(errors="ignore")[:200]
+        try:
+            why = (e.read() or b"").decode(errors="ignore")[:200]
+        except Exception as cut:
+            why = f"(its reason could not be read: {type(cut).__name__})"
         return f"reach: {url} refused it ({e.code}) {why}; this session receives nothing until it is asserted"
     except Exception as e:
         return (f"reach: no agent answered at {url} ({type(e).__name__}); "
                 f"start one and POST {{\"session\": \"{session}\", \"provider_session\": \"{psession}\"}} to it "
                 f"with {KEY_HEADER} from the key file the workspace's STEERING_AGENT_KEY_FILE record names, "
                 f"or this session receives nothing")
+    finally:
+        waiting.cancel()
 
 
 # How each harness refreshes this plugin from its marketplace (#1795): the one map every tell of
@@ -1114,7 +1257,7 @@ def main(argv: list[str]) -> int:
         # this turn names, so there is nothing to assert here (#12086).
         print("reach: your agent's supervisor delivers to this worker's thread; there is nothing to assert")
     elif not h.holds:
-        print(reached(session, psession, ws) if port else
+        print(reached(session, psession, ws, frames=frames_evidence(h.provider)) if port else
               f"reach: not asserted, there being no agent here for {ws}; "
               f"this session receives nothing until there is")
     return 0

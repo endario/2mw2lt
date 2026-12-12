@@ -58,7 +58,10 @@ says `token @lease`. Where the plugin holds your stream, and in a Codex thread w
 them, the same verbs are typed tools, `mcp__2mw2lt__relay` and the rest.
 
 When the seat is no longer yours, the next lease verb answers `refused: this session does not
-hold the seat (…)`. Take it again only if the owner asks.
+hold the seat (…)`. Take it again only if the owner asks. A seat moved from you on another's word
+wakes you with a `seat-lost` signal. Read the seat (`rest.py /seat`): unless it names you, stop
+acting as the brain at once, with `gh` too, and hand what you had in hand to its holder, or to the
+owner while it is vacant.
 
 The take hands you the seat brief as a `seat-brief` frame: the last note a holder wrote while
 seated and the seat's acts since it, its open timers, the standing rulings, its bulletin lines and
@@ -330,6 +333,10 @@ hear first — see [Read the blocked-on line, the ledger and escalations](#read-
   (`signals.machine_disk_low.*`), told again as the free share halves past that, and each day it
   stays low. It names what is free of what. Have it freed before builds there fail: a build cache
   is the usual cause.
+- **`machine-fseventsd-grown`**, a signal: a Mac's fseventsd holds more than a tenth of its memory
+  (`signals.machine_fseventsd_grown.*`), told again as it doubles, and each day it stays there. It
+  names the footprint, the Mac's memory and when the daemon started. Only an admin on that Mac can
+  clear it, with `sudo killall fseventsd`; ask the owner before it swaps.
 - **`ci-box-disk-low`**, a signal: a CI box's `/data` is still under 45 % free after its caches
   were trimmed, so it takes no job. It names the box and its free share. The reading
   stands until the box is taken out of the pool and entered again: free its `/data` first.
@@ -345,7 +352,7 @@ hear first — see [Read the blocked-on line, the ledger and escalations](#read-
 - **`machine-overloaded`**, a signal: a machine running our sessions or gate runs has stayed
   congested for a sustained spell (`signals.machine_overloaded.*`, 30 minutes by default), once per
   spell, and only while the processes they own hold the attributed share of the congestion the
-  report names (`attributed_percent`, 50% by default) — congestion mostly unattributed is not told.
+  report names (`attributed_percent`, 50% by default).
   Congested is judged apart from placement's `overload_cpu`: by the kernel's five-minute CPU
   pressure where the host reports it (40% by default), else by five-minute load per core (200%). It
   names the basis and threshold, the load, the work it holds (`workers`, absent when its census
