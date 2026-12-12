@@ -1477,6 +1477,8 @@ SessionReading = typing.TypedDict("SessionReading", {
     "commands_hash": "typing.NotRequired[str]",
     "files_max": "typing.NotRequired[int]",
     "host": "typing.NotRequired[str]",
+    "app_closed": "typing.NotRequired[bool]",
+    "taken_at": "typing.NotRequired[str]",
 })
 
 # ReadingFlight is the step a reading says is in flight: the tool and when it began, or the model
@@ -3339,6 +3341,7 @@ CensusCheck = typing.TypedDict("CensusCheck", {
     "harnesses": "typing.NotRequired[list[str] | None]",
     "machine": "bool",
     "meaning": "str",
+    "unset": "typing.NotRequired[bool]",
 })
 
 # CheckoutCensus is one checkout as its machine last read it. A reported checkout is filed under
@@ -3519,6 +3522,20 @@ CIPoolDTO = typing.TypedDict("CIPoolDTO", {
     "runners": "list[CIRunnerDTO] | None",
     "queue": "list[CIQueuedDTO] | None",
     "serves": "list[CIServesDTO] | None",
+    "hosts": "typing.NotRequired[list[CIHostDTO] | None]",
+})
+
+# CIHostDTO is one host lending a scale set's class:
+# Host is its host place, as the machines read names it; Refused is the check that passes its next
+# runner over, absent while it has room; Slots and Live are its ci.slots and the team's runners not
+# ended on it; Recent is the last jobs runners placed on it ran, newest first.
+CIHostDTO = typing.TypedDict("CIHostDTO", {
+    "host": "str",
+    "name": "typing.NotRequired[str]",
+    "refused": "typing.NotRequired[str]",
+    "slots": "int",
+    "live": "int",
+    "recent": "list[CIJobDTO] | None",
 })
 
 # CICapacityDTO is a pool's runners busy of those seen, and for a scale set the slots its lent hosts
@@ -3532,10 +3549,12 @@ CICapacityDTO = typing.TypedDict("CICapacityDTO", {
 # CIRunnerDTO is one runner, or for a scale set one runner coordination placed on a lent host.
 # Presence is busy (a job row runs on it), idle (a registered runner with no running job: Last says
 # since when), or a placed runner's state as coordination's ledger holds it — starting, ready or busy.
-# Host is the machine's name where coordination knows it.
+# Host is the machine's name where coordination knows it, for display; HostPlace is a placed runner's
+# host by its host place, as hosts and the machines read name it, the key to join on since names repeat.
 CIRunnerDTO = typing.TypedDict("CIRunnerDTO", {
     "name": "str",
     "host": "typing.NotRequired[str]",
+    "host_place": "typing.NotRequired[str]",
     "presence": "typing.Literal[\"busy\", \"idle\", \"ready\", \"starting\"]",
     "now": "typing.NotRequired[CIJobDTO | None]",
     "last": "typing.NotRequired[CIJobDTO | None]",
@@ -7985,7 +8004,7 @@ ListedCheckpoint = typing.TypedDict("ListedCheckpoint", {
 # somebody must answer holding the turn — signed-out where its
 # account's login lapsed, or offline where its machine's agent is gone and it holds no hold of its
 # own (doc 195 §3), nil when the session has not reported one; Since is when its activity began, or its enrolment where it has none. Stale
-# is no sign of life for 30 minutes with no keep, whatever the session is doing; a turn's is its
+# is no sign of life for 30 minutes with no keep standing, whatever the session is doing; a turn's is its
 # harness's last write, and a turn waiting on a dialog is not stale (#5615).
 SessionStanding = typing.TypedDict("SessionStanding", {
     "activity": "str | None",
@@ -8138,6 +8157,7 @@ SessionVitals = typing.TypedDict("SessionVitals", {
     "steps": "bool",
     "overflow_at": "str | None",
     "files_max": "typing.NotRequired[int | None]",
+    "app_closed_since": "typing.NotRequired[str | None]",
     "live_until": "str",
 })
 

@@ -25,6 +25,7 @@ def _registry_start(pid: int) -> str | None:
         return runtime_id.boot_ticks(pid)
     try:
         out = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True,
+                             # bound: one ps read; a miss reads as no start, so a background task count reads as none
                              timeout=5, env={**os.environ, "LC_ALL": "C", "TZ": "UTC0"}).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return None

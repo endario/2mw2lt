@@ -214,6 +214,7 @@ def refusal_line(status: int, answer: dict, remedy: str | None = None) -> str:
 def own_bearer(flags: dict[str, str]) -> tuple[str | None, str | None]:
     """(token, None) for this session's own enrolment, or (None, why there is none)."""
     try:
+        # bound: a miss reads as no bearer, so the request is refused with why (#13007)
         ws = connect.required_workspace_root(connect.project_dir(), timeout=2.0)
         return connect.speaking_as(ws, None, flags)[1], None
     except (connect.Refused, SystemExit) as why:

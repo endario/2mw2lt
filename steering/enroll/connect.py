@@ -320,6 +320,7 @@ def provider_session(flags: dict[str, str]) -> str:
         import door
         mismatch = f"this harness is session {own}, not {named}: a session speaks only as itself"
         try:
+            # bound: the session is refused for the mismatch either way; a miss only changes the reason logged
             ws = required_workspace_root(project_dir(), timeout=2.0)
         except SystemExit as why:
             door.record("speaker-alias-workspace-unavailable", f"{mismatch}; {why}")
@@ -355,6 +356,7 @@ def branch(project: Path | None = None) -> str:
     import subprocess
     try:
         out = subprocess.run(["git", "-C", str(project or project_dir()), "branch", "--show-current"],
+                             # bound: a miss returns no branch
                              capture_output=True, text=True, timeout=2).stdout.strip()
     except (OSError, subprocess.TimeoutExpired):
         return ""
@@ -370,6 +372,7 @@ def head(project: Path | None = None) -> str:
     import subprocess
     try:
         out = subprocess.run(["git", "-C", str(project or project_dir()), "rev-parse", "HEAD"],
+                             # bound: a miss returns no head
                              capture_output=True, text=True, timeout=2)
     except (OSError, subprocess.TimeoutExpired):
         return ""
@@ -885,6 +888,7 @@ def plugin_line(provider: str | None, mine_file: Path = HERE.parent.parent / "ve
     # After a bind that succeeded, a failed comparison must not read as a failed connect, nor
     # as a plugin that is current: it names why it could not compare.
     try:
+        # bound: a miss is named in the plugin line as why the release could not be compared; the connect has succeeded
         code, body = door.get("/steering/authorities", timeout=5)
         release = json.loads(body).get("release") if code == 200 else None
         why = None if code == 200 else f"the door answered {code}"
@@ -1001,6 +1005,7 @@ def repo_line(ws: Path) -> str:
     import door  # noqa: E402
     import json  # noqa: E402
     try:
+        # bound: a miss prints `repo: unknown (...)`, naming why; the connect has succeeded
         code, body = door.get("/steering/authorities", timeout=5)
         if code != 200:
             return f"repo: unknown (the door answered {code})"
@@ -1030,6 +1035,7 @@ def repo_line(ws: Path) -> str:
         # install refuses (#2618) is not persisted, and an `origin` that cannot be asked
         # verifies nothing.
         try:
+            # bound: a miss leaves the checkout's binding unwritten, best-effort; the connect has succeeded
             slug = origin_slug(ws, timeout=5)
         except Exception:
             slug = None
@@ -1127,6 +1133,7 @@ def main(argv: list[str]) -> int:
             return 1
     session, acct = o.session, account(o, h)
 
+    # bound: a miss refuses connect with "the machine is busy, run it again" (#13007)
     ws = required_workspace_root(project_dir(), timeout=2.0)
     # A plugin update moves the scripts and leaves the workspace's hooks pinned to the version
     # it replaced, whose observations this connect does not recognise as its own (#340). Only

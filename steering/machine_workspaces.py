@@ -251,6 +251,7 @@ def at(root: Path) -> Entry | None:
         return None
     root = root.resolve()
     try:
+        # bound: resolving a worktree to its common root; a miss keeps the root as given
         root = common_root(root, timeout=5).resolve()
     except (OSError, subprocess.SubprocessError):
         pass

@@ -220,6 +220,7 @@ def toplevel(cwd: str | None) -> str | None:
     if cwd not in _top:
         try:
             found = subprocess.run(["git", "-C", cwd or os.getcwd(), "rev-parse", "--show-toplevel"],
+                                   # bound: the hook's budget; a miss reads as no worktree, so the guard scopes and grants nothing there
                                    capture_output=True, text=True, timeout=2).stdout.strip()
             _top[cwd] = found or None
         except (OSError, subprocess.SubprocessError):
@@ -447,6 +448,7 @@ def branch_of(cwd: str | None) -> tuple[str, str]:
     """The branch the checkout at cwd is on, or empty and why it could not be read."""
     try:
         run = subprocess.run(["git", "-C", cwd or os.getcwd(), "branch", "--show-current"],
+                             # bound: the hook's budget; a miss refuses the forge command as forge-ownership-unknown, naming why (#13007)
                              capture_output=True, text=True, timeout=2)
     except subprocess.TimeoutExpired:
         return "", "forge-ownership-unknown: git took over 2s to name this checkout's branch"
@@ -468,6 +470,7 @@ def _gh(args: list[str], what: str) -> tuple[str | None, str]:
     """gh's answer to args within the hook's budget, or None and why: its exit and GitHub's words, or
     the timeout."""
     try:
+        # bound: the hook's budget; a miss refuses the forge command as forge-ownership-unknown, naming why (#13007)
         run = subprocess.run(["gh", *args], capture_output=True, text=True, timeout=3)
     except subprocess.TimeoutExpired:
         return None, f"forge-ownership-unknown: gh took over 3s to answer {what}"
@@ -536,6 +539,7 @@ def grant_repo_why(payload: dict, environ) -> tuple[str | None, str]:
 
     def git(*args: str) -> tuple[str | None, str]:
         try:
+            # bound: the hook's budget; a miss grants no forge repository, so the forge command is refused, naming why (#13007)
             run = subprocess.run(["git", "-C", cwd or os.getcwd(), *args], capture_output=True, text=True, timeout=2)
         except subprocess.TimeoutExpired:
             return None, f"git {args[0]} took over 2s"
@@ -554,6 +558,7 @@ def grant_repo_why(payload: dict, environ) -> tuple[str | None, str]:
     remote, why = git("remote", "get-url", "origin")
     if remote is None:
         return None, f"the checkout's origin could not be read: {why}"
+    # bound: the hook's budget; a miss grants no forge repository, so the forge command is refused, naming why (#13007)
     slug, why = local_workspace.github_slug_why(remote, timeout=2)
     if slug is None:
         return None, f"origin is no GitHub repository: {why}"

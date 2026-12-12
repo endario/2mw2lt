@@ -246,6 +246,7 @@ def _walk():
         pid = os.getpid()
         while pid > 1:
             asked = subprocess.run(["ps", "-o", "ppid=,command=", "-p", str(pid)],
+                                   # bound: one ps read per ancestor; a miss raises to the zcode tool's caller, which reports the binding unresolved (#13007)
                                    capture_output=True, text=True, timeout=2)
             line = asked.stdout.strip()
             if not line:

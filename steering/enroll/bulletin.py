@@ -96,6 +96,7 @@ def _section(flags: dict[str, str]) -> int:
     tell, so a caller keeps what it last had rather than drop the lines over a door that did not
     answer."""
     try:
+        # bound: a miss exits 3, "cannot tell", so the caller keeps the lines it had
         ws = required_workspace_root(connect.project_dir(), timeout=2.0)
         _, token = connect.own_enrolment(ws, connect.provider_session(flags))
         answer = _get("/bulletin?render=snapshot&mark=1", token)
@@ -154,6 +155,7 @@ def main(argv: list[str]) -> int:
         return error("bulletin", f"{command} takes no {', '.join(sorted(stray))}")
     if valued.get("--standing") and "--until" in valued:
         return error("bulletin", "a line is standing or has an until, not both")
+    # bound: a miss refuses the bulletin verb with "the machine is busy, run it again" (#13007)
     ws = required_workspace_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()), timeout=2.0)
     try:
         enrolled, token = speaking_as(ws, session, flags)

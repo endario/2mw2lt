@@ -240,6 +240,7 @@ def main() -> int:
         return finish()
     anchor = Path(os.environ.get("CLAUDE_PROJECT_DIR") or hook.get("cwd") or os.getcwd())
     try:
+        # bound: the hook's budget; a miss drops this hook's observation
         ws = workspace_root(anchor, timeout=2.0)
     except Exception:
         return finish()
@@ -363,6 +364,7 @@ AGENT_HELD. A 202 is the agent still sending, with the door's last answer to thi
     budget, not the send."""
     # A launch's observation rides its bearer, which the agent spools once it is the launch's own
     # (#10265, §6 step 2); any other hook's, on the agent's key, was spooled before it posted.
+    # bound: the hook's budget; a miss finds no agent and the observation goes to the door
     req = local_workspace.agent_request(ws, "/steering/observe", o, timeout=1.0)
     if req is None:
         return None

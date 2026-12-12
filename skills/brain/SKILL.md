@@ -183,7 +183,7 @@ hear first — see [Read the blocked-on line, the ledger and escalations](#read-
 
 - **`session-concluded`**: the session said done and holds no work. It is free now: delegate to it.
   `closed_card` names a card whose pull requests all closed unmerged, for you to conclude.
-- **`session-stale`**: no sign of life for 30 minutes and no keep, whether it is idle, concluded,
+- **`session-stale`**: no sign of life for 30 minutes and no keep standing, whether it is idle, concluded,
   waiting on work it holds, never read since it enrolled, or in a turn whose harness has written
   nothing, which may be gone; `activity` and `last_sign` say which. The signal and the snapshot
   line say who started it (`started`: launched by the platform, or by hand), how long it has been
@@ -337,6 +337,10 @@ hear first — see [Read the blocked-on line, the ledger and escalations](#read-
   (`signals.machine_fseventsd_grown.*`), told again as it doubles, and each day it stays there. It
   names the footprint, the Mac's memory and when the daemon started. Only an admin on that Mac can
   clear it, with `sudo killall fseventsd`; ask the owner before it swaps.
+- **`machine-ci-failing`**, a signal: the CI runners on a host that lends itself keep ending without
+  their job, 3 in a row by default (`signals.machine_ci_failing.*`), told once a day for each check
+  while none ends well. It names the host, how many and the check the last one ended on. Have its
+  ci-host log read, compare the other lent hosts, and stop lending it until it is fixed.
 - **`ci-box-disk-low`**, a signal: a CI box's `/data` is still under 45 % free after its caches
   were trimmed, so it takes no job. It names the box and its free share. The reading
   stands until the box is taken out of the pool and entered again: free its `/data` first.

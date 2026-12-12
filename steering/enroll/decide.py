@@ -153,6 +153,7 @@ def refused(ws: Path, hook: dict, ask: str, why: str) -> bool:
     person's rather than stand on an answer nothing can take back."""
     try:
         req = local_workspace.agent_request(ws, "/steering/surface/refused",
+                                            # bound: a loopback post inside a PermissionRequest hook with its own budget; a miss returns False and the dialog stays the person's
                                             {"session": hook["session_id"], "ask": ask, "why": why[:300]}, timeout=1.0)
     except Exception as e:
         record("decide", f"ask {ask}: the agent's port could not be read: {type(e).__name__}: {e}", ws)
@@ -177,6 +178,7 @@ def wait(ws: Path, hook: dict, ask: str, deadline: float) -> dict | None:
     query = urllib.parse.urlencode({"session": hook["session_id"], "ask": ask,
                                     "input": supervision.input_digest(hook), "hook": uuid.uuid4().hex})
     try:
+        # bound: reading the agent's port inside a PermissionRequest hook; a miss ends the wait and the dialog stays the person's
         req = local_workspace.agent_request(ws, f"/steering/surface/ask?{query}", None, timeout=1.0)
     except Exception as e:
         record("decide", f"ask {ask}: the agent's port could not be read: {type(e).__name__}: {e}", ws)
@@ -233,6 +235,7 @@ def main() -> int:
         return 0
     anchor = Path(os.environ.get("CLAUDE_PROJECT_DIR") or hook.get("cwd") or os.getcwd())
     try:
+        # bound: workspace lookup inside a PermissionRequest hook; a miss records it and the dialog stays the person's
         ws = workspace_root(anchor, timeout=2.0)
     except Exception as e:
         record("decide", f"no workspace at {anchor}: {type(e).__name__}: {e}", anchor)

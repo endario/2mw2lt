@@ -711,6 +711,7 @@ def card_repo(ws: Path | None = None, remedy: str = NAME_THE_ISSUE, token: str =
     from local_workspace import CheckoutUnnamed, checkout_repository
     anchor = ws if ws is not None else Path.cwd()
     try:
+        # bound: a miss exits "this checkout cannot name its repository", refusing the verb (#13007)
         repo = checkout_repository(anchor, timeout=5)
         return current_repository(anchor, repo, token) if token else repo
     except CheckoutUnnamed as e:

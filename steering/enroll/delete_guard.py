@@ -170,6 +170,7 @@ def roots(payload: dict, cwd: Path) -> list[Path]:
         allowed.append(_scratchpad(named))
     try:
         top = subprocess.run(["git", "-C", str(cwd), "rev-parse", "--show-toplevel"],
+                             # bound: the worktree root inside a hook with its own budget; a miss drops the worktree from the allowed roots, so a delete inside it is refused (#13007)
                              capture_output=True, text=True, timeout=2).stdout.strip()
         if top:
             allowed.append(Path(os.path.realpath(top)))

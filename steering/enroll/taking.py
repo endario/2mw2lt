@@ -77,6 +77,7 @@ def main(argv: list[str]) -> int:
     if card and not what.startswith("branch "):
         return error("taking", "taking --card names the card a branch claim binds")
     session = args[0]
+    # bound: workspace lookup before a claim; a miss exits 'machine is busy' and nothing is claimed (#13007)
     ws = required_workspace_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()), timeout=2.0)
     import session_routes
     # The brain's ruling, 2026-10-08: no separate claim primitive on Go. A branch claim is an

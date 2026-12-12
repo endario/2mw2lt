@@ -293,6 +293,7 @@ def main(argv: list[str]) -> int:
     if args:
         return error("bind", "one session name at most")
 
+    # bound: workspace lookup before a bind; a miss exits 'machine is busy' and nothing is bound (#13007)
     ws = required_workspace_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()), timeout=2.0)
     known = enrollments(ws)
     if session is None:

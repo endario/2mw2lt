@@ -43,6 +43,7 @@ def rotate_launch_bearer(ws: Path, session: str | None) -> int:
     import urllib.error
     import urllib.request
     from local_workspace import KEY_HEADER, agent_key, agent_port, launch_process
+    # bound: reads the workspace's agent port; a miss raises and the token is not rotated (#13007)
     port = agent_port(ws, timeout=2.0)
     if not port.isdigit():
         print("the agent serving this workspace names no port to ask", file=sys.stderr); return 1

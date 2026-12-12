@@ -79,6 +79,7 @@ def main(argv: list[str]) -> int:
 
     # The enrolment `connect.py` stored for this session lives in the workspace this session
     # runs in.
+    # bound: a miss refuses promote with "the machine is busy, run it again" (#13007)
     ws = required_workspace_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()), timeout=2.0)
     # A brain can hold hold.py's `exec` for as long as it runs the fleet without ever running
     # connect again — the skill only requires it once, on enrolling (#1875 round 2). `repin` is

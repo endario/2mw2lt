@@ -239,12 +239,14 @@ def keep(session: str, cwd: Path) -> str:
     the compaction restates them."""
     try:
         r = subprocess.run(["git", "symbolic-ref", "--short", "HEAD"], cwd=cwd,
+                           # bound: the hook's budget; a miss prints the branch as unknown
                            capture_output=True, text=True, timeout=2)
         branch = r.stdout.strip() if r.returncode == 0 else ""
     except (OSError, subprocess.SubprocessError):
         branch = ""
     try:
         from local_workspace import workspace_root
+        # bound: the hook's budget; a miss prints the last checkpoint as none recorded
         ws = workspace_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or cwd), timeout=2.0)
         last = _last(ws, session) if ws else None
     except Exception:  # noqa: BLE001 — what cannot be read is said to be unknown
@@ -265,6 +267,7 @@ def main() -> int:
         from bind import records
         from local_workspace import workspace_root
         ws = workspace_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or payload.get("cwd") or os.getcwd()),
+                            # bound: the hook's budget; a miss drops the rebrief, and a hook never fails the start it is attached to
                             timeout=2.0)
         text = context(payload, ws, records(ws)) if ws else None
     except Exception:  # noqa: BLE001 — a hook never fails the start it is attached to

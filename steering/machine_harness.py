@@ -35,6 +35,7 @@ def _developer_bin() -> str | None:
     temporary directory, and the owner is shown the dialog offering to install the tools (#2418)."""
     import subprocess
     try:
+        # bound: asks xcode-select once; a miss leaves the developer directory off PATH and the shims in place
         p = subprocess.run(["/usr/bin/xcode-select", "-p"], capture_output=True, text=True, timeout=5)
     except (OSError, subprocess.SubprocessError):
         return None
@@ -404,6 +405,7 @@ def _cli_version(*argv: str):
             binary = codex_cli() if argv[0] == "codex" else shutil.which(argv[0], path=_cli_path())
             if not binary:
                 return None
+            # bound: the harness CLI's version is advisory; a miss reads as no version
             out = subprocess.run([binary, *argv[1:]], capture_output=True, text=True, timeout=5.0)
         except (Refused, OSError, subprocess.SubprocessError):
             return None
@@ -542,6 +544,7 @@ def _zcode_binding() -> dict | None:
     import zcode_binding
     from local_workspace import workspace_root
     try:
+        # bound: workspace lookup of a zcode tool child; a miss leaves the binding unresolved and the tool refuses with 'machine is busy, run it again' (#13007)
         return zcode_binding.resolve(workspace_root(Path.cwd(), timeout=2.0), cwd=os.getcwd())
     except subprocess.TimeoutExpired as why:
         zcode_unbound = (f"its workspace lookup took longer than {why.timeout:g}s; the machine is busy, "

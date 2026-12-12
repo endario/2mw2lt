@@ -318,6 +318,7 @@ def browse(url: str, who: str) -> str | None:
 # --- the steps
 
 def repository(root: Path) -> str:
+    # bound: the origin read of the repository being installed; a miss stops install ('git did not answer in 5s; run again') (#13007)
     repo = origin_slug(root, timeout=5)
     if not repo:
         raise Stop(f"{root} has no GitHub origin; add one (`git remote add origin …`) and run this again")
@@ -1252,6 +1253,7 @@ def served_elsewhere(where: Path, repo: str, mine: Path) -> list[tuple[str, Path
             continue
         if machine_workspaces.same(entry.root, mine):
             continue
+        # bound: origin read of each other registered checkout; a miss stops install with 'did not answer; run again' (#13007)
         if (origin_slug(entry.root, timeout=5) or "").lower() != repo.lower():
             continue
         others.append((path.stem, entry.root))
@@ -1740,6 +1742,7 @@ def served_root(repo: str) -> Path:
     if root.exists():
         if not (root / ".git").is_dir():
             raise Stop(f"{root} exists and is not a repository made by install; move it aside, then run install again")
+        # bound: origin read of the served root's checkout; a miss stops install with 'did not answer; run again' (#13007)
         held = origin_slug(root, timeout=5)
         if (held or "").lower() != repo.lower():
             raise Stop(f"{root} names {held or 'no GitHub repository'} as its origin, not {repo}; "
@@ -2938,9 +2941,11 @@ def main(argv: list[str]) -> int:
     if action not in ("create", "delete") and machine_only is None:
         anchor = Path(paths[0]) if paths else Path.cwd()
         try:
+            # bound: the install's root lookup; a miss is read as 'not a Git checkout' and stops install (#13007)
             root = common_root(anchor, timeout=5)
             dirs = subprocess.run(["git", "-C", str(anchor), "rev-parse", "--path-format=absolute",
                                    "--git-dir", "--git-common-dir"], capture_output=True, text=True,
+                                  # bound: git-dir lookup; a miss is read as 'not a Git checkout' and stops install (#13007)
                                   check=True, timeout=5).stdout.splitlines()
         except Exception:
             raise Stop("this is not a Git checkout; run it from the repository to install") from None

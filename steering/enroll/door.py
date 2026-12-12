@@ -80,6 +80,7 @@ def _ssl_context():
         roots = subprocess.run(["security", "find-certificate", "-a", "-p",
                                 "/System/Library/Keychains/SystemRootCertificates.keychain",
                                 "/Library/Keychains/System.keychain"],
+                               # bound: reads the Mac's root certificates when neither certifi nor truststore is present; a miss leaves the context without them and TLS to the door fails to verify (#13007)
                                capture_output=True, timeout=5, check=True).stdout.decode()
         context.load_verify_locations(cadata=roots)
     except (OSError, subprocess.SubprocessError, ssl.SSLError, ValueError) as e:
@@ -566,7 +567,8 @@ def record(hook: str, line: str, workspace: Path | None = None) -> None:
         return
     try:
         p = Path(workspace) / ".claude" / HOOK_LOG
-        p.parent.mkdir(parents=True, exist_ok=True)
+        # Never parents: a session whose worktree was reaped would make it again, as a stub (#13010).
+        p.parent.mkdir(exist_ok=True)
         if p.exists() and p.stat().st_size > HOOK_LOG_MAX:
             os.replace(p, p.with_suffix(".log.1"))
         with open(p, "a") as f:

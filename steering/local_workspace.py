@@ -661,6 +661,7 @@ def agent_key_file(anchor: Path, port) -> Path:
     Not the session's own `key_file` alone: that follows the session's `XDG_CONFIG_HOME`, where
     an agent of another environment wrote nothing (round-4 review)."""
     try:
+        # bound: a miss falls back to the key file without the record
         lines = (workspace_root(anchor, timeout=5) / ".env").read_text().splitlines()
     except Exception:
         return _key_file_without_record(port)

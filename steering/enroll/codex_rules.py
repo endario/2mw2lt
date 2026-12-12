@@ -25,6 +25,7 @@ def shared(workspace: Path) -> Path:
     in its `.claude/`, which only a writer of that checkout can replace, never a worker caged in a
     worktree (#7940)."""
     try:
+        # bound: the shared checkout for a rules path; a miss falls back to the workspace's own path
         return local_workspace.common_root(workspace, timeout=2).resolve()
     except Exception:
         return workspace.resolve()

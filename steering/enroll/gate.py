@@ -179,6 +179,7 @@ def main(argv: list[str]) -> int:
     # A commission id is diagnosed before the workspace is read: Python's or a Go one.
     if kind in ("status", "cancel") and not re.fullmatch(r"[0-9A-Za-z]{8,40}|[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", what):
         return error("gate", f"gate {kind} requires a commission id")
+    # bound: workspace lookup before a gate verb; a miss exits 'machine is busy, run it again' and the verb is refused (#13007)
     ws = required_workspace_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()), timeout=2.0)
     return go_gate(ws, session, flags, kind, what, extra, retry_id, seat)
 
@@ -265,6 +266,7 @@ def go_gate(ws: Path, session: str, flags, kind: str, what: str, extra: dict, re
     # read (gate-source-absent), so a source's clone gates its own repository (#11130).
     here = Path.cwd()
     try:
+        # bound: git names the repository to gate; a miss refuses the commission as 'checkout cannot name the repository' (#13007)
         repo = checkout_repository(here, timeout=5)
     except CheckoutUnnamed as why:
         print(f"this checkout cannot name the repository to gate: {why}", file=sys.stderr)
@@ -420,9 +422,11 @@ def go_read(ws: Path, session: str, flags, kind: str, what: str) -> int:
         anchor = Path.cwd()
         try:
             try:
+                # bound: git names the repository to read gates for; a miss refuses the read (#13007)
                 repo = checkout_repository(anchor, timeout=5)
             except NotACheckout:
                 anchor = ws
+                # bound: same git read for the workspace's own checkout; a miss refuses the read (#13007)
                 repo = checkout_repository(ws, timeout=5)
         except CheckoutUnnamed as why:
             print(f"this checkout names no repository to read gates for: {why}", file=sys.stderr)
@@ -523,6 +527,7 @@ def merge(session: str, argv: list[str], flags, extra: dict, retry_id: str | Non
     if not re.fullmatch(r"#?[1-9][0-9]*", argv[0]):
         return error("gate", "gate merge requires a pull request number")
     try:
+        # bound: git names the repository to merge in; a miss refuses the merge (#13007)
         repo = checkout_repository(Path.cwd(), timeout=5)
     except CheckoutUnnamed as why:
         print(f"this checkout names no GitHub repository to merge in: {why}", file=sys.stderr)
@@ -539,6 +544,7 @@ def merge(session: str, argv: list[str], flags, extra: dict, retry_id: str | Non
         return answer["status"]
 
     try:
+        # bound: workspace lookup before a merge; a miss exits 'machine is busy' and the merge is refused (#13007)
         ws = required_workspace_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()), timeout=2.0)
         _, token = speaking_as(ws, session, flags)
         if (resolved := acting_repository(Path.cwd(), repo, token, "merge in")) is None:
@@ -593,6 +599,7 @@ def go_carry(ws: Path, session: str, flags, pr: int, retry_id: str | None) -> in
     import session_routes
     here = Path.cwd()
     try:
+        # bound: git names the repository to carry in; a miss refuses the carry (#13007)
         repo = checkout_repository(here, timeout=5)
     except CheckoutUnnamed as why:
         print(f"this checkout cannot name the repository to carry in: {why}", file=sys.stderr)

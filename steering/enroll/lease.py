@@ -34,6 +34,7 @@ def held(flags: dict[str, str]) -> dict | None:
     import connect
     import ack
     try:
+        # bound: workspace lookup for a --lease verb; a miss is refused as 'needs this session's workspace' (#13007)
         ws = connect.required_workspace_root(connect.project_dir(), timeout=2.0)
         psession = connect.provider_session(flags)
     except (connect.Refused, SystemExit) as why:

@@ -111,6 +111,7 @@ def main() -> int:
         # a session whose cwd has left the project reaches a different common root, finds no
         # record there, and would be let go every turn while dark.
         anchor = os.environ.get("CLAUDE_PROJECT_DIR") or hook.get("cwd") or os.getcwd()
+        # bound: workspace lookup inside the Stop hook with its own budget; a miss lets the turn end without asking for a hold
         ws = workspace_root(Path(anchor), timeout=2.0)
         # The enrolment minted for *this* provider session, and no other. `own_enrolment` would
         # fall back to a name the workspace holds for somebody else, which in a workspace with

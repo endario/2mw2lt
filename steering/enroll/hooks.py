@@ -428,7 +428,9 @@ def bind(workspace: Path) -> str | None:
     is resolved here — once, at install — so nothing on a read path runs git for it.
     """
     try:
+        # bound: a miss binds nothing (None) and the install goes on unbound, which could wire a named workspace to the primary (#13007)
         root = common_root(Path(workspace), timeout=5)
+        # bound: as the lookup above (#13007)
         slug = origin_slug(root, timeout=5)
     except Exception:
         return None
@@ -441,6 +443,7 @@ def bind(workspace: Path) -> str | None:
 def bound_id(workspace: Path) -> str | None:
     """The workspace id this checkout already carries, without writing one."""
     try:
+        # bound: a miss reads as unbound, so refuse_unplaced refuses nothing (#13007)
         return checkout_binding.id_at(common_root(Path(workspace), timeout=5))
     except Exception:
         return None
@@ -465,6 +468,7 @@ def authority_of(doc: dict, workspace: Path) -> str | None:
     if wid and any(a.get("id") == wid for a in doc.get("authorities", [])):
         return wid
     try:
+        # bound: a miss matches no authority (None), so a wired workspace is not recognised as the daemon's (#13007)
         mine = common_root(Path(workspace), timeout=5).resolve()
     except Exception:
         return None
@@ -603,6 +607,7 @@ def hooks_install(workspace: Path, local: bool | None = None, planned: dict | No
 def installed_door(workspace: Path) -> str | None:
     """The door this workspace's repository already names, if any."""
     try:
+        # bound: a miss reads as no door installed (None); installed_door has no caller in steering/
         lines = (common_root(Path(workspace), timeout=5) / ".env").read_text().splitlines()
     except Exception:
         return None

@@ -172,6 +172,7 @@ def handle(hook: dict, *, workspace: Path | None = None, plugin_data: Path | Non
         try:
             named_cwd = hook.get("cwd")
             cwd = Path(named_cwd) if isinstance(named_cwd, str) and named_cwd else Path.cwd()
+            # bound: the hook's budget; a miss is saved as a spool-admission-failed diagnostic and the hook still answers
             ws = workspace or workspace_root(cwd, timeout=2.0)
             if spool.admit(ws, o) is not None:
                 return {}

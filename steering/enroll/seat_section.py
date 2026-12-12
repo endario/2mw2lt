@@ -79,6 +79,7 @@ def go_read(path: str, flags: dict[str, str]) -> tuple[str, dict] | None:
     import session_routes
     ws = None
     try:
+        # bound: workspace lookup inside hooks that catch SystemExit; a miss records it and the section reads as unavailable
         ws = connect.required_workspace_root(connect.project_dir(), timeout=2.0)
         session, token = connect.own_enrolment(ws, connect.provider_session(flags))
         return session, session_routes.get(path, token)

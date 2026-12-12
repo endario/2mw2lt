@@ -39,6 +39,7 @@ def pane_of(pid: int, *, run=subprocess.run, socket: str | None = None) -> tuple
     for server in ([["-S", socket]] if socket else [[], ["-L", SOCKET]]):
         try:
             r = run([b, *server, "list-panes", "-a", "-F", "#{pane_pid} #{pane_id} #{socket_path}"],
+                    # bound: a miss searches the next server and then names no pane; the connect still succeeds without one
                     capture_output=True, text=True, timeout=5)
         except Exception:
             continue

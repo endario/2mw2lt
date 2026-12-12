@@ -184,6 +184,7 @@ def main(argv: list[str]) -> int:
     if argv:
         return verb_help.error("ghtoken", f"unexpected arguments: {' '.join(argv)}")
     try:
+        # bound: workspace lookup before a GitHub token is minted; a miss exits 'machine is busy' and no token is printed (#13007)
         ws = required_workspace_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()), timeout=2.0)
         print(token(ws))
     except (Refused, OSError) as e:

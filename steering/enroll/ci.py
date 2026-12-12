@@ -387,6 +387,7 @@ def main(argv: list[str]) -> int:
         return error("ci", f"ci {kind} does not take --retry=<id>")
     here = Path.cwd()
     try:
+        # bound: git names the repository to run on; a miss refuses every ci verb (#13007)
         repo = checkout_repository(here, timeout=5)
     except CheckoutUnnamed as why:
         print(f"this checkout names no repository to run on: {why}", file=sys.stderr)
@@ -395,6 +396,7 @@ def main(argv: list[str]) -> int:
         picked = parse_run(rest)
         if isinstance(picked, str):
             return error("ci", picked)
+        # bound: workspace lookup before ci run; a miss exits 'machine is busy' and the run is not dispatched (#13007)
         ws = required_workspace_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()), timeout=2.0)
         return run(ws, here, repo, session, flags, picked, retry_id)
     if not rest or not re.fullmatch(r"[0-9]+", rest[0]):
