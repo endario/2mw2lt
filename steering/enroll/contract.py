@@ -1078,6 +1078,7 @@ ActRead = typing.TypedDict("ActRead", {
     "home": "typing.NotRequired[str]",
     "command": "typing.NotRequired[str]",
     "bound": "typing.NotRequired[bool]",
+    "answered": "typing.NotRequired[str]",
     "steps": "typing.NotRequired[list[RehomeStep] | None]",
     "undo": "typing.NotRequired[str]",
 })
@@ -3477,10 +3478,10 @@ CIRunnerAnswer = typing.TypedDict("CIRunnerAnswer", {
 })
 
 # CIStartRefused is the agent's word that ci-host refused to start a runner it pulled the config of,
-# on its uplink: the offer and the runner, as the pull named them, and ci-host's refusal slug. Only an
-# explicit refusal is said: an exchange that failed may have started the runner after all. The door
-# ends the runner and deletes its registration, so the set's next pass places its job again rather than
-# waiting out the idle expiry.
+# or started it and it ended without its job, on the agent's uplink: the offer and the runner, as the
+# pull named them, and ci-host's slug for why. Only ci-host's own word is said: an exchange that failed
+# may have started the runner after all. The door ends the runner and deletes its registration, so the
+# set's next pass places its job again rather than waiting out the idle expiry.
 CIStartRefused = typing.TypedDict("CIStartRefused", {
     "uplink": "str",
     "offer": "str",
@@ -9912,6 +9913,59 @@ CardRead = typing.TypedDict("CardRead", {
     "card": "CardDTO",
 })
 
+# CardSpend answers GET /cards/{card}/spend: what the platform's managed runs for a card spent, read
+# only from what was recorded (#1647). A sum says how many runs it is over, so a sum some runs did
+# not report is never read as the whole; what was never recorded is said, not estimated.
+CardSpend = typing.TypedDict("CardSpend", {
+    "reviews": "CardSpendRuns",
+    "critics": "CardSpendRuns",
+    "understudies": "CardSpendRuns",
+    "foreman": "CardSpendForeman",
+    "sessions": "CardSpendSessions",
+})
+
+# CardSpendRuns is one kind of gate run: every attempt offered, how many of them their machine
+# measured, and what the measured ones reported.
+CardSpendRuns = typing.TypedDict("CardSpendRuns", {
+    "runs": "int",
+    "measured": "int",
+    "seconds": "CardSpendSum",
+    "tokens": "CardSpendTokens",
+})
+
+# CardSpendTokens is a run's tokens by kind, each summed over the runs that reported that kind.
+CardSpendTokens = typing.TypedDict("CardSpendTokens", {
+    "input": "CardSpendSum",
+    "output": "CardSpendSum",
+    "reasoning": "CardSpendSum",
+    "cache_read": "CardSpendSum",
+    "cache_write": "CardSpendSum",
+})
+
+# CardSpendSum is a total over the runs that reported it; null when none did, never zero for
+# unknown.
+CardSpendSum = typing.TypedDict("CardSpendSum", {
+    "total": "int | None",
+    "reported": "int",
+})
+
+# CardSpendForeman is the foreman's model calls on the card and the tokens they reported.
+CardSpendForeman = typing.TypedDict("CardSpendForeman", {
+    "calls": "int",
+    "input": "CardSpendSum",
+    "output": "CardSpendSum",
+})
+
+# CardSpendSessions counts the sessions that worked the card: the distinct ones engaged on it, and
+# the seat's launches for it that came up as a session (one refused or not yet answered is not). Nothing cumulative is recorded of a session's spend, so
+# Recorded is false and Why says so.
+CardSpendSessions = typing.TypedDict("CardSpendSessions", {
+    "engaged": "int",
+    "launched": "int",
+    "recorded": "bool",
+    "why": "str",
+})
+
 # CardList and IntentList answer a list read: a page, and Next to ask for the one after it, absent
 # on the last.
 CardList = typing.TypedDict("CardList", {
@@ -10417,6 +10471,7 @@ ROUTES = frozenset({
     "POST /{team}/{workspace}/api/v1/cards/{card}/links",
     "POST /{team}/{workspace}/api/v1/cards/{card}/retirement",
     "POST /{team}/{workspace}/api/v1/cards/{card}/revival",
+    "GET /{team}/{workspace}/api/v1/cards/{card}/spend",
     "POST /{team}/{workspace}/api/v1/cards/{card}/stages/{stage}/retier",
     "POST /{team}/{workspace}/api/v1/cards/{card}/track",
     "POST /{team}/{workspace}/api/v1/cards/{card}/triage",
