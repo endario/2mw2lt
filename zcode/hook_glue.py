@@ -29,6 +29,7 @@ ROOT = Path(os.environ.get("ZCODE_PLUGIN_ROOT") or Path(__file__).resolve().pare
 sys.path.insert(0, str(ROOT / "steering"))
 sys.path.insert(0, str(ROOT / "steering" / "enroll"))
 
+import atomic_file  # noqa: E402
 import bearer_file  # noqa: E402
 import holder  # noqa: E402
 from local_workspace import HOOK_MARGIN_SECONDS, hook_budget, workspace_root  # noqa: E402
@@ -176,7 +177,7 @@ def launch_failed(why: str) -> str | None:
         try:
             path = zcode_binding.enrol_failed_path(Path(served), os.getppid())
             path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-            path.write_text(why[:ENROL_FAILED_MAX])
+            atomic_file.write_atomic(path, why[:ENROL_FAILED_MAX])   # whole: the start polls it while it is written
         except Exception as err:
             print("2mw2lt: why could not be left for the launch's start: " + error_kind(err), file=sys.stderr)
     return why

@@ -21,7 +21,9 @@ run's output, cut to one guard's when `--guard` names it. Each goes through
 A release's jobs go first (documentation/ci/14 §5). A dispatch made while one runs is not refused:
 the parts a CI box can run go to the boxes, which take no runner the release waits for. The mac shard
 and the conformance, which a box cannot run, and the go-1 and go-2 chunks, whose tests overrun their
-bounds on a box, wait for the release to end. The answer says which went and which wait.
+bounds on a box, wait for the release to end. The answer says which went and which wait. A run
+dispatched before a release began is never cancelled by it: one that has started finishes where it
+is, and one whose scope had not run takes the boxes when it does, holding the same parts.
 
 A `run` whose wait registration's answer was lost is sent again under the id it printed, and the
 retry answers from the record: no second dispatch, the wait bound to the run the first send made
@@ -73,17 +75,20 @@ def gh_json(path: str):
     return json.loads(p.stdout)
 
 
-def release_running(repo: str) -> dict | None:
+def release_running(repo: str, failed=None) -> dict | None:
     """The release run live on `repo` — queued, running or waiting — or None. The pool offers its runners to queued
     jobs roughly in the order their runs were made, so a dispatch made while a release runs would take
     runners its later jobs wait for (release 44497747633, documentation/ci/14 §5): one found sends the
     dispatch to the boxes instead (`on_boxes`). A read that fails is no evidence of a release, and the
-    dispatch goes on as any other: the release cancels what it finds on the pool's own runners."""
+    dispatch goes on as any other: its scope reads again when it starts (late-boxes.py), which passes
+    `failed` to be told why a read failed."""
     # Every live state, not queued and in_progress alone: a run also stands waiting, requested or
     # pending. Releases are cut by hand, so the newest few hold any that is live.
     try:
         runs = gh_json(f"repos/{repo}/actions/workflows/release.yml/runs?per_page=5")
-    except (OSError, ValueError, subprocess.TimeoutExpired):
+    except (OSError, ValueError, subprocess.TimeoutExpired) as e:
+        if failed is not None:
+            failed(e)
         return None
     found = runs.get("workflow_runs") if isinstance(runs, dict) else None
     for r in found or []:

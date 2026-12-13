@@ -501,7 +501,7 @@ def plugin_notice(ws: Path, o: dict, notice: str | None) -> str | None:
         line = None
     if line:
         try:
-            mark.write_text(key)
+            spool.write_atomic(mark, key)   # replaced whole: parallel hooks of one session read it
         except OSError:
             pass   # said again next time: a missed mark costs a repeat, never a silence
     return "\n".join(x for x in (line, notice) if x) or None

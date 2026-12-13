@@ -17,6 +17,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import atomic_file  # noqa: E402
 import local_workspace  # noqa: E402
 
 
@@ -71,7 +72,8 @@ def write(workspace: Path, home: Path | None = None) -> str:
     except OSError:
         pass
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text)
+    # Replaced whole: Codex reads it as a session starts, and a connect in any worktree of the checkout writes it.
+    atomic_file.write_atomic(path, text)
     return f"forge grant: written to {path}, reaches the next session; run as python3 {launcher(workspace)} exec forge <gh words> or exec checkpoint <save>"
 
 

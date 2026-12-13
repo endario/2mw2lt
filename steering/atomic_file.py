@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import stat
 from pathlib import Path
 
 
@@ -19,8 +20,14 @@ def write_atomic(path: Path, data: str | bytes, mode: int | None = None,
                  *, overwrite: bool = True, observe=None) -> None:
     """Publish complete data durably; exclusive publication raises FileExistsError on a winner.
 
-    `mode` is exact; when absent, the umask decides. `observe` reports each sync boundary.
+    `mode` is exact; when absent, a replaced file keeps its own and a new one takes the umask's.
+    `observe` reports each sync boundary.
     """
+    if mode is None and overwrite:
+        try:
+            mode = stat.S_IMODE(os.stat(path).st_mode)
+        except FileNotFoundError:
+            pass
     tmp = path.with_name(f".{path.name}.{os.getpid()}.{os.urandom(4).hex()}.tmp")
     try:
         fd = os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o666 if mode is None else mode)

@@ -2026,7 +2026,8 @@ write is refused `why-required` without one, and answers the row as it now reads
 the class, your own workspace's rows are covered at either reach, your team's at `grantor`, a
 host's at either — but a host only where its owner is your team's owner (ruling 19376986,
 2026-10-21): a guest team's seat is refused `host-not-the-teams-owners`, an unowned host
-`host-unowned`. Change a host's setting only when its current value blocks progress — the owner's
+`host-unowned`. `ci.kinds` and `ci.slots` go by lending instead: you set them on any host that lends
+for your team, whoever claimed it, and are refused `host-not-lent` elsewhere, its detail saying why. Change a host's setting only when its current value blocks progress — the owner's
 standing ruling. A `judgement` change applies at once; your changes show in the owner's Activity
 with your `why`.
 

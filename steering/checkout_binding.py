@@ -5,6 +5,8 @@ import json
 import os
 from pathlib import Path
 
+import atomic_file
+
 HERE = Path(__file__).resolve().parent
 MANIFEST = HERE / "workspaces.json"
 
@@ -52,7 +54,7 @@ def bind(root: Path, workspace_id: str) -> Path:
     """Record which workspace this checkout is. Idempotent; the caller resolved the id."""
     p = Path(root) / BINDING
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(workspace_id + "\n")
+    atomic_file.write_atomic(p, workspace_id + "\n")   # whole: hooks read it while install or connect rewrites it
     return p
 
 

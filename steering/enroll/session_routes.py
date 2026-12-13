@@ -26,6 +26,7 @@ sleep = time.sleep
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
+import atomic_file  # noqa: E402
 import card_grammar  # noqa: E402
 import door  # noqa: E402
 import refusal  # noqa: E402
@@ -316,10 +317,8 @@ def enrol(ws: Path, session: str, provider: str, psession: str, runtime: str) ->
         request = {"key": uuid.uuid4().hex,
                    "body": {"name": session, **_incarnation(provider, psession, runtime)}}
         pending.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(pending, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w") as f:
-            f.write(json.dumps(request))
-        _durable(pending)
+        # Whole: another process of the conversation that read it torn would mint a second key.
+        atomic_file.write_atomic(pending, json.dumps(request), 0o600)
     body = request["body"]
     if "provider" in body:   # written before #6550; Go hashes the decoded request, so its key still answers
         body = {("harness" if k == "provider" else k): v for k, v in body.items()}
