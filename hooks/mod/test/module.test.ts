@@ -1,7 +1,7 @@
 import type { On } from 'claude-code'
 import { register, WAITS } from '../register'
 import { test, expect } from 'claude-code/testing'
-import { lines, atLeast, pick, invokes, retryDelay, lifecycle, nextSeat, asksSeat, seatCall, seatSchema, entryRefusal, framesEntry, obsoleteSeatRefusal, resendId, capBulletin, sectionRevision, stampFramesResult, POINTER, CHECKPOINT, SEAT_SECTION, BULLETIN_SECTION } from '../frames'
+import { lines, atLeast, pick, lacking, unrecorded, invokes, retryDelay, lifecycle, nextSeat, asksSeat, seatCall, seatSchema, entryRefusal, framesEntry, obsoleteSeatRefusal, resendId, capBulletin, sectionRevision, stampFramesResult, POINTER, CHECKPOINT, SEAT_SECTION, BULLETIN_SECTION } from '../frames'
 import { world, line, begin, never, MESSAGE, TOOL, FRAME_PATH, CLAIM_PATH, ROOT, AGENT } from './world'
 import type { HoldPoll } from './world'
 
@@ -1405,14 +1405,15 @@ test('a pointer whose turn ended on an API error does not block the next frame, 
   expect(w.submits).toEqual([POINTER, POINTER])
 })
 
-test('a pending frame the recording does not hold yet stays pending', async ($, on) => {
+test('a pending frame the recording does not hold yet is said so and stays pending', async ($, on) => {
   const w = world(on, { rounds: [{ lines: [line('f1', 'say', true)], code: 0, hold: never }] })
   await begin($)
   await w.clock.settle()
   const early = await $.tool.call({ tool: TOOL } as never)
   w.recording = 'data: {"kind":"say","id":"f1","text":"hi"}\n'
   const later = await $.tool.call({ tool: TOOL } as never)
-  expect((early as { result: unknown }).result).toBe(stamped('Nothing is waiting.'))
+  // Said by name, never "Nothing is waiting." (#13367): the ledger and the recording disagree.
+  expect((early as { result: unknown }).result).toBe(stamped(unrecorded(['f1'], [])))
   expect((later as { result: unknown }).result).toBe(stamped('{"kind":"say","id":"f1","text":"hi"}'))
   expect(w.submits).toEqual([POINTER])          // a frame still missing does not wake the session again
 })
@@ -2868,4 +2869,328 @@ test('the session ending, a disconnect, or a connect that starts over lets the a
   expect(holdsLetGo(w)).toEqual(['?hold=h-1', '?hold=h-2'])
   const claim = JSON.parse(w.writes.filter(x => x.path === CLAIM_PATH).at(-1)!.text)
   expect(claim.at).toBe(0)
+})
+
+// -- a pending frame the recording does not hold is said, asked for again, and read back (#13367) --
+// Measured 2026-12-13 on a ZCode session reading this same hold.py recording: trimmed at the cap
+// with four frames pending, the tool said nothing waited, and the pointer woke the session at every
+// turn's end. The agent's own recording of these polls keeps what the module declares; the child
+// hold's keeps what the module says it returned.
+
+test('lacking is what the recording holds none of, and unrecorded says so, claiming no cause', async () => {
+  expect(lacking(['f1', 'lost-9', 's9'], ['f1', 's9'])).toEqual(['lost-9'])
+  expect(unrecorded(['lost-9'], [])).toBe('1 frame the plugin holds pending is not in its recording (lost-9): the ledger and the recording disagree. The stream is held again, so that what is still unsettled is sent again: call frames again.')
+  expect(unrecorded(['lost-9'], ['lost-8'])).toContain('Still not in its recording after being asked for again (lost-8): the new hold may not have been handed it yet, and nothing here can show it.')
+  expect(unrecorded([], ['lost-8', 'lost-9'])).toContain('the new hold may not have been handed them yet, and nothing here can show them.')
+  expect(unrecorded(['lost-8', 'lost-9'], [])).toContain('2 frames the plugin holds pending are not in its recording (lost-8, lost-9)')
+  expect(unrecorded([], ['lost-9'])).toContain('Still not in its recording after being asked for again (lost-9)')
+  expect(unrecorded([], [])).toBe('')
+})
+
+// Hold.py's own trim and recording are steering's to guard (steering/test/hold_record_test.py,
+// zcode/frames_server_test.py); here the recording stands for them. A frame is recorded, and the
+// trim of the time drops it; the door hands it again only to a new hold, and only once the old one
+// has ended.
+test('a recorded frame a trim drops is asked for again, handed to the new hold once the old is ended, and read back', async ($, on) => {
+  const lost = 'data: {"kind":"say","id":"lost-9","text":"sent again"}\n'
+  const kept = 'data: {"kind":"envelope","id":"e1","ulid":"01JENV"}\n'
+  let after!: () => void
+  const ended = new Promise<void>(resolve => { after = resolve })    // what the old hold would say after the ask
+  // hold.py's clients for the record, in order: the lookup, and the telling of the word.
+  const clients = () => w.runs.filter(r => r.includes('--frame-path') || r.includes('--took-through')).map(r => [r[2], ...r.slice(4)])
+  const door = { unsettled: ['lost-9'] as string[], handed: [] as string[][], wordAtHand: [] as (string[] | undefined)[] }
+  const w = world(on, {
+    rounds: [
+      { lines: [line('lost-9', 'say', true), line('e1', 'envelope', true), ended, line('ghost-1', 'say', true)], code: 0, hold: never },
+      // The door's hand to a new hold as it starts: what is still unsettled, which the hold records.
+      { enter: () => { door.wordAtHand.push(clients().at(-1)); const handed = [...door.unsettled]; door.handed.push(handed); for (const _id of handed) w.recording += lost }, lines: [], code: 0, hold: never },
+    ],
+    recording: lost + kept,
+  })
+  await begin($)
+  await w.clock.settle()
+  expect(await w.state.get('pending')).toEqual(['lost-9', 'e1'])
+  // The trim at the cap as it was: the newest frames that fit, by age, whatever the reader was owed.
+  w.recording = kept
+  const got = String((await $.tool.call({ tool: TOOL } as never) as { result?: string }).result)
+  expect(got).toContain('{"kind":"envelope","id":"e1","ulid":"01JENV"}')
+  expect(got).toContain('1 frame the plugin holds pending is not in its recording (lost-9)')
+  expect(got).toContain('The stream is held again')
+  expect(got).not.toContain('Nothing is waiting.')
+  expect(await w.state.get('pending')).toEqual(['lost-9'])
+  // The read that returned e1 and found lost-9 missing said its word at once, through hold.py's own
+  // client: the stream is held again only after it, so the frame the door hands again lands after
+  // the word. The re-arm clears what the module remembers; the word stands on disk.
+  expect(clients()).toEqual([['--frame-path'], ['--took-through', 'e1']])
+  await w.clock.settle()
+  const holds = () => w.spawns.filter(argv => argv.includes('--wake')).length
+  expect(holds()).toBe(2)                       // the arm started over: a new hold
+  expect(door.wordAtHand).toEqual([['--took-through', 'e1']])   // the word was told before the new hold was handed its frame
+  expect(door.handed).toEqual([['lost-9']])     // handed to the new hold, which recorded it
+  expect(w.recording).toContain(lost)
+  // The old hold is ended: were it still followed, what it says now would be pending.
+  after()
+  await w.clock.settle()
+  expect(await w.state.get('pending')).toEqual(['lost-9'])
+  const again = String((await $.tool.call({ tool: TOOL } as never) as { result?: string }).result)
+  expect(again).toBe(stamped('{"kind":"say","id":"lost-9","text":"sent again"}'))
+  expect(await w.state.get('pending')).toEqual([])
+  // The read after an ask carries no word of the re-arm's, and tells its own at once.
+  expect(clients()).toEqual([['--frame-path'], ['--took-through', 'e1'], ['--frame-path'], ['--took-through', 'lost-9']])
+})
+
+// A client that fails to say the word, as one on a loaded host can: the stream is held again on no
+// call, the frame stays unasked, and the word stays in memory. The next read's own client carries
+// the word, that read says it again before the ask, and only then is the stream held again.
+test('a client that fails to say the word holds the stream again on no call; the next read says it and holds it again', async ($, on) => {
+  const lost = 'data: {"kind":"say","id":"lost-9","text":"sent again"}\n'
+  const kept = 'data: {"kind":"envelope","id":"e1","ulid":"01JENV"}\n'
+  const clients = () => w.runs.filter(r => r.includes('--frame-path') || r.includes('--took-through')).map(r => [r[2], ...r.slice(4)])
+  const door = { unsettled: ['lost-9'] as string[], handed: [] as string[][], wordAtHand: [] as (string[] | undefined)[] }
+  const w = world(on, {
+    rounds: [
+      { lines: [line('lost-9', 'say', true), line('e1', 'envelope', true)], code: 0, hold: never },
+      { enter: () => { door.wordAtHand.push(clients().at(-1)); const handed = [...door.unsettled]; door.handed.push(handed); for (const _id of handed) w.recording += lost }, lines: [], code: 0, hold: never },
+    ],
+    recording: kept,
+  })
+  w.wordFails = 1
+  await begin($)
+  await w.clock.settle()
+  const said = async () => String((await $.tool.call({ tool: TOOL } as never) as { result?: string }).result)
+  expect(await said()).toBe(stamped(`{"kind":"envelope","id":"e1","ulid":"01JENV"}\n${unrecorded(['lost-9'], [], false)}`))
+  expect(clients()).toEqual([['--frame-path'], ['--took-through', 'e1']])   // the word's client ran, and answered that it was not told
+  await w.clock.settle()
+  expect(w.spawns.filter(argv => argv.includes('--wake')).length).toBe(1)     // the stream was not held again
+  expect(door.handed).toEqual([])
+  expect(await said()).toBe(stamped(unrecorded(['lost-9'], [])))
+  expect(clients()).toEqual([['--frame-path'], ['--took-through', 'e1'], ['--frame-path', 'e1'], ['--took-through', 'e1']])
+  // not told, then told: again by the word's client on the read after, before the ask
+  await w.clock.settle()
+  expect(door.handed).toEqual([['lost-9']])
+  expect(door.wordAtHand).toEqual([['--took-through', 'e1']])
+  expect(await said()).toBe(stamped('{"kind":"say","id":"lost-9","text":"sent again"}'))
+})
+
+// A read that returned no frame has no line to vouch for, and before it asks tells the empty word,
+// through the client that answers whether the hold was told: the hold then keeps every line the
+// reader can be owed, and the frame the door hands again is kept. A client that cannot write it
+// holds the stream again on no call, and the frame's one ask is not spent. The exit it gives is the
+// real client's, written where the word cannot be (steering/test/hold_record_test.py): a test here
+// cannot run that client, and scripts the answer it gives.
+test('before the stream is held again the hold is told, with the empty word where the read returned no frame; a client that cannot say it holds the stream again on no call', async ($, on) => {
+  const lost = 'data: {"kind":"say","id":"lost-5","text":"sent again"}\n'
+  // hold.py's clients for the record, in order: the lookup, and the telling of the word.
+  const clients = () => w.runs.filter(r => r.includes('--frame-path') || r.includes('--took-through')).map(r => [r[2], ...r.slice(4)])
+  const door = { unsettled: ['lost-5'] as string[], handed: [] as string[][], wordAtHand: [] as (string[] | undefined)[] }
+  const w = world(on, {
+    // The door's hand to each hold as it starts: what is still unsettled, which the hold records.
+    rounds: [
+      { enter: () => { door.wordAtHand.push(clients().at(-1)); door.handed.push([...door.unsettled]) }, lines: [line('lost-5', 'say', true)], code: 0, hold: never },
+      { enter: () => { door.wordAtHand.push(clients().at(-1)); door.handed.push([...door.unsettled]); w.recording += lost }, lines: [line('lost-5', 'say', true)], code: 0, hold: never },
+    ],
+    // e1 was read before this, and stands in the record: nothing the read returns is pending.
+    recording: 'data: {"kind":"envelope","id":"e1","ulid":"01JENV"}\n',
+  })
+  const said = async () => String((await $.tool.call({ tool: TOOL } as never) as { result?: string }).result)
+  const holds = () => w.spawns.filter(argv => argv.includes('--wake')).length
+  w.wordFails = 1
+  await begin($)
+  await w.clock.settle()
+  expect(await said()).toBe(stamped(unrecorded(['lost-5'], [], false)))
+  expect(clients()).toEqual([['--frame-path'], ['--took-through']])   // the lookup, then the empty word: not written
+  await w.clock.settle()
+  expect(holds()).toBe(1)                                             // not held again, so nothing asked for
+  expect(door.handed).toEqual([['lost-5']])
+  expect(await said()).toBe(stamped(unrecorded(['lost-5'], [])))
+  expect(clients()).toEqual([['--frame-path'], ['--took-through'], ['--frame-path'], ['--took-through']])   // written this time
+  await w.clock.settle()
+  expect(holds()).toBe(2)
+  expect(door.handed).toEqual([['lost-5'], ['lost-5']])
+  expect(door.wordAtHand).toEqual([undefined, ['--took-through']])            // the empty word as the new hold was handed its frame
+  expect(await said()).toBe(stamped('{"kind":"say","id":"lost-5","text":"sent again"}'))
+})
+
+// The word's client has what the read's own client left of its wait, never the whole wait again:
+// a call's two clients share one bound. A read's client that used all of it leaves the word unsaid,
+// and the stream is not held again until a call says it.
+test('the word\'s client has the time the read\'s own client left, and with none left the stream is not held again yet', async ($, on) => {
+  const kept = 'data: {"kind":"envelope","id":"e1","ulid":"01JENV"}\n'
+  const w = world(on, {
+    rounds: [{ lines: [line('lost-9', 'say', true), line('e1', 'envelope', true)], code: 0, hold: never }, { lines: [], code: 0, hold: never }],
+    recording: kept,
+  })
+  const said = async () => String((await $.tool.call({ tool: TOOL } as never) as { result?: string }).result)
+  // Each client the frames read ran, with the wait it was given.
+  const waits = () => w.runs.flatMap((r, i) => r.includes('--frame-path') || r.includes('--took-through') ? [[[r[2], ...r.slice(4)], w.timeouts[i]] as [string[], number | undefined]] : [])
+  const holds = () => w.spawns.filter(argv => argv.includes('--wake')).length
+  w.pathTakes = WAITS.PATH_MS - 5_000
+  await begin($)
+  await w.clock.settle()
+  expect(await said()).toBe(stamped(`{"kind":"envelope","id":"e1","ulid":"01JENV"}\n${unrecorded(['lost-9'], [])}`))
+  expect(waits()).toEqual([[['--frame-path'], WAITS.PATH_MS], [['--took-through', 'e1'], 5_000]])     // the second has what the first left
+  await w.clock.settle()
+  expect(holds()).toBe(2)                                             // said in the time left: the stream is held again
+})
+
+test('a read\'s client that used the whole wait leaves the word unsaid, and the stream is held again on a call that says it', async ($, on) => {
+  const kept = 'data: {"kind":"envelope","id":"e1","ulid":"01JENV"}\n'
+  const w = world(on, {
+    rounds: [{ lines: [line('lost-9', 'say', true), line('e1', 'envelope', true)], code: 0, hold: never }, { lines: [], code: 0, hold: never }],
+    recording: kept,
+  })
+  const said = async () => String((await $.tool.call({ tool: TOOL } as never) as { result?: string }).result)
+  const waits = () => w.runs.flatMap((r, i) => r.includes('--frame-path') || r.includes('--took-through') ? [[[r[2], ...r.slice(4)], w.timeouts[i]] as [string[], number | undefined]] : [])
+  const holds = () => w.spawns.filter(argv => argv.includes('--wake')).length
+  w.pathTakes = WAITS.PATH_MS
+  await begin($)
+  await w.clock.settle()
+  expect(await said()).toBe(stamped(`{"kind":"envelope","id":"e1","ulid":"01JENV"}\n${unrecorded(['lost-9'], [], false)}`))
+  expect(waits()).toEqual([[['--frame-path'], WAITS.PATH_MS]])         // the word's client was not run with no time for it
+  await w.clock.settle()
+  expect(holds()).toBe(1)                                             // not held again before the word is said
+  w.pathTakes = 0
+  expect(await said()).toBe(stamped(unrecorded(['lost-9'], [])))
+  expect(waits()).toEqual([[['--frame-path'], WAITS.PATH_MS], [['--frame-path', 'e1'], WAITS.PATH_MS], [['--took-through', 'e1'], WAITS.PATH_MS]])
+  await w.clock.settle()
+  expect(holds()).toBe(2)
+})
+
+// The word is the last frame a read returned, said by the next read's client, and no later line: a
+// frame recorded before that read took its ledger and noted after it was not offered, and said
+// taken, the hold's trim could drop it before any read returned it.
+test('a read says where it took the record with the next read\'s client: the last frame it returned, never a later line', async ($, on) => {
+  let arrive!: () => void
+  const later = new Promise<void>(resolve => { arrive = resolve })    // the second frame's note
+  const w = world(on, {
+    rounds: [{ lines: [line('e1', 'envelope', true), later, line('f9', 'say', true)], code: 0, hold: never }],
+    // f9 is in the recording before the first read, and noted as pending only after it.
+    recording: 'data: {"kind":"envelope","id":"e1","ulid":"01JENV"}\ndata: {"kind":"say","id":"f9","text":"late"}\n',
+  })
+  await begin($)
+  await w.clock.settle()
+  const said = async () => String((await $.tool.call({ tool: TOOL } as never) as { result?: string }).result)
+  expect(await said()).toBe(stamped('{"kind":"envelope","id":"e1","ulid":"01JENV"}'))
+  expect(await w.state.get('pending')).toEqual([])
+  arrive()
+  await w.clock.settle()
+  expect(await said()).toBe(stamped('{"kind":"say","id":"f9","text":"late"}'))
+  expect(w.runs.filter(r => r.includes('--frame-path'))).toEqual([
+    ['python3', `${w.root}/steering/enroll/hold.py`, '--frame-path', 's1'],
+    ['python3', `${w.root}/steering/enroll/hold.py`, '--frame-path', 's1', 'e1']])
+})
+
+// A read the foreground seat read refuses offers nothing: the frames stay pending for retry, and
+// the word is not said for them. The read after it carries none, and the one after that carries the
+// last frame that read returned.
+test('a read the foreground seat read refuses says no word; the next client carries what that read returned last', async ($, on) => {
+  let second!: () => void, third!: () => void
+  const later = new Promise<void>(resolve => { second = resolve })
+  const laterStill = new Promise<void>(resolve => { third = resolve })
+  const w = world(on, {
+    rounds: [{ lines: [line('e1', 'envelope', true), later, line('f9', 'say', true), laterStill, line('f10', 'say', true)], code: 0, hold: never }],
+    recording: ['{"kind":"envelope","id":"e1","ulid":"01JENV"}', '{"kind":"say","id":"f9","text":"nine"}', '{"kind":"say","id":"f10","text":"ten"}']
+      .map(f => `data: ${f}\n`).join(''),
+  })
+  await begin($)
+  await w.clock.settle()
+  const said = async () => String((await $.tool.call({ tool: TOOL } as never) as { result?: string }).result)
+  w.leaseOut.push('refused: seat-generation-stale')
+  const refused = await $.tool.call({ tool: TOOL } as never)
+  expect((refused as { deny?: string }).deny).toContain('foreground frame read')
+  expect(await w.state.get('pending')).toEqual(['e1'])
+  second()
+  await w.clock.settle()
+  expect(await said()).toBe(stamped('{"kind":"envelope","id":"e1","ulid":"01JENV"}\n{"kind":"say","id":"f9","text":"nine"}'))
+  third()
+  await w.clock.settle()
+  expect(await said()).toBe(stamped('{"kind":"say","id":"f10","text":"ten"}'))
+  const clients = () => w.runs.filter(r => r.includes('--frame-path')).map(r => r.slice(4))
+  expect(clients()).toEqual([[], [], ['f9']])
+})
+
+test('a frame still lacking after one ask is said, and not asked for again', async ($, on) => {
+  const w = world(on, {
+    rounds: [{ lines: [line('lost-8', 'say', true)], code: 0, hold: never }, { lines: [], code: 0, hold: never }],
+    recording: '',
+  })
+  // hold.py's clients for the record, in order: the lookup, and the telling of the word.
+  const clients = () => w.runs.filter(r => r.includes('--frame-path') || r.includes('--took-through')).map(r => [r[2], ...r.slice(4)])
+  await begin($)
+  await w.clock.settle()
+  const first = String((await $.tool.call({ tool: TOOL } as never) as { result?: string }).result)
+  expect(first).toContain('not in its recording (lost-8)')
+  expect(clients()).toEqual([['--frame-path'], ['--took-through']])   // no frame was returned: the empty word, told before the ask
+  await w.clock.settle()
+  const second = String((await $.tool.call({ tool: TOOL } as never) as { result?: string }).result)
+  expect(second).toBe(stamped('Still not in its recording after being asked for again (lost-8): the new hold may not have been handed it yet, and nothing here can show it.'))
+  expect(clients()).toEqual([['--frame-path'], ['--took-through'], ['--frame-path']])   // a read that returns none, and only follows an ask, tells no word
+  await w.clock.settle()
+  expect(w.spawns.filter(argv => argv.includes('--wake')).length).toBe(2)
+  expect(await w.state.get('pending')).toEqual(['lost-8'])
+})
+
+// The module runs hold.py's client with no id when it has no word to give; on a record that holds
+// no line, that client says so itself (steering/test/hold_record_test.py), so the hold keeps what
+// comes. A record that was never written is one that lacks every pending frame, said and asked for.
+test('no record at all is a recording that lacks every pending frame: said, and asked for again', async ($, on) => {
+  const w = world(on, {
+    rounds: [{ lines: [line('lost-6', 'say', true)], code: 0, hold: never }, { lines: [], code: 0, hold: never }],
+    recording: '',
+  })
+  w.recordingMissing = true
+  await begin($)
+  await w.clock.settle()
+  const got = String((await $.tool.call({ tool: TOOL } as never) as { result?: string }).result)
+  expect(got).toBe(stamped(unrecorded(['lost-6'], [])))
+  expect(w.runs.filter(r => r.includes('--frame-path'))).toEqual([['python3', `${w.root}/steering/enroll/hold.py`, '--frame-path', 's1']])
+  // No frame was returned, so the word is the empty one, and it is told through the client that
+  // answers whether the hold was told, before the stream is held again.
+  expect(w.runs.filter(r => r.includes('--took-through'))).toEqual([['python3', `${w.root}/steering/enroll/hold.py`, '--took-through', 's1']])
+  expect(await w.state.get('pending')).toEqual(['lost-6'])
+  await w.clock.settle()
+  expect(w.spawns.filter(argv => argv.includes('--wake')).length).toBe(2)
+})
+
+test('a recording that cannot be read is a refused read, not one that lacks the frames', async ($, on) => {
+  const w = world(on, {
+    rounds: [{ lines: [line('e1', 'envelope', true), line('lost-7', 'say', true)], code: 0, hold: never }],
+    recording: 'data: {"kind":"envelope","id":"e1","ulid":"01JENV"}\n',
+  })
+  w.recordingUnreadable = true
+  await begin($)
+  await w.clock.settle()
+  const got = String((await $.tool.call({ tool: TOOL } as never) as { result?: string }).result)
+  expect(got).toBe(stamped('The waiting frames could not be read (the recording was not read); call frames again.'))
+  expect(await w.state.get('pending')).toEqual(['e1', 'lost-7'])
+  expect(w.runs.filter(r => r.includes('--frame-path'))).toEqual([['python3', `${w.root}/steering/enroll/hold.py`, '--frame-path', 's1']])
+  expect(w.spawns.filter(argv => argv.includes('--wake')).length).toBe(1)
+})
+
+// A hold the agent serves as polls reads the agent's recording, which keeps what the module
+// declares. Should it lack a frame all the same, the arm starts over as any hold's does, and no
+// word is told for it: the word is hold.py's recording's, which this hold never reads. Telling it
+// ran a client for nothing, and one that failed held the stream again for good.
+test("a hold the agent serves as polls asks for a frame its recording lacks with no word told: no client of hold.py's runs", async ($, on) => {
+  const lost = 'data: {"kind":"say","id":"lost-3","text":"sent again"}\n'
+  const w = world(on, {
+    agent: true, holdRoute: true,
+    // The poll out when the frame is noted is never answered, so the arm asks nothing more before
+    // the read; the admission the arm makes as it starts over is answered after it.
+    holdPolls: [admitted('h-1'), framesOf({ id: 'lost-3', kind: 'say', wakes: true }), new Promise<HoldPoll>(() => {}), admitted('h-2')],
+    // e1 was read before this, and stands in the agent's recording.
+    recording: 'data: {"kind":"envelope","id":"e1","ulid":"01JENV"}\n',
+  })
+  const said = async () => String((await $.tool.call({ tool: TOOL } as never) as { result?: string }).result)
+  const clients = () => w.runs.filter(r => r.includes('--frame-path') || r.includes('--took-through'))
+  await begin($)
+  await w.clock.settle()
+  expect(await said()).toBe(stamped(unrecorded(['lost-3'], [])))
+  expect(clients()).toEqual([])                             // no path asked of hold.py, and no word told to it
+  await w.clock.settle()
+  expect(holdsLetGo(w)).toEqual(['?hold=h-1'])               // the arm started over: the old hold let go, a new one admitted
+  expect(framesFetches(w).some(f => f.url.includes('hold=h-2'))).toBe(true)
+  w.recording += lost                                       // the agent's recording, as it hands the frame again
+  expect(await said()).toBe(stamped('{"kind":"say","id":"lost-3","text":"sent again"}'))
+  expect(clients()).toEqual([])
 })

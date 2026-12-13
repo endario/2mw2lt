@@ -6,9 +6,10 @@ import { mock } from 'claude-code/testing'
 // reaches a test's hook beneath it ("no implementation for session.append"), whatever the test
 // registers, so a row is observed through the debug line the module writes as it appends.
 
-// A round is one child: its lines in order (a promise in among them holds it there), then its
+// A round is one child: what its start is handed (`enter`: a scripted door hands a new hold what is
+// still unsettled, #13367), its lines in order (a promise in among them holds it there), then its
 // exit code, or a throw.
-export type Round = { lines: (string | Promise<void> | { stderr: string })[]; code: number | null | 'throw'; hold?: Promise<void>; holdMs?: number }
+export type Round = { enter?: () => void; lines: (string | Promise<void> | { stderr: string })[]; code: number | null | 'throw'; hold?: Promise<void>; holdMs?: number }
 
 export const TOOL = 'mcp__2mw2lt__frames'
 export const FRAME_PATH = '/ws/.claude/steering-frames/s1.ndjson'
@@ -105,8 +106,17 @@ export function world(on: On, { version = '2.1.290', rounds = [] as Round[], rec
     // What `hold.py --frame-path` answers: 0 with the recording's path, or its own code with its
     // reason on stderr, as a busy host's unanswered workspace lookup exits (#13123).
     framePath: { code: 0, stderr: '' } as { code: number; stderr: string },
+    // How long hold.py --frame-path takes, in ms of the clock, as a loaded host's lookup can (#13367).
+    pathTakes: 0,
+    // How many runs of hold.py --took-through are still to exit 1, with the reason the real client
+    // gives where the word cannot be written (steering/test/hold_record_test.py), or a loaded host's
+    // own where it answers late (#13367): the first `wordFails` of them. A test here cannot run the
+    // real client: a module test imports its own files and the kit, nothing else.
+    wordFails: 0,
     holdNextLookup: undefined as Promise<void> | undefined,
     readGate: undefined as Promise<void> | undefined,
+    recordingUnreadable: false,                       // the recording's read fails, as a damaged file's does
+    recordingMissing: false,                          // no recording was ever written
     state: new Map<string, unknown>(),
     failSurfaceRestore: false,
     // The next read of this key is answered with what it held when asked, once `release` runs.
@@ -189,7 +199,12 @@ export function world(on: On, { version = '2.1.290', rounds = [] as Round[], rec
       if (w.files.has(e.path)) return { value: w.files.get(e.path)! }
       return { value: '{"version":"0.8.99"}' }
     }
-    if (e.path === FRAME_PATH) { if (w.readGate) await w.readGate; return { value: ranged(w.recording, e) } }
+    if (e.path === FRAME_PATH) {
+      if (w.recordingMissing) throw Object.assign(new Error(`ENOENT: no such file or directory, open '${FRAME_PATH}'`), { code: 'ENOENT' })
+      if (w.recordingUnreadable) throw Object.assign(new Error(`EIO: i/o error, read '${FRAME_PATH}'`), { code: 'EIO' })
+      if (w.readGate) await w.readGate
+      return { value: ranged(w.recording, e) }
+    }
     if (e.path === CLAIM_PATH.replace(/\.json$/, '.connect') && w.connected) return { value: w.connected }
     // How many times the workspace's .env was read: each ask for the agent reads it once.
     if (e.path === '/ws/.env') w.envReads++
@@ -313,6 +328,12 @@ export function world(on: On, { version = '2.1.290', rounds = [] as Round[], rec
       await gate
     }
     const asked = e.argv.includes('--frame-path')
+    if (asked && w.pathTakes) await w.clock.advance(w.pathTakes)
+    const word = e.argv.includes('--took-through')
+    if (word && w.wordFails > 0) {
+      w.wordFails--
+      return { value: { exitCode: 1, stdout: '', stderr: "cannot say the record was taken through " + (e.argv[5] ?? 'an empty record') + ": [Errno 21] Is a directory", isStdoutTruncated: false, isStderrTruncated: false } }
+    }
     const exitCode = e.argv.includes('--session-of') ? w.sessionLookupCode
       : asked ? w.framePath.code
       : (e.argv.includes('--claim-path') && w.claimFails) || (e.argv.some(a => a.endsWith('/ack.py')) && w.ackFails)
@@ -331,7 +352,7 @@ export function world(on: On, { version = '2.1.290', rounds = [] as Round[], rec
     return Promise.race([answer, w.clock.sleep(e.init.timeoutMs - 1)
       .then(() => Promise.reject(new Error(`the command was still running at its ${e.init?.timeoutMs}ms timeout`)))])
   })
-  on('fs.exists', async ($, e) => ({ value: !w.gone.has(e.path) }))
+  on('fs.exists', async ($, e) => ({ value: e.path === FRAME_PATH && w.recordingMissing ? false : !w.gone.has(e.path) }))
   on('process.spawn', async function* ($, e) {
     if (w.gone.has(e.cwd ?? '')) throw new Error(`spawn ${e.argv[0]} ENOENT`)
     w.spawns.push([...e.argv])
@@ -341,6 +362,7 @@ export function world(on: On, { version = '2.1.290', rounds = [] as Round[], rec
     w.cwds.push(e.cwd)
     const round = rounds.shift()
     if (!round) throw new Error('no more children')
+    round.enter?.()
     for (const text of round.lines) {
       if (typeof text === 'string') yield { stream: 'stdout' as const, text }
       else if ('stderr' in text) yield { stream: 'stderr' as const, text: text.stderr }

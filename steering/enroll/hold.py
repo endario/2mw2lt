@@ -514,21 +514,113 @@ def read_say(port: int, session: str, fid: str) -> bool:
     return True
 
 
-def record(recorded, frames: Path, raw: bytes):
+def read_through_path(frames: Path) -> Path:
+    """Where the plugin's reader says how far it has taken the record: the id of the last frame its
+    last read offered (#13367). One id, not a second record."""
+    return frames.with_suffix(".read")
+
+
+def taken(frames: Path, fid: str) -> bool:
+    """The plugin's reader took the record through the frame fid, or, with none, found the record
+    empty. Answers whether the hold was told: the last word stands where it could not be, and the
+    hold keeps what stands after that."""
+    try:
+        frames.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        fd = os.open(read_through_path(frames), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(fid)
+        return True
+    except OSError as e:
+        print(f"cannot say the record was taken through {fid or 'an empty record'}: {e}", file=sys.stderr)
+        return False
+
+
+# What a plugin's record keeps past its cap for a reader that has not taken its frames: the door
+# hands a session at most 64 unsettled says of each class (SayRecipientMax), 4,096 bytes of text
+# each, beside what else it may be owed.
+MAX_FRAME_OWED_BYTES = 512 * 1024
+
+
+def owed_line(line: str) -> bool:
+    """Whether a plugin's reader can be owed a line of the record: a frame with an id, of a kind
+    its tool hands over, or a usage frame that excludes. It is told of no other and returns none,
+    so a trim drops those by age as it always did."""
+    frame = _frame(line)
+    if not frame or not isinstance(frame.get("id"), str):
+        return False
+    kind = frame.get("kind")
+    return (kind in ACTS
+            or (kind == "closed" and frame.get("why") == "revoked")
+            or (kind == "usage" and exclusion(line) is not None))
+
+
+def unoffered(old: bytes, frames: Path) -> set[int] | None:
+    """The lines of a plugin's record its reader has not been offered, by place in old: those after
+    the line its last read returned last, and every line where that one is gone (trimmed before
+    now, or the record was empty when the reader came). Of those, only what the reader can be owed
+    (`owed_line`), the newest first up to MAX_FRAME_OWED_BYTES. None where no reader has said, so
+    a record no reader marks trims by age as it always did.
+
+    The word never passes a frame the reader was not offered: it is the last frame a read
+    returned, and one recorded after that read's ledger was taken comes after every frame that
+    read returned."""
+    said = ""
+    try:
+        said = read_through_path(frames).read_text().strip()
+    except OSError:
+        return None
+    lines = old.splitlines(keepends=True)
+    first = 0
+    if said and fid_ok(said):
+        for i, line in enumerate(lines):
+            frame = _frame(line.decode(errors="replace"))
+            if frame and frame.get("id") == said:
+                first = i + 1
+                break
+    keep, size = set(), 0
+    for i in reversed(range(first, len(lines))):
+        if not owed_line(lines[i].decode(errors="replace")):
+            continue
+        if size + len(lines[i]) > MAX_FRAME_OWED_BYTES:
+            break
+        keep.add(i)
+        size += len(lines[i])
+    return keep
+
+
+def fid_ok(fid: str) -> bool:
+    return bool(fid) and not any(c.isspace() for c in fid) and len(fid) <= 200
+
+
+def trimmed_record(old: bytes, size: int, keep: set[int] | None) -> bytes:
+    """The newest complete frames of old that fit half the cap beside size more, and every line of
+    keep's however old or large: those are still owed to the plugin's reader, and dropping one
+    strands the pointer at it. Keeping them can take the record past the cap; dropping them loses
+    the frame outright (pluginhold.go trimmedRecord, the agent's own record of a module's)."""
+    lines = old.splitlines(keepends=True)
+    fitting, kept = set(), size
+    for i in reversed(range(len(lines))):
+        if kept + len(lines[i]) > MAX_FRAME_RECORD_BYTES // 2:
+            break
+        fitting.add(i)
+        kept += len(lines[i])
+    return b"".join(line for i, line in enumerate(lines) if i in fitting or keep is not None and i in keep)
+
+
+def record(recorded, frames: Path, raw: bytes, plugin: bool = False):
     """Append one frame; the handle to keep writing to, or None when recording has to stop.
 
     At the cap the record is trimmed to the newest complete frames that fit, written beside it and
     renamed over it, so a reader opening the path reads the old record or the trimmed one, and a
-    reader already in the old file keeps all of it (#1135)."""
+    reader already in the old file keeps all of it (#1135). A plugin's record also keeps, past the
+    cap and within a bound, what its reader can still be owed (#13367): the reader's text is this
+    record alone, so a frame trimmed before it was offered could never be shown, while the
+    pointer at it went on waking the session. `unoffered` says what, and how much."""
     try:
         if frames.stat().st_size + len(raw) > MAX_FRAME_RECORD_BYTES:
-            keep, size = [], len(raw)
-            for line in reversed(frames.read_bytes().splitlines(keepends=True)):
-                if size + len(line) > MAX_FRAME_RECORD_BYTES // 2:
-                    break
-                keep.append(line)
-                size += len(line)
-            spool.write_atomic(frames, b"".join(reversed(keep)), mode=0o600)
+            old = frames.read_bytes()
+            spool.write_atomic(frames, trimmed_record(old, len(raw), unoffered(old, frames) if plugin else None),
+                               mode=0o600)
             close_recording(recorded)
             recorded = recording(frames)
             if recorded is None:
@@ -625,7 +717,7 @@ def hold(port: str, session: str, token: str, rid: str, frames: Path, until: boo
                             print(why, file=sys.stderr)
                             return 4 if plugin else 1
                         if raw.startswith(b"data: ") and recorded:
-                            recorded = record(recorded, frames, raw)
+                            recorded = record(recorded, frames, raw, plugin=bool(plugin))
                             if recorded is None and (lost := recording_lost(plugin)):
                                 return lost
                             # After the record, so a receipt is never sent for a say this
@@ -736,6 +828,73 @@ def hold(port: str, session: str, token: str, rid: str, frames: Path, until: boo
             close_recording(recorded)
 
 
+def holds_line(frames: Path) -> bool:
+    """Whether the recording holds a frame line yet."""
+    try:
+        return any(line.startswith(b"data: ") for line in frames.read_bytes().splitlines())
+    except OSError:
+        return False
+
+
+def check_told_args(args: list[str], flag: str) -> int | None:
+    """Whether `args` are `<session> [<id>]`, a client's form that tells where the reader took the
+    record: the diagnosis where they are not, in the client's own words for a misplaced flag, and
+    None where they are."""
+    if len(args) >= 2 and args[1].startswith("-"):
+        return error("hold", f"no such flag: {args[1]}")
+    if len(args) not in (2, 3) or (len(args) == 3 and (args[2].startswith("-") or not fid_ok(args[2]))):
+        return error("hold", f"{flag} takes a session name, and the id of the frame its reader last took")
+    return None
+
+
+def frame_path_answer(args: list[str]) -> int:
+    """`--frame-path <session> [<id>]`: the recording's path (#13367), a lookup that fails no read.
+    With an id, the plugin's reader says first, best-effort, that it took the record through that
+    frame, the last one its read returned; a reader that holds its stream again only once the hold
+    is told goes by `--took-through`, which answers that. With none, a record that holds no line
+    yet is said to be empty: nothing recorded can have been offered, so the frames after it that
+    the reader can be owed are kept (`unoffered` says which, and how much). A record that holds
+    lines and a reader that names none leave the last word standing."""
+    told = check_told_args(args, "--frame-path")
+    if told is not None:
+        return told
+    try:
+        ws = required_workspace_root(project_dir())
+    except Refused as why:
+        print(str(why), file=sys.stderr)
+        return 1
+    frames = frame_path(ws, args[1])
+    if len(args) == 3:
+        taken(frames, args[2])
+    elif not holds_line(frames):
+        taken(frames, "")
+    print(frames)
+    return 0
+
+
+def took_through_answer(args: list[str]) -> int:
+    """`--took-through <session> [<id>]`: the plugin's reader tells where it took the record, at once
+    and not only with the next read's lookup, and must know whether the hold was told (#13367). The
+    id is the last frame its read returned last; with none, the reader vouches for no line, and
+    every line it can be owed is kept (`unoffered`). Exits 0 once the word is written, and 1 where
+    it could not be, saying why: a reader that asks for a frame its recording lacks holds its
+    stream again only once the word stands, so that what is handed again lands after it and is
+    kept. A lookup that carried the word says nothing of this, and fails no read."""
+    told = check_told_args(args, "--took-through")
+    if told is not None:
+        return told
+    try:
+        ws = required_workspace_root(project_dir())
+    except Refused as why:
+        print(str(why), file=sys.stderr)
+        return 1
+    frames = frame_path(ws, args[1])
+    if not taken(frames, args[2] if len(args) == 3 else ""):
+        return 1
+    print(frames)
+    return 0
+
+
 def workspace_answer(args: list[str], what: str,
                      answer: Callable[[Path, str], object]) -> int:
     """`<flag> <value>`: print what `answer` says of the workspace this client resolves, and
@@ -780,6 +939,7 @@ def main(argv: list[str]) -> int:
         return 0
     # Each names a fact of the workspace this client resolves, so the module keeps no copy of
     # the rule: the recording, the holder claim's path, and the enrolment of a provider session.
+    # One tells the hold's recording where its reader took it, and answers whether it was told.
     if args[:1] == ["--session-of"]:
         if len(args) not in (2, 3):
             return error("hold", "--session-of takes one provider session and an optional session name")
@@ -787,8 +947,11 @@ def main(argv: list[str]) -> int:
             return error("hold", f"no such flag: {args[2]}")
         return workspace_answer(args[:2], "provider session", lambda ws, ps: minted_name(
             {name: rec for name, rec in records(ws).items() if len(args) == 2 or name == args[2]}, ps))
-    for flag, what, answer in (("--frame-path", "session name", frame_path),
-                               ("--claim-path", "provider session", holder.claim_path),
+    if args[:1] == ["--frame-path"]:
+        return frame_path_answer(args)
+    if args[:1] == ["--took-through"]:
+        return took_through_answer(args)
+    for flag, what, answer in (("--claim-path", "provider session", holder.claim_path),
                                ("--plugin-state", "provider session", holder.describe)):
         if args[:1] == [flag]:
             return workspace_answer(args, what, answer)

@@ -115,6 +115,10 @@ class Server:
         self.read: list[str] = []
         self.unsettled: list[tuple[list[str], int]] = []   # receipts that did not arrive, and tries
         self.unreported: list[str] = []      # what the last call's settling could not report
+        self.child = None                    # the hold child running, for the stream to be held again
+        self.taken: str | None = None        # the last frame the last read offered: said to the hold (#13367)
+        self.owing: list[str] = []           # pending frames the recording lacks: hold the stream again for them
+        self.asked: list[str] = []           # the frames asked for again already, each once
         self.hold_state: dict = {"state": "starting"}
         self.child_gen = 0
         self.stopping = threading.Event()
@@ -135,6 +139,16 @@ class Server:
 
     def ledger_path(self) -> Path:
         return holder.claim_path(self.ws, self.psession).with_suffix(".ledger.json")
+
+    def take_owed(self) -> list[str]:
+        """What reads found pending and the recording lacks, taken by the keeper to be asked for,
+        each once. Under the lock and whole: a read appends to what is owed (`frames`) under the
+        same lock, so none lands between the taking and the clearing to be dropped there."""
+        with self.lock:
+            owed = self.owing
+            self.asked += owed
+            self.owing = []
+        return owed
 
     def _write_ledger(self) -> None:
         path = self.ledger_path()
@@ -229,6 +243,7 @@ class Server:
                 self.claim()
                 self._write_ledger()
             proc, lines = self._spawn(argv)
+            self.child = proc
             threading.Thread(target=self._read_hold, args=(proc, lines, gen), daemon=True,
                              name=f"hold reader {gen}").start()
         except Exception as e:
@@ -241,6 +256,16 @@ class Server:
                     pass
             self._note({"state": "retrying", "attempt": 1,
                         "refusal": self.broke("the hold's start", e)})
+
+    def end_hold(self) -> None:
+        """End the hold child running, for the keeper to start another: a new hold is handed again
+        every frame still unsettled (#13367)."""
+        proc, self.child = self.child, None
+        if proc is not None:
+            try:
+                proc.kill()
+            except Exception:
+                pass
 
     def _read_hold(self, proc, lines, gen: int) -> None:
         """Follow the child; a reader that raises ends it, so the keeper holds the stream again
@@ -371,6 +396,16 @@ class Server:
                     wait = WAIT_FIRST
             self.stopping.wait(KEEP_S)
             return wait
+        if self.owing and state == "holding":
+            # Frames the ledger holds pending and the recording does not (#13367): the door writes a
+            # frame to a hold once and hands every unsettled one to each new hold, so the stream is
+            # held again for them, each asked for once.
+            self.take_owed()
+            self.child_gen += 1
+            self.end_hold()
+            self.start_hold(self.child_gen)
+            self.stopping.wait(KEEP_S)
+            return WAIT_FIRST
         if state == "retrying":
             self.child_gen += 1
             self.start_hold(self.child_gen)
@@ -394,12 +429,15 @@ class Server:
 
     # -- the frames tool ---------------------------------------------------------------
 
-    def frames(self, seconds: float = CLIENT_SECONDS) -> tuple[str, Callable[[], None] | None]:
+    def frames(self, seconds: float = CLIENT_SECONDS,
+               clock: Callable[[], float] = time.monotonic) -> tuple[str, Callable[[], None] | None]:
         """The module's `tool.call` for frames: the pending frames' text, and what settles them
         once that text has been written back: their envelopes acked, their says receipted
         (#7136), the seat read posted. A receipt that does not arrive withholds nothing: the
         receipt is sent again on the next call (#7396), and that call says what was not
-        reported. `seconds` is what the recording's read may take: a call passes what it has left."""
+        reported. `seconds` is what the recording's read may take: a call passes what it has left,
+        and every client the read runs before its reply shares that one bound."""
+        deadline = clock() + seconds
         with self.lock:
             pending, session, owing = list(self.pending), self.session, list(self.unsettled)
             told, self.unreported = self.unreported, []
@@ -411,8 +449,8 @@ class Server:
             self.log("frames: refused: this call had no time left to read the recording with")
             return said + "The waiting frames could not be read (this call had no time left); call frames again.", None
         try:
-            asked = self.run(["python3", str(ROOT / "steering/enroll/hold.py"),
-                              "--frame-path", session], timeout=seconds)
+            asked = self.run(["python3", str(ROOT / "steering/enroll/hold.py"), "--frame-path", session,
+                             *([self.taken] if self.taken else [])], timeout=seconds)
         except subprocess.TimeoutExpired:
             # Cut here, inside the call, rather than by the runtime after it: the frames stay pending, as
             # nothing was read.
@@ -429,8 +467,17 @@ class Server:
         recording = ""
         try:
             recording = Path(asked.stdout.strip()).read_text()
-        except OSError:
-            recording = ""
+        except FileNotFoundError:
+            # No record: the hold has written none. Every pending frame is then one the recording
+            # lacks, said and asked for again below (#13367), and the new hold opens the record.
+            pass
+        except (OSError, ValueError) as e:
+            # Unreadable is not empty (#13367): nothing was read, so nothing is taken as offered,
+            # asked for again or acknowledged, and the frames stay pending. A record that is not
+            # text (`UnicodeDecodeError`, a ValueError) is one no frame can be read from.
+            self.log(f"frames: refused: the recording could not be read: {type(e).__name__}")
+            return said + (f"The waiting frames could not be read (the recording: {type(e).__name__}); "
+                           "call frames again."), None
         text, envelopes, says, found, directives, generation = _pick(recording, pending)
         fresh = [["ack.py", session, ulid] for ulid in envelopes] + \
             [["hold.py", "--read-say", session, sid] for sid in says]
@@ -438,7 +485,56 @@ class Server:
             self.pending = [i for i in self.pending if i not in found]
             self.inform = [i for i in self.inform if i not in found]
             self.read = (self.read + found)[-READ_KEPT:]
+            # What this read offered through: the last frame it returned, said to the hold so
+            # its trim keeps what came after it that the reader can be owed (#13367). Never the
+            # record's last line: a frame recorded after the ledger was taken above is in the
+            # record and not yet pending, so it was not offered, and a read that returned none
+            # says nothing.
+            if found:
+                self.taken = found[-1]
             self._write_ledger()
+            # Read with the ledger, under the same lock the keeper takes what is owed under
+            # (`take_owed`): the two lists are this thread's and the keeper's alike.
+            asked = list(self.asked)
+        unasked, asked_before = _lacking([i for i in pending if i not in found], asked)
+        # The word is said before the stream is held again, and not only with the next read's
+        # client (`--took-through`, which answers whether the hold was told; a lookup that carried
+        # the word says nothing of that): the frames about to be handed to a new hold must land
+        # after it to be kept, and a burst before the next read would trim them by age as it did the
+        # first time. A read that returned no frame vouches for no line, and tells the empty word:
+        # every line it can be owed is kept. Once a frame has been asked for, every read that
+        # returns says its word at once. It has what the call has left, the same bound as the
+        # read's own client: a reply is never late for it.
+        told = True
+        before_ask, said_before = bool(unasked), bool(asked and self.taken)
+        if before_ask or said_before:
+            left = deadline - clock()
+            outcome = "this call had no time left"
+            if left > 0:
+                try:
+                    done = self.run(["python3", str(ROOT / "steering/enroll/hold.py"), "--took-through",
+                                     session, *([self.taken] if self.taken else [])], timeout=left)
+                    outcome = "said" if done.returncode == 0 else f"it exited {done.returncode}"
+                except subprocess.TimeoutExpired:
+                    outcome = f"hold.py --took-through did not finish in the {left:.0f} s this call had left"
+                except (subprocess.SubprocessError, OSError) as e:
+                    outcome = type(e).__name__
+            if outcome != "said":
+                self.log(f"frames: the word for the record was not said: {outcome}")
+            told = outcome == "said"
+        # Frames are handed again after the word, or not yet. The stream is held again only once
+        # the word is told: a word this call could not say, for want of time or of a client that
+        # answered, stays in memory for the next read's client to carry, and a call that has said
+        # it asks.
+        held = told or not unasked
+        if unasked and held:
+            with self.lock:
+                self.owing += [i for i in unasked if i not in self.owing and i not in self.asked]
+            self.log(f"frames: {len(unasked)} pending frame(s) the recording does not hold; the stream "
+                     "is held again so what is still unsettled is sent again")
+        elif unasked:
+            self.log(f"frames: {len(unasked)} pending frame(s) the recording does not hold; the stream "
+                     "is held again once the word is said, on a call that says it")
 
         def attempt(argv: list[str], stdin: str | None = None):
             """The client's answer, or why it gave none: a settle that raised would settle nothing."""
@@ -474,7 +570,12 @@ class Server:
                 self.unsettled = unsettled
                 self.unreported += failures
 
-        return said + (text or "No steering frame is waiting."), settle
+        answer = said + text
+        if untold := _unrecorded((unasked, asked_before), held):
+            answer += ("\n" if text else "") + untold
+        elif not text:
+            answer += "No steering frame is waiting."
+        return answer, settle
 
     # -- lifecycle ---------------------------------------------------------------------
 
@@ -543,6 +644,33 @@ def _pick(recording: str, pending: list[str]):
     return "\n".join(out), envelopes, says, found, directives, generation
 
 
+def _lacking(missing: list[str], asked: list[str]) -> tuple[list[str], list[str]]:
+    """Of the pending frames the recording does not hold, those not yet asked for again and those
+    that were (#13367)."""
+    return [i for i in missing if i not in asked], [i for i in missing if i in asked]
+
+
+def _unrecorded(lacking: tuple[list[str], list[str]], held: bool = True) -> str:
+    """What the tool says of pending frames its recording lacks, rather than that nothing waits: the
+    ledger and the recording disagree, and the session is woken for what it cannot be shown. `held`
+    is whether this call holds the stream again for them."""
+    fresh, stale = lacking
+    out = []
+    if fresh:
+        out.append(f"{len(fresh)} frame{'s' if len(fresh) > 1 else ''} this plugin holds pending "
+                   f"{'are' if len(fresh) > 1 else 'is'} not in its recording ({', '.join(fresh)}): "
+                   "the ledger and the recording disagree. "
+                   + ("The stream is held again, so that what is still unsettled is sent again: call "
+                      "frames again." if held else
+                      "This call could not say where it took the record, so the stream is not held again "
+                      f"yet: call frames again, and that call holds {'it' if len(fresh) == 1 else 'them'} again."))
+    if stale:
+        them = "them" if len(stale) > 1 else "it"
+        out.append(f"Still not in its recording after being asked for again ({', '.join(stale)}): the new hold "
+                   f"may not have been handed {them} yet, and nothing here can show {them}.")
+    return "\n".join(out)
+
+
 def handle(method: str, params: dict, server: Server, clock: Callable[[], float] = time.monotonic) -> dict | mcp_stdio.Reply:
     began = clock()   # the call's bound runs from here: every wait below is taken out of it
     if method == "initialize":
@@ -595,7 +723,7 @@ def handle(method: str, params: dict, server: Server, clock: Callable[[], float]
             return {"content": [{"type": "text", "text": f"The waiting frames could not be read ({why}); "
                                                         "call frames again."}]}
         server.settled_for = 0.0
-        text, settle = server.frames(seconds=CALL_SECONDS - waited - (clock() - began))
+        text, settle = server.frames(seconds=CALL_SECONDS - waited - (clock() - began), clock=clock)
         server.free_at = clock()      # free until a settle runs, and then once it has
 
         def settled() -> None:

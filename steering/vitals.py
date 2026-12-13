@@ -13,6 +13,7 @@ every turn and Claude Code names it nowhere — and where it is absent the conso
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -360,13 +361,32 @@ def active_at(mtime: float | None) -> str | None:
 _NOTIFIED = re.compile(r"<task-notification>\s*<task-id>([^<]+)</task-id>")
 # A subagent's id as its transcript's file name carries it.
 _AGENT_ID = re.compile(r"[A-Za-z0-9._-]{1,128}")
-# By transcript: (inode, bytes read, {task: started, Unix ms}, ended tasks, {teammate: spawned, Unix
-# ms}, tool calls that hold the session's own stream). A transcript is appended to, so each read
-# takes only what was written since; one replaced is read again from the start.
-_TASKS: dict[str, tuple[int, int, dict[str, int], set[str], dict[str, int], set[str]]] = {}
+# By transcript: (inode, bytes read, the digest of every byte read, {task: started, Unix ms}, ended
+# tasks, {teammate: spawned, Unix ms}, tool calls that hold the session's own stream). A transcript
+# is appended to, so each read takes only what was written since; one that differs inside what was
+# read of it is read again from the start. What was read is digested as it is taken, and the file is
+# read against that before a read goes on (#13320): a Linux filesystem may give a deleted file's
+# inode to the next file made, and a copy edited later on keeps the first bytes, so neither the
+# inode nor a head of the file tells a replacement from the file read before.
+_TASKS: dict[str, tuple[int, int, "hashlib._Hash", dict[str, int], set[str], dict[str, int], set[str]]] = {}
 _TASKS_LOCK = threading.Lock()
+_CHUNK = 1 << 20   # bytes read at a time of what a read checks the file against
 _MARKS = (b'"backgroundTaskId"', b'"async_launched"', b'"forked"', b'"teammate_spawned"', b'"queue-operation"', b'"task_id"',
           b'"tool_use"')
+
+
+def _digest(f, n: int) -> bytes | None:
+    """The digest of the first `n` bytes of the file open as `f`, or None where it does not reach
+    so far."""
+    f.seek(0)
+    h, left = hashlib.sha256(), n
+    while left > 0:
+        chunk = f.read(min(left, _CHUNK))
+        if not chunk:
+            return None
+        h.update(chunk)
+        left -= len(chunk)
+    return h.digest()
 
 
 def _is_hold(command: object) -> bool:
@@ -416,10 +436,11 @@ def _scan(path: Path, since: int) -> tuple[int, list[str]]:
     key = str(path)
     with _TASKS_LOCK, open(path, "rb") as f:
         st = os.fstat(f.fileno())
-        state = _TASKS.get(key) or (st.st_ino, 0, {}, set(), {}, set())
-        inode, offset, launched, ended, teammates, holds = state
-        if inode != st.st_ino or offset > st.st_size:
-            inode, offset, launched, ended, teammates, holds = st.st_ino, 0, {}, set(), {}, set()
+        state = _TASKS.get(key) or (st.st_ino, 0, hashlib.sha256(), {}, set(), {}, set())
+        inode, offset, taken, launched, ended, teammates, holds = state
+        if inode != st.st_ino or offset > st.st_size or taken.digest() != _digest(f, offset):
+            inode, offset, taken = st.st_ino, 0, hashlib.sha256()
+            launched, ended, teammates, holds = {}, set(), {}, set()
         f.seek(offset)
         blob = f.read()
         whole = blob[:blob.rfind(b"\n") + 1]   # a line being written is read when it is whole
@@ -456,7 +477,10 @@ def _scan(path: Path, since: int) -> tuple[int, list[str]]:
                 m = _NOTIFIED.match(e["content"])
                 if m:
                     ended.add(m.group(1))
-        _TASKS[key] = (inode, offset + len(whole), launched, ended, teammates, holds)
+        taken = taken.copy()   # the digest kept is never the one a read leaves half-way
+        taken.update(whole)
+        offset += len(whole)
+        _TASKS[key] = (inode, offset, taken, launched, ended, teammates, holds)
         return (sum(1 for task, at in launched.items() if at >= since and task not in ended),
                 [agent for agent, at in teammates.items() if at >= since])
 

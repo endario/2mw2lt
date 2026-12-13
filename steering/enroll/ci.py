@@ -9,8 +9,9 @@ are refused. The tests your
 change touches you spot-run where you sit (a test file, a `-run` pattern, one guard); the pool
 takes the parts too wide for that and the guards your OS cannot run. `run --merge-scope` reads
 the branch's change from `main` and dispatches what the queue's own table names of the merge tier,
-with the parts that run the changed packages' nightly tests, and the merge group's checks on the head
-merged onto `main` (documentation/ci/14 §7); it is refused
+with the parts that run the changed packages' nightly tests, the browser guards whose own specs read
+the change (each alone on its shard, #13319), and the merge group's checks on the head merged onto
+`main` (documentation/ci/14 §7); it is refused
 on a head without a passed 2mw2lt/review. Once per passed head,
 after `ship it` and never per round, the session dispatches the named parts that hold the
 guards its changed paths read, and that run passes before ready or merge (the owner, 2026-12-06;
@@ -111,7 +112,8 @@ def on_boxes(picked: dict) -> tuple[dict, list[str]]:
     bound (BOX_SLOW_CHUNKS). Every other part goes to the boxes, whose set carries
     ci-box and no host runner does, so none of its jobs takes a runner the release waits for
     (documentation/ci/14 §5), and the release leaves such a run alone. Serve's fence is the hosted
-    runner's, and goes as it was."""
+    runner's and goes as it was asked; the Relay contract's jobs take pool-ci, a runner a release
+    waits for, so it joins the held."""
     kept, held = dict(picked), []
     asked = [n for n in picked.get("shards", "").split(",") if n]
     if "mac" in asked:
@@ -125,6 +127,9 @@ def on_boxes(picked: dict) -> tuple[dict, list[str]]:
     if picked.get("conformance") == "true":
         kept["conformance"] = "false"
         held.append("the conformance")
+    if picked.get("relay") == "true":
+        kept.pop("relay", None)
+        held.append("the Relay contract")
     kept["boxes"] = "true"
     return kept, held
 
@@ -201,25 +206,45 @@ def scoped(script: Path, here: Path, at: str) -> subprocess.CompletedProcess:
                       f"git merge-base {at[:12]} origin/main in {here}", capture_output=True, text=True)
     if base.returncode != 0 or not base.stdout.strip():
         raise ValueError("origin/main is not here to scope the change from: fetch it, then run")
-    p = subprocess.run(["bash", str(script), base.stdout.strip(), at],
-                       capture_output=True, text=True, timeout=60, cwd=str(here))
+    try:
+        p = subprocess.run(["bash", str(script), base.stdout.strip(), at],
+                           capture_output=True, text=True, timeout=60, cwd=str(here))
+    except subprocess.TimeoutExpired:
+        raise ValueError(f"{script.name} did not answer within 60 s") from None
     if p.returncode != 0:
         raise ValueError(f"{script.name} did not answer: {(p.stderr.strip() or p.stdout.strip())[:200]}")
     return p
 
 
-def dispatch_scope(here: Path, at: str) -> tuple[list[str], list[str], bool]:
+def dispatch_scope(here: Path, at: str) -> tuple[list[str], list[str], bool, list[str], list[str], str, bool]:
     """The shards, chunks and conformance that run the nightly tests of the packages this head
-    touches, which the merge tier skips: dispatch-scope.sh (documentation/ci/14 §7). A checkout
-    from before it owes none."""
+    touches, which the merge tier skips: dispatch-scope.sh (documentation/ci/14 §7). Beside them, the
+    browser guards the change can break, as `shard|label` (each runs alone on its shard), and the
+    console paths no browser guard reads as its own, which it cannot judge, with the shards those guards
+    stand on (#13319); and whether the change reads what the Relay contract's jobs read, the visual
+    surfaces' tests only the nightly ran, which the dispatch then runs inside itself (documentation/ci/18
+    §5, #13378). A checkout from before it owes none."""
     script = here / ".github/scripts/dispatch-scope.sh"
     if not script.is_file():
-        return [], [], False
-    said = dict(line.partition("=")[::2] for line in scoped(script, here, at).stdout.splitlines())
+        return [], [], False, [], [], "", False
+    said: dict[str, str] = {}
+    guards: list[str] = []
+    unread: list[str] = []
+    drawn = ""
+    for line in scoped(script, here, at).stdout.splitlines():
+        key, _, value = line.partition("=")
+        if key == "guard":
+            guards.append(value)
+        elif key == "unread":
+            unread.append(value)
+        elif key == "drawn":
+            drawn = value
+        else:
+            said[key] = value
     if said.get("conformance") not in ("true", "false") or "shards" not in said or "chunks" not in said:
         raise ValueError("dispatch-scope.sh answered without its shards, chunks and conformance")
     return ([n for n in said["shards"].split(",") if n], [n for n in said["chunks"].split(",") if n],
-            said["conformance"] == "true")
+            said["conformance"] == "true", guards, unread, drawn, said.get("relay") == "true")
 
 
 def merge_scope(here: Path, at: str) -> tuple[bool, str]:
@@ -390,6 +415,13 @@ def dispatch_inputs(picked: dict, at: str, session: str, known: tuple[list[str],
         inputs["systemd"], named = "true", named + ["serve's fence on a real systemd"]
     if picked.get("checks") == "true":
         inputs["checks"], named = "true", named + ["the checks on its merge with main"]
+    if picked.get("relay") == "true":
+        inputs["relay"], named = "true", named + ["the Relay contract"]
+    if picked.get("guards"):
+        # The browser guards a merge scope picked run alone on their shards (#13319).
+        count = len(picked["guards"].splitlines())
+        inputs["guards"] = picked["guards"]
+        named.append(f"{count} browser guard{'s' * (count != 1)} alone")
     return inputs, named
 
 
@@ -397,7 +429,7 @@ def nothing_to_run(picked: dict) -> bool:
     """Whether a dispatch's parts name nothing the workflow would run."""
     return (picked.get("shards", "none") == "none" and picked.get("chunks", "none") == "none"
             and picked.get("conformance", "false") != "true" and picked.get("systemd") != "true"
-            and picked.get("checks") != "true")
+            and picked.get("checks") != "true" and picked.get("relay") != "true")
 
 
 def main(argv: list[str]) -> int:
@@ -479,7 +511,7 @@ def run(ws: Path, here: Path, repo: str, session: str, flags, picked: dict, retr
                 return 1
             try:
                 steering, merge_parts = merge_scope(here, at)
-                shards_owed, chunks_owed, conformance = dispatch_scope(here, at)
+                shards_owed, chunks_owed, conformance, guards, unread, stand, relay = dispatch_scope(here, at)
             except ValueError as why:
                 print(str(why), file=sys.stderr)
                 return 1
@@ -507,6 +539,18 @@ def run(ws: Path, here: Path, repo: str, session: str, flags, picked: dict, retr
             picked = {"shards": ",".join(shards_owed) or "none",
                       "chunks": ",".join(chunks_owed) or "none",
                       "conformance": "true" if conformance else "false", "checks": "true"}
+            if relay:
+                picked["relay"] = "true"
+            if guards:
+                picked["guards"] = "\n".join(guards)
+            if unread:
+                # Every browser guard draws these and none reads one as its own, so which can break
+                # is not known here: said, with where those guards stand (#13319).
+                print(f"browser guards: none reads {', '.join(unread)} as its own, though every one draws "
+                      f"{'it' if len(unread) == 1 else 'them'}; which can break is not known here. If you expect "
+                      "one to, dispatch the shards they stand on: "
+                      f"ci.py <session> run --shards {stand or 'browser1,browser2,browser3,browser5,browser6,console'}",
+                      file=sys.stderr)
         shards, chunks = known_parts(here)
         try:
             inputs, named = dispatch_inputs(picked, at, session, (shards, chunks), merge_parts)

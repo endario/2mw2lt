@@ -456,7 +456,11 @@ your spot-runs.
 `run --merge-scope` reads your branch's change from `main` and dispatches the merge tier the queue's
 own table (`merge-scope.sh`) names, plus the parts running the changed packages' nightly tests
 (`dispatch-scope.sh`): the conformance and `mac` for `machine/` and `credentialscan/`, the changed
-coordination chunks, and `console-scripts` where `.github/part-inputs.tsv` declares a changed path as its input. Steering's other nightly guards, the browser ones included, are not in it: name
+coordination chunks, `console-scripts` where `.github/part-inputs.tsv` declares a changed path as its input,
+and the browser guards whose own specs import a changed path, each run alone on its shard. A console
+path the head holds that no browser guard reads as its own (prose, unit tests and e2e files aside) is
+named in the answer with the shards those guards stand on, since every one draws it: if you expect one
+to break, dispatch them with `--shards`. Steering's other nightly guards are not in it: name
 their shard with `--shards`. It also runs the merge group's `checks`, on your head merged onto
 `main` as it stands, so a ratchet newer than your branch fails here rather than in the queue. Reach for it after `ship it`: on a head
 without a passed `2mw2lt/review` it is refused, naming what would let it run (a round passing that

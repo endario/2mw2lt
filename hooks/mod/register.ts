@@ -1,5 +1,5 @@
 import type { Register, EngineInterface, Timer, HookStream, ProcessSpawnChunk, ProcessSpawnResult } from 'claude-code'
-import { lines, atLeast, pick, invokes, retryDelay, lifecycle, tokensOf, due, owed, pointing, quiet, framesEntry, obsoleteSeatRefusal, nextSeat, asksSeat, seatCall, seatSchema, resendId, entryRefusal, checkpointCall, FRAMES_TOOL, CHECKPOINT_ENTRY, CHECKPOINT_TOOL, refusalTurn, bypassTurn, bypassSay, BYPASS_WHY, classicHold, unansweredFrames, framesCalls, stampFramesResult, capBulletin, moduleLine, sectionRevision, READ_KEPT, installs, behind, packsDiff, staleTurn, POINTER, CHECKPOINT, SEAT_SECTION, BULLETIN_SECTION, SEAT_TOOLS, TIMER_TOOLS, timerCall, timerSchema, TIMER_ENTRY } from './frames'
+import { lines, atLeast, pick, lacking, unrecorded, invokes, retryDelay, lifecycle, tokensOf, due, owed, pointing, quiet, framesEntry, obsoleteSeatRefusal, nextSeat, asksSeat, seatCall, seatSchema, resendId, entryRefusal, checkpointCall, FRAMES_TOOL, CHECKPOINT_ENTRY, CHECKPOINT_TOOL, refusalTurn, bypassTurn, bypassSay, BYPASS_WHY, classicHold, unansweredFrames, framesCalls, stampFramesResult, capBulletin, moduleLine, sectionRevision, READ_KEPT, installs, behind, packsDiff, staleTurn, POINTER, CHECKPOINT, SEAT_SECTION, BULLETIN_SECTION, SEAT_TOOLS, TIMER_TOOLS, timerCall, timerSchema, TIMER_ENTRY } from './frames'
 import type { Install, Line, SeatCall } from './frames'
 import * as surface from './surface'
 import { registerSilent } from './silent'
@@ -59,7 +59,8 @@ const WRITE_MS = 160_000
 // The walk that names a Claude session, its process's forebears one read each: seventeen `ps` of a
 // second where libproc does not answer them, as on Linux — native reads where it does.
 const ANCESTRY_MS = 17_000
-// hold.py --frame-path, --session-of and --claim-path: one lookup, and no write.
+// hold.py --frame-path, --session-of and --claim-path: one lookup, and no write but the one word
+// --frame-path and --took-through add of where the reader took the recording (#13367).
 const PATH_MS = LOOKUP_MS
 // ack.py, hold.py --read-say and lease.py: three lookups at most, the walk for lease.py, then the write.
 const CLIENT_MS = 3 * LOOKUP_MS + ANCESTRY_MS + WRITE_MS
@@ -1002,13 +1003,15 @@ async function refreshBulletin($: EngineInterface): Promise<void> {
 }
 
 // A read over 4 MiB rejects, and the agent keeps every unread frame through the recording's trims,
-// so a recording too large for one read is read by ranges (#11061). One that cannot be read is
-// empty, which leaves its frames pending.
+// so a recording too large for one read is read by ranges (#11061). One that cannot be read answers
+// undefined, which leaves its frames pending: unreadable is not empty (#13367). No record at all is
+// an empty one: the hold has written none, so every pending frame is one the recording lacks.
 // The range leaves room under the cap for its base64, and the count ends the loop whatever the
 // engine answers.
 const RANGE = 2 * 1024 * 1024
 const RANGES = 64
-async function readRecording($: EngineInterface, at: string): Promise<string> {
+async function readRecording($: EngineInterface, at: string): Promise<string | undefined> {
+  if (await $.fs.exists(at).catch(() => true) === false) return ''
   try { return String(await $.fs.read(at)) } catch (whole) {
     try {
       const parts: Uint8Array[] = []
@@ -1025,7 +1028,7 @@ async function readRecording($: EngineInterface, at: string): Promise<string> {
       return new TextDecoder().decode(bytes)
     } catch (ranged) {
       debug($, `2mw2lt: the frame recording at ${at} was not read: ${String(whole)}; by ranges: ${String(ranged)}`)
-      return ''
+      return undefined
     }
   }
 }
@@ -1038,7 +1041,7 @@ async function bulletinRevisions($: EngineInterface): Promise<Map<string, number
   if (!root || !session) return out
   const { at } = await framePath($, session)
   if (!at) return out
-  const recording = await readRecording($, at)
+  const recording = (await readRecording($, at)) ?? ''
   for (const raw of recording.split('\n')) {
     if (!raw.startsWith('data: ')) continue
     let f: { kind?: unknown; id?: unknown; revision?: unknown }
@@ -1076,7 +1079,7 @@ async function tellBulletins($: EngineInterface) {
   let recording = ''
   if (session) {
     const { at } = await framePath($, session)
-    if (at) recording = await readRecording($, at)
+    if (at) recording = (await readRecording($, at)) ?? ''
   }
   const { bulletins, found } = pick(recording, ids)
   if (bulletins.length) await append($, capBulletin(bulletins))
@@ -1195,6 +1198,11 @@ let holdName = ''
 // Where the agent records the frames it hands this module, which the `frames` tool reads: named
 // by the agent with the hold, else asked of hold.py for each read.
 let framesPath = ''
+// The last frame the last read returned of hold.py's recording, said to the hold through its
+// client so its trim keeps what came after that the reader can be owed (#13367), and the frames
+// asked for again already: each once.
+let taken = ''
+const askedAgain: string[] = []
 // The frames calls the transcript held when this hold started: pre-history the bypass check does
 // not judge. A stamped result after it is believed as this plugin's without an answered-call set,
 // so a reload no longer convicts what an earlier process answered (#11390).
@@ -1221,6 +1229,31 @@ const YIELD_WAIT_MAX = 15_000
 // then is held again as a child that exited is.
 const POLL_UNSERVED = 2
 
+// Say the word now, through hold.py's own client, and not only with the next read's: before a
+// recovery re-arm, and after one has ever been made. An older word already keeps what came after
+// it that the reader can be owed, so the common read costs no second client. With `empty`, a read
+// that returned no frame vouches for no line, and says so: every line it can be owed is kept. It
+// has what the read's own client left of its wait (`until`, by the clock), so a call's two clients
+// share one bound. Answers whether the hold was told: a word this call could not say, for want of
+// time or of a client that answered, is said by the call that can.
+async function sayTaken($: EngineInterface, session: string, until: number, empty = false): Promise<boolean> {
+  if (!taken && !empty) return true
+  const id = taken
+  const left = until - await $.clock.now()
+  if (left <= 0) {
+    debug($, '2mw2lt: the word for the record was not said: this call had no time left')
+    return false
+  }
+  // hold.py --took-through answers whether the hold was told: a lookup that carried the word says
+  // nothing of that, and fails no read. With no id the word is the empty one.
+  const said = await runOwn($, [await py($), script($, 'hold.py'), '--took-through', session, ...(id ? [id] : [])], undefined, left)
+    .then(r => ({ code: r.exitCode, why: '' }), (err: unknown) => ({ code: -1, why: String(err) }))
+  if (said.code === 0) return true
+  const how = said.why ? 'broke: ' + said.why : 'exited ' + said.code
+  debug($, `2mw2lt: hold.py --took-through ${session}${id ? ` ${id}` : ''} ${how}: the word was not said`)
+  return false
+}
+
 // Stop the arm that holds, and answer the hold it held at the agent, for the caller to let go of.
 function stop(): string {
   generation++
@@ -1244,7 +1277,8 @@ async function framePath($: EngineInterface, session: string): Promise<Recording
     debug($, `2mw2lt: the recording's path was not answered: ${why}`)
     return { at: '', unanswered: why }
   }
-  const asked = await runOwn($, [await py($), script($, 'hold.py'), '--frame-path', session], undefined, PATH_MS)
+  const asked = await runOwn($, [await py($), script($, 'hold.py'), '--frame-path', session, ...(taken ? [taken] : [])],
+    undefined, PATH_MS)
     .then(r => ({ r, broke: undefined }), (err: unknown) => ({ r: undefined, broke: String(err) }))
   if (asked.r === undefined) return unanswered(`${what} broke: ${asked.broke}`)
   if (asked.r.exitCode !== 0) {
@@ -1543,8 +1577,10 @@ async function start($: EngineInterface, session: string) {
   void letGo($, holdName, stop())
   const gen = generation
   if (!bypassed) hold = { state: 'starting' }
-  // The recording is asked of again for this start: it is the session's.
+  // The recording, and the word in memory, are asked of again for this start: they are the
+  // session's. The word said to the hold stands on disk (#13367).
   framesPath = ''
+  taken = ''
   await setSession($, session)
   askSeat($, true)
   framesBaseline = await framesNow($)
@@ -1829,7 +1865,10 @@ export const register: Register = on => {
       return { result: await stamped(why) }
     }
     let recording = ''
+    // When the read's own client must have answered: the word's client has what is left of that.
+    let pathUntil = 0
     if (session && pending.length) {
+      pathUntil = await $.clock.now() + PATH_MS
       const asked = await framePath($, session)
       if (asked.unanswered !== undefined) {
         // Nothing was read, so nothing may read as found: an empty recording would answer "Nothing
@@ -1839,7 +1878,17 @@ export const register: Register = on => {
         await cleanup(refuseFrames($, pending))
         return { result: await stamped(why) }
       }
-      if (asked.at) recording = await readRecording($, asked.at)
+      if (asked.at) {
+        const whole = await readRecording($, asked.at)
+        if (whole === undefined) {
+          // Unreadable is not empty (#13367): nothing was read, so nothing is taken as offered, as
+          // found or as lacking, and the frames stay pending for the next call.
+          const why = 'The waiting frames could not be read (the recording was not read); call frames again.'
+          await cleanup(refuseFrames($, pending))
+          return { result: await stamped(why) }
+        }
+        recording = whole
+      }
     }
     const { text, envelopes, says, found, read } = pick(recording, pending)
     if (read.directives.length || read.seatGeneration !== undefined) {
@@ -1905,11 +1954,47 @@ export const register: Register = on => {
       await $.state.set(PENDING, left)
       const { value: read = [] } = await $.state.get(READ)
       await $.state.set(READ, [...read, ...readNow].slice(-READ_KEPT))
+      // What this read offered through, once it is a read that returned them: the last frame it
+      // returned, said to hold.py so its trim keeps what came after it that the reader can be
+      // owed (#13367). Never the record's last line: a frame recorded after the ledger was taken
+      // above is in the record and not yet pending, so it was not offered. The agent's own
+      // recording keeps what the module declares to it, and needs no word.
+      if (!framesPath && readNow.length) taken = readNow[readNow.length - 1]
       await unpoint($)
       if ((await pointingNow($, left)).some(id => !pending.includes(id))) await point($)
     }))
+    // A pending frame the recording does not hold (#13367) is said by name, never "Nothing is
+    // waiting.", and asked for again once: the arm starts over as a reconnect starts it, so the
+    // hold is a new one and the door hands again what is still unsettled. A hold the agent serves
+    // as polls keeps what the module declares, and has nothing to ask; should its recording lack
+    // a frame all the same, the arm starts over as any hold's does, and no word is told for it: the
+    // word is hold.py's recording's, and that one is the agent's.
+    const missing = lacking(pending, found)
+    const fresh = missing.filter(id => !askedAgain.includes(id))
+    // The word is said before the stream is held again, and not only with the next read's client:
+    // the frames about to be handed to a new hold must land after it to be kept, and a burst before
+    // the next read would trim them by age as it did the first time. A read that returned no frame
+    // has none to vouch for and tells the empty word: every line it can be owed is kept. Once a
+    // frame has been asked for, every read that returns says its word at once. The stream is held
+    // again only once the word is told: a call that could not say it, for want of time or of a
+    // client that answered, holds it again on no call, and the next read's client carries the word
+    // for that call to say and ask. (A start over the hold asks the word of again, as it does the
+    // recording.)
+    const beforeAsk = fresh.length > 0
+    const word = !framesPath && (beforeAsk || (askedAgain.length > 0 && taken))
+    const told = word ? await sayTaken($, session, pathUntil, beforeAsk) : true
+    const held = told || fresh.length === 0
+    const untold = unrecorded(fresh, missing.filter(id => !fresh.includes(id)), held)
+    if (fresh.length && held) {
+      askedAgain.push(...fresh)
+      debug($, `2mw2lt: ${fresh.join(', ')}: pending and not in the recording; the stream is held again`)
+      void start($, session)
+    } else if (fresh.length) {
+      debug($, `2mw2lt: ${fresh.join(', ')}: pending and not in the recording; the word was not said, so the stream is held again on a call that says it`)
+    }
+    const shown = text ? (untold ? `${text}\n${untold}` : text) : untold || 'Nothing is waiting.'
     const unreported = ackFailures.length ? `\n2mw2lt: the read was not reported, and is sent again on the next frames call: ${ackFailures.join('; ')}` : ''
-    return { result: await stamped((text || 'Nothing is waiting.') + unreported) }
+    return { result: await stamped(shown + unreported) }
   })
 
   // A subagent presents its parent's credential: the harness hands its provider session id down,

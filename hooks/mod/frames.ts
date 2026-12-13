@@ -376,6 +376,30 @@ export function pointing(pending: readonly string[], inform: readonly string[]):
   return pending.filter(id => !inform.includes(id))
 }
 
+// The frames a read holds pending that its recording does not: the ledger and the recording
+// disagree, and the pointer at one wakes the session for what it cannot be shown (#13367).
+export const lacking = (pending: readonly string[], found: readonly string[]): string[] =>
+  pending.filter(id => !found.includes(id))
+
+// What the frames tool says of them, in place of "Nothing is waiting.": those asked for again now,
+// those not asked for on a call with no time to say where it took the record, and those still
+// missing after one ask.
+export function unrecorded(fresh: readonly string[], stale: readonly string[], held = true): string {
+  const out: string[] = []
+  const one = (ids: readonly string[]) => ids.length === 1
+  if (fresh.length) {
+    out.push(`${fresh.length} frame${one(fresh) ? '' : 's'} the plugin holds pending ${one(fresh) ? 'is' : 'are'} not in its recording (${fresh.join(', ')}): ` +
+      'the ledger and the recording disagree. ' + (held
+        ? 'The stream is held again, so that what is still unsettled is sent again: call frames again.'
+        : `This call could not say where it took the record, so the stream is not held again yet: call frames again, and that call holds ${one(fresh) ? 'it' : 'them'} again.`))
+  }
+  if (stale.length) {
+    const them = one(stale) ? 'it' : 'them'
+    out.push(`Still not in its recording after being asked for again (${stale.join(', ')}): the new hold may not have been handed ${them} yet, and nothing here can show ${them}.`)
+  }
+  return out.join('\n')
+}
+
 export function quiet(n: number): string | undefined {
   return n > 0 ? `2mw2lt · ${n} quiet updates` : undefined
 }

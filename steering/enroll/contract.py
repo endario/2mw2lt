@@ -146,6 +146,89 @@ AccountClaimed = typing.TypedDict("AccountClaimed", {
     "serves": "bool",
 })
 
+# AccountKey is a member asking to add a key of vendor on a host they run a machine on, named as the
+# accounts matrix names its hosts.
+AccountKey = typing.TypedDict("AccountKey", {
+    "host": "str",
+    "vendor": "str",
+})
+
+# AccountKeyRemove is a member asking to delete the credential named Name, which the machine wrote, from the
+# login of one of their own placements.
+AccountKeyRemove = typing.TypedDict("AccountKeyRemove", {
+    "placement": "str",
+    "name": "str",
+})
+
+# AccountKeyRequested is the request the ask opened, the action the machine was offered, which the app hands
+# the key to the machine's door under, and the time the action stands to.
+AccountKeyRequested = typing.TypedDict("AccountKeyRequested", {
+    "request": "str",
+    "action": "str",
+    "deadline": "str",
+})
+
+# AccountKeyItem is one of the caller's key requests as the window reads it. Kind is "add" or "remove". State
+# is "requested" until the machine answers, "settled" once it did, Status saying what it did, and "expired"
+# past the deadline. Name is the credential's name, Code the vendor's code or status where the outcome
+# carries one, and Cause why a request ended without the machine's answer.
+AccountKeyItem = typing.TypedDict("AccountKeyItem", {
+    "request": "str",
+    "kind": "str",
+    "state": "str",
+    "status": "typing.NotRequired[str]",
+    "name": "typing.NotRequired[str]",
+    "code": "typing.NotRequired[str]",
+    "cause": "typing.NotRequired[str]",
+    "deadline": "str",
+})
+
+# MachineAccountKeyBody is what the door offers the machine to add a key: the request, the vendor and the
+# deadline, past which a key the app handed over is dropped.
+MachineAccountKeyBody = typing.TypedDict("MachineAccountKeyBody", {
+    "request": "str",
+    "vendor": "str",
+    "deadline": "str",
+})
+
+# MachineAccountKeyAnswer is the machine's answer to an add: its outcome, and where it holds the key the
+# credential's name and identity, the key's hash, with the vendor's own account id where it answered one.
+# Code is the vendor's code or status, or the installer's word, where the outcome has one.
+MachineAccountKeyAnswer = typing.TypedDict("MachineAccountKeyAnswer", {
+    "status": "str",
+    "name": "typing.NotRequired[str]",
+    "code": "typing.NotRequired[str]",
+    "account": "typing.NotRequired[str]",
+    "vendor_account": "typing.NotRequired[str]",
+})
+
+# MachineAccountKeyReceipt is the machine's answer to its add action, as the answer route takes it.
+MachineAccountKeyReceipt = typing.TypedDict("MachineAccountKeyReceipt", {
+    "uplink": "str",
+    "id": "str",
+    "result": "MachineAccountKeyAnswer",
+})
+
+# MachineAccountKeyRemoveBody is what the door offers the machine to delete a credential it wrote: the request,
+# the credential's name and the deadline.
+MachineAccountKeyRemoveBody = typing.TypedDict("MachineAccountKeyRemoveBody", {
+    "request": "str",
+    "name": "str",
+    "deadline": "str",
+})
+
+# MachineAccountKeyRemoveAnswer is the machine's answer to a deletion: its outcome alone (K3).
+MachineAccountKeyRemoveAnswer = typing.TypedDict("MachineAccountKeyRemoveAnswer", {
+    "status": "str",
+})
+
+# MachineAccountKeyRemoveReceipt is the machine's answer to its deletion action, as the answer route takes it.
+MachineAccountKeyRemoveReceipt = typing.TypedDict("MachineAccountKeyRemoveReceipt", {
+    "uplink": "str",
+    "id": "str",
+    "result": "MachineAccountKeyRemoveAnswer",
+})
+
 # AccountMatrix is GET /accounts/matrix: what each host the team's machines run on may spend, for
 # every account the team knows (documentation/accounts/machine-account-matrix-design.md, #8609).
 # Cells are keyed as the accounts read keys its rows: vendor and account id.
@@ -220,6 +303,13 @@ MatrixForbidden = typing.TypedDict("MatrixForbidden", {
 # AccountPlacements is GET /accounts/placements: the accounts the desk lists to this member, by id.
 AccountPlacements = typing.TypedDict("AccountPlacements", {
     "accounts": "list[PlacedAccount] | None",
+    "hosts": "list[PlacementHost] | None",
+})
+
+# PlacementHost is a host a placement or a copy names, by that id, and the name the fleet shows.
+PlacementHost = typing.TypedDict("PlacementHost", {
+    "id": "str",
+    "name": "str",
 })
 
 # PlacedAccount is one account by the id the desk lists it under, the team's number for it and the
@@ -235,22 +325,89 @@ PlacedAccount = typing.TypedDict("PlacedAccount", {
     "owner_login": "str | None",
     "owned": "bool",
     "serves": "bool",
+    "stopped_by_login": "str | None",
+    "halted_at": "str | None",
     "claim_host": "typing.NotRequired[str | None]",
     "verdict": "AccountVerdict",
     "placements": "list[AccountPlacement] | None",
     "elsewhere": "int",
     "present": "list[str] | None",
+    "copies": "list[AccountCopy] | None",
+    "copyable": "bool",
 })
 
-# AccountPlacement is one slot of a machine login holding the account: the host as the fleet names it, the
-# harness and its directory's label, and how and when the account came to be there.
+# AccountCopy is one copy of an account's key between two machines (documentation/accounts/plans/account-management/slice-4-across-machines.md).
+AccountCopy = typing.TypedDict("AccountCopy", {
+    "id": "str",
+    "host": "str",
+    "os_login": "str",
+    "from": "str",
+    "state": "str",
+    "check": "typing.NotRequired[str | None]",
+    "why": "typing.NotRequired[str | None]",
+    "asked_at": "str",
+    "until": "typing.NotRequired[str | None]",
+    "settled_at": "typing.NotRequired[str | None]",
+    "exposed": "bool",
+    "there": "bool",
+})
+
+# AccountPlacement is one slot of a machine login holding the account: the host as the fleet names it, the OS
+# login there, by an id that tells two logins of one host apart, the harness and its directory's label, and how
+# and when the account came to be there. A person's word closes the account on its login, not on the host.
 AccountPlacement = typing.TypedDict("AccountPlacement", {
     "id": "str",
     "host": "str",
+    "os_login": "str",
     "harness": "str",
     "slot": "str",
     "placed": "str",
     "placed_at": "str",
+    "from": "typing.NotRequired[str | None]",
+    "state": "str",
+    "state_at": "typing.NotRequired[str | None]",
+})
+
+# AccountPlacementWord is a person's word on an account where it is placed, the placement named as the
+# placements read names it.
+AccountPlacementWord = typing.TypedDict("AccountPlacementWord", {
+    "placement": "str",
+    "state": "str",
+})
+
+# AccountPlacementSaid is its answer: the word that stands there, and since when where it is not held.
+AccountPlacementSaid = typing.TypedDict("AccountPlacementSaid", {
+    "placement": "str",
+    "state": "str",
+    "state_at": "typing.NotRequired[str | None]",
+})
+
+# AccountDestinations is GET /accounts/move: where the reader may copy an account of theirs, and from where.
+AccountDestinations = typing.TypedDict("AccountDestinations", {
+    "source": "typing.NotRequired[PlacementHost | None]",
+    "why": "typing.NotRequired[str | None]",
+    "destinations": "list[AccountDestination] | None",
+})
+
+# AccountDestination is one machine login of the team's, named as a placement names it.
+AccountDestination = typing.TypedDict("AccountDestination", {
+    "host": "str",
+    "os_login": "str",
+    "name": "str",
+    "own": "bool",
+    "approval": "str",
+    "statement": "typing.NotRequired[str | None]",
+    "online": "bool",
+    "seen_at": "typing.NotRequired[str | None]",
+    "fingerprint": "typing.NotRequired[str | None]",
+    "confirmed": "bool",
+    "refused": "typing.NotRequired[AccountRefused | None]",
+})
+
+# AccountRefused is a refusal before it is met: its check, and why in words.
+AccountRefused = typing.TypedDict("AccountRefused", {
+    "check": "str",
+    "why": "str",
 })
 
 # AccountPolicy is a completed read of one native source's self-exclusions, and of what its accounts
@@ -5486,17 +5643,21 @@ MachineAccountReceiveAnswer = typing.TypedDict("MachineAccountReceiveAnswer", {
     "status": "str",
 })
 
-# AccountMove is the owner asking a missing matrix cell to deploy: the account, and the host that
-# lacks it. The door picks the source and opens the move need the owner then answers.
+# AccountMove is an account's owner asking for a copy of it on a machine. The door picks the source.
 AccountMove = typing.TypedDict("AccountMove", {
     "vendor": "str",
     "account_id": "str",
     "host": "str",
+    "os_login": "typing.NotRequired[str]",
+    "fingerprint": "typing.NotRequired[str]",
+    "trusts": "typing.NotRequired[bool]",
 })
 
-# AccountMoved is the need a move ask opened: its id, the two machines it names, and the target's
-# key fingerprint the owner confirms against the one the target itself prints.
+# AccountMoved is a copy that was asked for: its id, how it stands, the two machines, and the target's key
+# fingerprint to check against the one the target itself prints.
 AccountMoved = typing.TypedDict("AccountMoved", {
+    "id": "str",
+    "state": "str",
     "need": "str",
     "vendor": "str",
     "account_id": "str",
@@ -5635,6 +5796,8 @@ FleetSource = typing.TypedDict("FleetSource", {
     "key_fingerprint": "typing.NotRequired[str | None]",
     "session_kit": "typing.NotRequired[FleetSessionKit | None]",
     "registry": "typing.NotRequired[FleetRegistry | None]",
+    "sandbox": "typing.NotRequired[MachineSandbox | None]",
+    "disposing": "typing.NotRequired[list[str] | None]",
 })
 
 # FleetRegistry is the registry a machine routes by, and whether it is the registry this coordination
@@ -5707,6 +5870,8 @@ FleetMachine = typing.TypedDict("FleetMachine", {
     "identity_scope": "str",
     "registrations": "list[str] | None",
     "sources": "list[FleetSource] | None",
+    "sandbox": "typing.NotRequired[MachineSandbox | None]",
+    "sandbox_disposing": "typing.NotRequired[list[str] | None]",
     "host": "str",
     "name": "str | None",
     "reported_name": "typing.NotRequired[str | None]",
@@ -5716,8 +5881,6 @@ FleetMachine = typing.TypedDict("FleetMachine", {
     "pool_box": "typing.NotRequired[bool]",
     "pool_write_unproven": "typing.NotRequired[bool]",
     "linked_at": "str | None",
-    "sandbox": "typing.NotRequired[MachineSandbox | None]",
-    "sandbox_disposing": "typing.NotRequired[list[str] | None]",
     "nested": "typing.NotRequired[list[str] | None]",
     "nested_omitted": "typing.NotRequired[int]",
 })
@@ -6082,10 +6245,18 @@ MachineReportAnswer = typing.TypedDict("MachineReportAnswer", {
 # enabled, since turning it off leaves the images that exist in place; Held names each image kept
 # until it is disposed of, at most SandboxHeldMax of them, and HeldTotal counts every image held,
 # named or not; a census that leaves it out holds no more than it names. HeldBytes is the disk every
-# kept image on the machine takes, of whichever workspace, since the disk is shared, and OwnBytes the
-# part of it this census's own root's kept images take, every one of them whether Held names it or not,
-# and only its seat can dispose of them (#13083); an agent before the field says none, and zero said is none held. ReadAt is when the agent
-# read those records, apart from the worker census, and orders one report against another. An
+# kept image in the agent's store takes, of whichever workspace the login serves, since the store is
+# shared, and OwnBytes the part of it this census's own root's kept images take, every one of them
+# whether Held names it or not, and only its seat can dispose of them (#13083); an agent before the
+# field says none, and zero said is none held. The store is the sandbox records of the home of the OS
+# login the agent runs as: another login of the machine keeps another, and only that login's 2mw2lt
+# sandbox list reads it (#13083). StoreBytes is the size of the disk that store stands on, which
+# held_bytes and own_bytes are a share of, since a served checkout may stand on another disk, and
+# StoreLogin the name of the login that keeps it, as a portable account name and nothing more. Both
+# are said whenever held_bytes is and the agent could read them, and neither otherwise; an agent
+# before the fields says neither. A census that says them is read by itself, by ReadAt, and one that
+# does not beside the disk reading of a served checkout, which stood in for the store's. ReadAt is when the
+# agent read those records, apart from the worker census, and orders one report against another. An
 # agent says the field only when it read every record, so leaving it out keeps what was said. A
 # machine-local fact, as KitTool is: it keys nothing and composes with nothing across machines.
 MachineSandbox = typing.TypedDict("MachineSandbox", {
@@ -6096,6 +6267,8 @@ MachineSandbox = typing.TypedDict("MachineSandbox", {
     "held_total": "typing.NotRequired[int]",
     "held_bytes": "typing.NotRequired[int]",
     "own_bytes": "typing.NotRequired[int]",
+    "store_bytes": "typing.NotRequired[int]",
+    "store_login": "typing.NotRequired[str]",
     "read_at": "str",
 })
 
@@ -10606,13 +10779,18 @@ ROUTES = frozenset({
     "DELETE /{team}/{workspace}/api/v1/accounts/co-owners/{id}",
     "POST /{team}/{workspace}/api/v1/accounts/concurrency",
     "POST /{team}/{workspace}/api/v1/accounts/halt",
+    "POST /{team}/{workspace}/api/v1/accounts/key",
+    "POST /{team}/{workspace}/api/v1/accounts/key/remove",
+    "GET /{team}/{workspace}/api/v1/accounts/key/{request}",
     "POST /{team}/{workspace}/api/v1/accounts/label",
     "GET /{team}/{workspace}/api/v1/accounts/matrix",
     "POST /{team}/{workspace}/api/v1/accounts/mode",
+    "GET /{team}/{workspace}/api/v1/accounts/move",
     "POST /{team}/{workspace}/api/v1/accounts/move",
     "POST /{team}/{workspace}/api/v1/accounts/move/answer",
     "POST /{team}/{workspace}/api/v1/accounts/number",
     "POST /{team}/{workspace}/api/v1/accounts/offer",
+    "POST /{team}/{workspace}/api/v1/accounts/placement",
     "GET /{team}/{workspace}/api/v1/accounts/placements",
     "POST /{team}/{workspace}/api/v1/accounts/remove",
     "POST /{team}/{workspace}/api/v1/accounts/reset",
@@ -10875,6 +11053,8 @@ ROUTES = frozenset({
     "POST /{team}/{workspace}/api/v1/workspace/slug",
     "POST /{team}/{workspace}/steering/agent/account-add",
     "POST /{team}/{workspace}/steering/agent/account-export",
+    "POST /{team}/{workspace}/steering/agent/account-key",
+    "POST /{team}/{workspace}/steering/agent/account-key-remove",
     "POST /{team}/{workspace}/steering/agent/account-receive",
     "POST /{team}/{workspace}/steering/agent/account-signin",
     "POST /{team}/{workspace}/steering/agent/account-signin-code",
@@ -10966,6 +11146,7 @@ PAGINATION = {
 QUERY = {
     "GET /api/v1/teams/{team}/installations": {"repository": None},
     "GET /{team}/{workspace}/api/v1/accounts/matrix": {"purpose": frozenset({"seat", "work", "gate", "model", "understudy"})},
+    "GET /{team}/{workspace}/api/v1/accounts/move": {"vendor": None, "account_id": None},
     "GET /{team}/{workspace}/api/v1/brain/digest": {"limit": None},
     "GET /{team}/{workspace}/api/v1/brain/transcript": {"limit": None, "cursor": None},
     "GET /{team}/{workspace}/api/v1/bulletin": {"render": frozenset({"snapshot"}), "mark": frozenset({"1"})},

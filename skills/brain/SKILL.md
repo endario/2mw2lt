@@ -206,7 +206,9 @@ hear first — see [Read the blocked-on line, the ledger and escalations](#read-
   The snapshot's fleet line says every working session's `last step` age, which tells a long turn
   from a hung one.
 - **`frames-unread-stuck`**: a waking frame is still unread after the automatic wake attempts;
-  `frame`, `issued_at` and `attempts` name what has not reached the session. Unread frames past
+  `frame`, `issued_at` and `attempts` name what has not reached the session. `deferred`, where it
+  stands, counts the wakes its agent typed nothing of: the pane worked a turn a typed wake would
+  end, so those are no attempts and no sign the session stopped reading. Unread frames past
   their bound with no movement mean interrupt and drive: check the session as the step below says,
   then Esc it from the desk and drive it with the unread frame rather than keeping it on a guess.
 - **`session-upstream`**: a measured model vendor error ended the turn or holds a scheduled retry,

@@ -234,7 +234,8 @@ TOOLS = {
         {"topic": "submit", "usage": "--lease submit <prepared file>", "example": "goal --lease submit .claude/goal-commands/5f0c6a1e2b3d4c5e6f7a8b9c0d1e2f3a.json"},
     ]},
     "hold": {"current": True, "forms": [
-        {"topic": "--frame-path", "usage": "--frame-path <session>", "example": "hold --frame-path violet"},
+        {"topic": "--frame-path", "usage": "--frame-path <session> [<id>]", "example": "hold --frame-path violet"},
+        {"topic": "--took-through", "usage": "--took-through <session> [<id>]", "example": "hold --took-through violet 0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0"},
         {"topic": "--claim-path", "usage": "--claim-path <provider-session>", "example": "hold --claim-path 0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0"},
         {"topic": "--session-of", "usage": "--session-of <provider-session> [session]", "example": "hold --session-of 0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0 violet"},
         {"topic": "--plugin-state", "usage": "--plugin-state <provider-session>", "example": "hold --plugin-state 0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0"},
@@ -431,6 +432,10 @@ def _example(script: str, invocation: str, example: str) -> str:
     return f"{invocation} {example}"
 
 
+# The forms of a script with a current session that take none: each names the session it is about.
+_NAMED_SESSION = ("--frame-path", "--took-through")
+
+
 def script_help(script: str, invocation: str | None = None, topic: str | None = None) -> str:
     """Render static client help, optionally narrowed to one declared client form."""
     forms = [_client_form(script, topic)] if topic is not None else _script(script)["forms"]
@@ -438,9 +443,10 @@ def script_help(script: str, invocation: str | None = None, topic: str | None = 
     lines = []
     tool = _script(script)
     for form in forms:
-        current = "[--current] " if tool.get("current") and form["topic"] != "--frame-path" else ""
+        # A fact of a recording is asked by its session's name, and never for the harness's current one.
+        current = "[--current] " if tool.get("current") and form["topic"] not in _NAMED_SESSION else ""
         lines.extend((f"usage: {name} {current}{form['usage']}", f"example: {_example(script, name, form['example'])}"))
-    if tool.get("current") and topic != "--frame-path":
+    if tool.get("current") and topic not in _NAMED_SESSION:
         lines.append("--current: execute for this harness's current session instead of displaying bare-call help.")
     return "\n".join(lines)
 
