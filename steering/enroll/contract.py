@@ -10831,6 +10831,7 @@ QUERY = {
     "GET /{team}/{workspace}/api/v1/timers/{timer}/firings": {"limit": None, "next": None},
     "GET /{team}/{workspace}/api/v1/work/regroups": {"state": frozenset({"pending"}), "limit": None},
     "GET /{team}/{workspace}/steering/agent/stream": {"accepts": frozenset({"policy", "watch", "unwatch", "history", "keepalive", "ci", "gate-stop", "restart"})},
+    "GET /{team}/{workspace}/steering/authorities": {"held": frozenset({"no"})},
 }
 
 

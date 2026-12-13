@@ -20,8 +20,8 @@ run's output, cut to one guard's when `--guard` names it. Each goes through
 
 A release's jobs go first (documentation/ci/14 §5). A dispatch made while one runs is not refused:
 the parts a CI box can run go to the boxes, which take no runner the release waits for. The mac shard
-and the conformance, which a box cannot run, and the go-1 chunk, whose credentialscan package overruns
-its 600 s bound on a box, wait for the release to end. The answer says which went and which wait.
+and the conformance, which a box cannot run, and the go-1 and go-2 chunks, whose tests overrun their
+bounds on a box, wait for the release to end. The answer says which went and which wait.
 
 A `run` whose wait registration's answer was lost is sent again under the id it printed, and the
 retry answers from the record: no second dispatch, the wait bound to the run the first send made
@@ -91,18 +91,18 @@ def release_running(repo: str) -> dict | None:
     return None
 
 
-# BOX_SLOW_CHUNK is the coordination chunk a box runs past a guard's bound: its credentialscan package
-# hit its 600 s timeout on both box runs of 2026-12-12 (48943989398, 48950002488), passing only on the
-# rerun, about 29 minutes a job.
-BOX_SLOW_CHUNK = "go-1"
+# BOX_SLOW_CHUNKS are the coordination chunks a box runs past a guard's bound: go-1's credentialscan
+# package hit its 600 s timeout on both box runs of 2026-12-12 (48943989398, 48950002488), and go-2's
+# execution package failed in both attempts of run 49026743149, 38 minutes in all.
+BOX_SLOW_CHUNKS = ("go-1", "go-2")
 
 
 def on_boxes(picked: dict) -> tuple[dict, list[str]]:
     """A dispatch's parts as a release running beside it asks for them: what a CI box can run, set
     on the boxes, and the parts held for the release's end, in words. A box runs no mac shard, which
     takes the one Mac the release's own mac shard waits for, no conformance, whose fixture maps
-    more memory than a box has (#12591), and no go-1 chunk, which it runs past credentialscan's
-    bound (BOX_SLOW_CHUNK). Every other part goes to the boxes, whose set carries
+    more memory than a box has (#12591), and neither go chunk, which it runs past a guard's
+    bound (BOX_SLOW_CHUNKS). Every other part goes to the boxes, whose set carries
     ci-box and no host runner does, so none of its jobs takes a runner the release waits for
     (documentation/ci/14 §5), and the release leaves such a run alone. Serve's fence is the hosted
     runner's, and goes as it was."""
@@ -112,9 +112,10 @@ def on_boxes(picked: dict) -> tuple[dict, list[str]]:
         kept["shards"] = ",".join(n for n in asked if n != "mac") or "none"
         held.append("the mac shard")
     chunks = [n for n in picked.get("chunks", "").split(",") if n]
-    if BOX_SLOW_CHUNK in chunks:
-        kept["chunks"] = ",".join(n for n in chunks if n != BOX_SLOW_CHUNK) or "none"
-        held.append(f"the {BOX_SLOW_CHUNK} chunk")
+    slow = [n for n in chunks if n in BOX_SLOW_CHUNKS]
+    if slow:
+        kept["chunks"] = ",".join(n for n in chunks if n not in slow) or "none"
+        held.extend(f"the {n} chunk" for n in slow)
     if picked.get("conformance") == "true":
         kept["conformance"] = "false"
         held.append("the conformance")
