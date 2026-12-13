@@ -125,8 +125,7 @@ def main(argv: list[str]) -> int:
               f"and the board would stay as it was. Use:\n"
               f"  {board_invocation()} {verb} {session} <text>", file=sys.stderr)
         return 2
-    # bound: a miss refuses say with "the machine is busy, run it again" (#13007)
-    ws = required_workspace_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()), timeout=2.0)
+    ws = required_workspace_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()))
     # A say is speech, and a credential-shaped one is refused here rather than sent to be stored
     # or delivered (#6178). A scanner that cannot run says so; the route still scans.
     verdict = credential_shaped(text, RULES)

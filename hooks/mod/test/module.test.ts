@@ -1,7 +1,7 @@
 import type { On } from 'claude-code'
 import { register } from '../register'
 import { test, expect } from 'claude-code/testing'
-import { lines, atLeast, pick, invokes, lifecycle, nextSeat, asksSeat, seatCall, seatSchema, entryRefusal, framesEntry, obsoleteSeatRefusal, resendId, capBulletin, sectionRevision, stampFramesResult, POINTER, CHECKPOINT, SEAT_SECTION, BULLETIN_SECTION } from '../frames'
+import { lines, atLeast, pick, invokes, retryDelay, lifecycle, nextSeat, asksSeat, seatCall, seatSchema, entryRefusal, framesEntry, obsoleteSeatRefusal, resendId, capBulletin, sectionRevision, stampFramesResult, POINTER, CHECKPOINT, SEAT_SECTION, BULLETIN_SECTION } from '../frames'
 import { world, line, begin, never, MESSAGE, TOOL, FRAME_PATH, CLAIM_PATH, ROOT, AGENT } from './world'
 import type { HoldPoll } from './world'
 
@@ -1637,7 +1637,7 @@ test('a refusal a retry can outlive is recorded as retrying, with the attempt, t
 })
 
 test('a retry sleeps the wait it shows the person, and each wait is drawn anew, so holds that ended together do not return together', async ($, on) => {
-  // A clean hold of over a minute resets the rung to its first step, 1 s, so each retry here is drawn over [0, 1 s).
+  // A clean hold of over a minute resets the rung to its first step, 1 s, so each retry here is drawn over (0, 1 s].
   const holds = Array.from({ length: 30 }, () => ({ lines: [], code: 0, holdMs: 61_000 }))
   const w = world(on, { agent: true, rounds: [...holds, { lines: [], code: 0, hold: never }] })
   await begin($)
@@ -1648,18 +1648,21 @@ test('a retry sleeps the wait it shows the person, and each wait is drawn anew, 
     await w.clock.settle()
     const shown = lastHold(w)
     const waitMs = Math.round((shown.next_at - shown.at) * 1000)
-    expect(waitMs).toBeGreaterThanOrEqual(0)
-    expect(waitMs).toBeLessThan(1000)
+    expect(waitMs).toBeGreaterThanOrEqual(1)
+    expect(waitMs).toBeLessThanOrEqual(1000)
     waits.push(waitMs)
-    if (waitMs > 0) {
-      await w.clock.advance(waitMs - 1)
-      expect(w.spawns.length).toBe(i + 1)
-    }
+    await w.clock.advance(waitMs - 1)
+    expect(w.spawns.length).toBe(i + 1)
     await w.clock.advance(1)
     expect(w.spawns.length).toBe(i + 2)
   }
   // A fixed wait hands every retry the same instant; thirty draws over a second are not one value.
   expect(new Set(waits).size).toBeGreaterThan(1)
+})
+
+test('a retry waits at least a millisecond and at most its rung, however the draw falls', () => {
+  expect(retryDelay(1000, () => 0)).toBe(1)
+  expect(retryDelay(1000, () => 1 - Number.EPSILON)).toBe(1000)
 })
 
 test('a refusal no retry outlives stops the loop, records its remedy and tells the session once', async ($, on) => {

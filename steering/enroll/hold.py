@@ -745,8 +745,7 @@ def workspace_answer(args: list[str], what: str,
     if args[1].startswith("-"):
         return error("hold", f"no such flag: {args[1]}")
     try:
-        # bound: workspace lookup for a hold query flag; a miss exits 'machine is busy' and the query answers nothing (#13007)
-        ws = required_workspace_root(project_dir(), timeout=2.0)
+        ws = required_workspace_root(project_dir())
     except Refused as why:
         print(str(why), file=sys.stderr)
         return 1
@@ -799,8 +798,7 @@ def main(argv: list[str]) -> int:
         if len(args) != 3 or args[1].startswith("-") or args[2].startswith("-"):
             return error("hold", "--read-say takes a session name and a say's id")
         try:
-            # bound: workspace lookup of the read receipt; a miss exits nonzero, so the frames tool returns the say again
-            required_workspace_root(project_dir(), timeout=2.0)
+            required_workspace_root(project_dir())
         except Refused as why:
             print(str(why), file=sys.stderr)
             return 1
@@ -822,8 +820,7 @@ def main(argv: list[str]) -> int:
         try:
             if not h.holds:
                 raise Refused(f"a {h.provider} session is reached by injection; do not hold a stream")
-            # bound: workspace lookup before a hold opens; a miss exits 'machine is busy' and the hold is not armed (#13007)
-            ws = required_workspace_root(project, timeout=2.0)
+            ws = required_workspace_root(project)
             pid = pid or (plugin_pid(h, psession) if plugin else None)
             session, token, rid, psession = who(ws, h, psession, pid, session)
             if plugin and not holder.fresh(ws, psession):

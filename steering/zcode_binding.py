@@ -20,7 +20,7 @@ from pathlib import Path
 
 import atomic_file  # noqa: E402  # steering/ is on the path of every importer
 import bearer_file  # noqa: E402
-from local_workspace import errno_name  # noqa: E402
+from local_workspace import errno_name, local_read  # noqa: E402
 
 # The claim cadence (holder.FRESH_S): a binding older than this names a process whose session
 # had no hook fire for that long — gone, or close enough that guessing by it is wrong.
@@ -58,7 +58,7 @@ def _write(path: Path, payload: dict) -> None:
 
 def publish(ws: Path, psession: str, cwd: str, pid: int | None = None, at: float | None = None,
             reap_at: float | None = None, chain=None, proof: dict | None = None,
-            workspace: str | None = None) -> Path:
+            workspace: str | None = None, budget=None) -> Path:
     """Write this session's binding, reaping what has gone stale.
 
     `pid` is the zcode process; the default finds it by walking this process's ancestors — the
@@ -74,7 +74,7 @@ def publish(ws: Path, psession: str, cwd: str, pid: int | None = None, at: float
     what it belonged to, so the workspace is recorded beside it and outlives the directory. None
     records none, and a reader judges the binding by `cwd` alone.
     """
-    pid = pid if pid is not None else _zcode_pid(chain)
+    pid = pid if pid is not None else _zcode_pid(chain, budget=budget)
     path = binding_path(ws, pid)
     now = at if at is not None else time.time()
     record = {"psession": psession, "cwd": str(cwd), "pid": pid, "at": now}
@@ -154,7 +154,7 @@ def _alive(pid: str) -> bool:
 
 
 def resolve(ws: Path, cwd: str | None = None, at: float | None = None, entry: str | None = None,
-            chain=None) -> dict:
+            chain=None, budget=None) -> dict:
     """The binding of the zcode process this process hangs off, or `Refused` saying why.
 
     Fresh and naming this reader's own workspace: the pair bounds pid reuse to a window in
@@ -163,9 +163,9 @@ def resolve(ws: Path, cwd: str | None = None, at: float | None = None, entry: st
     recorded, and by the directory it ran in where none is recorded, as Go's reader judges it.
     `entry` is the zcode entry path to match in an ancestor's cmdline (the `ZCODE_APP_CLI_ENTRY`
     the runtime exports to hooks and the plugin's server); `chain` is the ancestor walk,
-    injectable for tests.
+    injectable for tests. `budget` is a hook's deadline for the `ps` reads of the walk.
     """
-    pid = _zcode_pid(chain, entry)
+    pid = _zcode_pid(chain, entry, budget)
     path = binding_path(ws, pid)
     try:
         binding = json.loads(path.read_text())
@@ -180,7 +180,7 @@ def resolve(ws: Path, cwd: str | None = None, at: float | None = None, entry: st
     named = binding.get("workspace") or binding.get("cwd")
     mine = os.path.realpath(str(ws))
     reader = os.path.realpath(str(cwd if cwd is not None else os.getcwd()))
-    if not isinstance(named, str) or _workspace(named) != mine:
+    if not isinstance(named, str) or _workspace(named, budget) != mine:
         raise Refused(f"the binding for zcode pid {pid} names another workspace ({named!r}, "
                       f"this reader serves {mine!r}); a reused pid, or another session's file",
                       "its binding names another workspace")
@@ -194,19 +194,22 @@ def resolve(ws: Path, cwd: str | None = None, at: float | None = None, entry: st
     return binding
 
 
-def _workspace(path: str) -> str:
+def _workspace(path: str, budget=None) -> str:
     """The workspace `path` belongs to, as Go's binding reader compares it; the path itself where
-    no git lookup answers, which keeps the seam's fixtures and a malformed binding honest."""
+    no git lookup answers, which keeps the seam's fixtures and a malformed binding honest. A lookup that
+    waited and missed is not an answer: it raises, so a busy machine never reads as another workspace."""
+    from local_workspace import LOCAL_READ_SECONDS, LocalReadTimeout, common_root, placed_served
     try:
-        from local_workspace import common_root, placed_served
-        # bound: the workspace lookup reads a few files, and the hook that reads the binding has its own budget
-        root = common_root(Path(path), timeout=2.0)
+        timeout = LOCAL_READ_SECONDS if budget is None else budget.left(f"the workspace lookup from {path}")
+        root = common_root(Path(path), timeout=timeout)
         return os.path.realpath(str(placed_served(root) or root))
+    except LocalReadTimeout:
+        raise
     except (OSError, subprocess.SubprocessError, ValueError):
         return os.path.realpath(path)
 
 
-def _zcode_pid(chain=None, entry: str | None = None) -> int:
+def _zcode_pid(chain=None, entry: str | None = None, budget=None) -> int:
     """The zcode process at the root of this process's ancestor chain.
 
     The walk is what the host offers — `/proc` on Linux, `ps` on macOS — behind one seam so the
@@ -228,7 +231,7 @@ def _zcode_pid(chain=None, entry: str | None = None) -> int:
                           "this sandboxed launch's agent names no process its start placed")
         return pid
     want = entry or os.environ.get("ZCODE_APP_CLI_ENTRY")
-    for pid, cmdline in (chain() if chain is not None else _walk()):
+    for pid, cmdline in (chain() if chain is not None else _walk(budget)):
         # The runtime retitles itself `zcode-cli`, and it is the parent of every hook, the
         # plugin's MCP server and every tool child; its launcher's cmdline names the entry by the
         # symlink it was started through, never the real path the env carries (measured live,
@@ -240,14 +243,16 @@ def _zcode_pid(chain=None, entry: str | None = None) -> int:
                   "or tool child resolves, nothing else does", "no zcode process is in this process's ancestry")
 
 
-def _walk():
-    """(pid, cmdline) from this process to init, on the host's own primitives."""
+def _walk(budget=None):
+    """(pid, cmdline) from this process to init, on the host's own primitives. Each `ps` read is held to the
+    hook's `budget` where there is one, else to the wait sized for a loaded host."""
     if sys.platform == "darwin":
         pid = os.getpid()
         while pid > 1:
-            asked = subprocess.run(["ps", "-o", "ppid=,command=", "-p", str(pid)],
-                                   # bound: one ps read per ancestor; a miss raises to the zcode tool's caller, which reports the binding unresolved (#13007)
-                                   capture_output=True, text=True, timeout=2)
+            # A miss raises `LocalReadTimeout` to the zcode tool's caller, which reports the binding unresolved.
+            args, read = ["ps", "-o", "ppid=,command=", "-p", str(pid)], f"the ps read of process {pid}"
+            asked = (budget.run(args, read, capture_output=True, text=True) if budget is not None
+                     else local_read(args, read, capture_output=True, text=True))
             line = asked.stdout.strip()
             if not line:
                 return

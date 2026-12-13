@@ -24,8 +24,8 @@ sys.path.insert(0, str(HERE))
 from bind import Refused  # noqa: E402
 from connect import branch, head, speaker_flags, speaking_as  # noqa: E402
 from door import display_reply, occurrence, retry_args  # noqa: E402
-from local_workspace import (CheckoutUnnamed, NotACheckout, checkout_repository, checkout_slug,  # noqa: E402
-                             placed_checkout, required_workspace_root)
+from local_workspace import (CheckoutUnnamed, LocalReadTimeout, NotACheckout, checkout_repository,  # noqa: E402
+                             checkout_slug, local_read, placed_checkout, required_workspace_root)
 
 # A reflog subject that records a commit this checkout made, rather than one it was handed by a
 # fetch, a fast-forward or a reset. `HEAD`'s reflog holds each rebase step; a branch's, only the tip.
@@ -179,8 +179,7 @@ def main(argv: list[str]) -> int:
     # A commission id is diagnosed before the workspace is read: Python's or a Go one.
     if kind in ("status", "cancel") and not re.fullmatch(r"[0-9A-Za-z]{8,40}|[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", what):
         return error("gate", f"gate {kind} requires a commission id")
-    # bound: workspace lookup before a gate verb; a miss exits 'machine is busy, run it again' and the verb is refused (#13007)
-    ws = required_workspace_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()), timeout=2.0)
+    ws = required_workspace_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()))
     return go_gate(ws, session, flags, kind, what, extra, retry_id, seat)
 
 
@@ -266,8 +265,7 @@ def go_gate(ws: Path, session: str, flags, kind: str, what: str, extra: dict, re
     # read (gate-source-absent), so a source's clone gates its own repository (#11130).
     here = Path.cwd()
     try:
-        # bound: git names the repository to gate; a miss refuses the commission as 'checkout cannot name the repository' (#13007)
-        repo = checkout_repository(here, timeout=5)
+        repo = checkout_repository(here)
     except CheckoutUnnamed as why:
         print(f"this checkout cannot name the repository to gate: {why}", file=sys.stderr)
         return 1
@@ -394,11 +392,14 @@ def foreign_checkout(here: Path, ws: Path, repo: str) -> str | None:
     it, coordination refusing a repository its workspace does not read (#11130); any other checkout
     gates the workspace's own repository."""
     try:
-        if placed_checkout(here, timeout=5):  # bound: one local git config read, as checkout_repository's beside it
+        if placed_checkout(here):
             return None
     except CheckoutUnnamed as why:
         return f"this checkout's placement cannot be read: {why}"
-    own = checkout_slug(ws, timeout=5)  # bound: one local git read of the workspace's origin, as gate's others
+    try:
+        own = checkout_slug(ws)
+    except LocalReadTimeout as why:
+        return f"this workspace's repository cannot be read: {why}"
     if own and own.lower() != repo.lower():
         return f"this workspace gates {own}, not {repo}"
     return None
@@ -422,12 +423,10 @@ def go_read(ws: Path, session: str, flags, kind: str, what: str) -> int:
         anchor = Path.cwd()
         try:
             try:
-                # bound: git names the repository to read gates for; a miss refuses the read (#13007)
-                repo = checkout_repository(anchor, timeout=5)
+                repo = checkout_repository(anchor)
             except NotACheckout:
                 anchor = ws
-                # bound: same git read for the workspace's own checkout; a miss refuses the read (#13007)
-                repo = checkout_repository(ws, timeout=5)
+                repo = checkout_repository(ws)
         except CheckoutUnnamed as why:
             print(f"this checkout names no repository to read gates for: {why}", file=sys.stderr)
             return 1
@@ -527,8 +526,7 @@ def merge(session: str, argv: list[str], flags, extra: dict, retry_id: str | Non
     if not re.fullmatch(r"#?[1-9][0-9]*", argv[0]):
         return error("gate", "gate merge requires a pull request number")
     try:
-        # bound: git names the repository to merge in; a miss refuses the merge (#13007)
-        repo = checkout_repository(Path.cwd(), timeout=5)
+        repo = checkout_repository(Path.cwd())
     except CheckoutUnnamed as why:
         print(f"this checkout names no GitHub repository to merge in: {why}", file=sys.stderr)
         return 1
@@ -544,8 +542,7 @@ def merge(session: str, argv: list[str], flags, extra: dict, retry_id: str | Non
         return answer["status"]
 
     try:
-        # bound: workspace lookup before a merge; a miss exits 'machine is busy' and the merge is refused (#13007)
-        ws = required_workspace_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()), timeout=2.0)
+        ws = required_workspace_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()))
         _, token = speaking_as(ws, session, flags)
         if (resolved := acting_repository(Path.cwd(), repo, token, "merge in")) is None:
             return 1
@@ -599,8 +596,7 @@ def go_carry(ws: Path, session: str, flags, pr: int, retry_id: str | None) -> in
     import session_routes
     here = Path.cwd()
     try:
-        # bound: git names the repository to carry in; a miss refuses the carry (#13007)
-        repo = checkout_repository(here, timeout=5)
+        repo = checkout_repository(here)
     except CheckoutUnnamed as why:
         print(f"this checkout cannot name the repository to carry in: {why}", file=sys.stderr)
         return 1
@@ -726,8 +722,9 @@ def made_here(reflog: str) -> set[str]:
 
 def _git_result(here: Path, *args: str) -> tuple[bool, str]:
     try:
-        p = subprocess.run(["git", "-C", str(here), *args], capture_output=True, text=True, timeout=30)
-    except (OSError, subprocess.TimeoutExpired):
+        # A read that waited is not an empty answer: it raises LocalReadTimeout, which the verb says as it is.
+        p = local_read(["git", "-C", str(here), *args], f"git {' '.join(args)} in {here}", capture_output=True, text=True)
+    except OSError:
         return False, ""
     return p.returncode == 0, p.stdout.strip()
 
@@ -738,4 +735,8 @@ def _git(here: Path, *args: str) -> str:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main(sys.argv[1:]))
+    try:
+        raise SystemExit(main(sys.argv[1:]))
+    except LocalReadTimeout as e:
+        # A read that waited on a busy machine is said as that, never a traceback or an empty answer.
+        raise SystemExit(str(e)) from None

@@ -36,8 +36,7 @@ def main(argv: list[str]) -> int:
         return error("disconnect", f"no such flag: {args[0]}")
     if len(args) > 1:
         return error("disconnect", "one session name at most")
-    # bound: a miss refuses disconnect with "the machine is busy, run it again" (#13007)
-    ws = required_workspace_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()), timeout=2.0)
+    ws = required_workspace_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()))
     known = records(ws)
     # The harness's own answer, never the inherited variable: a session started inside another
     # carries the parent's `CLAUDE_CODE_SESSION_ID`, and disconnect ended the parent's enrolment

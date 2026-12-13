@@ -98,7 +98,8 @@ import tracksdoc  # noqa: E402
 import ghauth  # noqa: E402
 import selfupdate  # noqa: E402
 import verb_help  # noqa: E402
-from local_workspace import DEFAULT_AGENT_PORT, common_root, origin_slug, write_agent_port  # noqa: E402
+from local_workspace import (DEFAULT_AGENT_PORT, LOCAL_READ_SECONDS, LocalReadTimeout, common_root,  # noqa: E402
+                             local_read, origin_slug, write_agent_port)
 
 CLIENT = "2mw2lt-install"
 DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
@@ -318,8 +319,7 @@ def browse(url: str, who: str) -> str | None:
 # --- the steps
 
 def repository(root: Path) -> str:
-    # bound: the origin read of the repository being installed; a miss stops install ('git did not answer in 5s; run again') (#13007)
-    repo = origin_slug(root, timeout=5)
+    repo = origin_slug(root)
     if not repo:
         raise Stop(f"{root} has no GitHub origin; add one (`git remote add origin …`) and run this again")
     return repo
@@ -978,6 +978,24 @@ def claim_refused(refused: dict, repo: str, console: str) -> str:
             f"again, and if it repeats tell the operator, quoting reference {request}")
 
 
+def withheld(got: dict, repo: str) -> str | None:
+    """Why the team's own installation holds nothing for `repo` when GitHub, not a missing Connect
+    GitHub, is why: the one act that mends it, or that none is needed (#13051)."""
+    w = got.get("waiting")
+    check = w.get("check") if isinstance(w, dict) else None
+    owner = repo.split("/")[0]
+    if check == "installation-suspended":
+        return f"GitHub has suspended the 2mw2lt App on {owner}: an admin there unsuspends it in the App's settings on GitHub"
+    if check == "installation-confirming":
+        return f"the 2mw2lt App was unsuspended on GitHub; 2mw2lt is confirming it reaches {repo} again, which takes a few minutes"
+    if check == "installation-unconfirmed":
+        return (f"the 2mw2lt App was unsuspended on {owner}, but for an hour since it could not reach {repo}: an admin there "
+                "suspends and unsuspends it again in the App's settings on GitHub")
+    if check == "repository-removed":
+        return f"{repo} was taken out of the 2mw2lt App on GitHub: an admin of {owner} adds it back in the App's settings on GitHub"
+    return None
+
+
 def reconciling(got: dict, repo: str, console: str) -> str | None:
     """Where GitHub's notice of the installation stands while it keeps the repository unreadable: a
     failure retried each minute, or the check it settled on without the repository's source."""
@@ -1037,6 +1055,9 @@ def wait_for_installation(read, console: str, door: str, repo: str, owner: bool 
     deadline = time.monotonic() + GRANT
     seen: set = set()
     last: list = []
+    # What GitHub did to the team's own installation, while it holds: Connect GitHub mends none of it,
+    # so it stands in place of that advice (#13051).
+    reason: list = []
 
     def held() -> bool:
         got = read(deadline)
@@ -1045,6 +1066,11 @@ def wait_for_installation(read, console: str, door: str, repo: str, owner: bool 
             seen.add((refused.get("request"), refused.get("at")))
             last[:] = [refused]
             say("github", claim_refused(refused, repo, console) + " (still waiting…)")
+        why = withheld(got, repo)
+        reason[:] = [why] if why is not None else []
+        if why is not None and why not in seen:
+            seen.add(why)
+            say("github", why + " (still waiting…)")
         # A held installation whose notice is still retrying, or settled unsourced, is not readable yet.
         if (pending := reconciling(got, repo, console)) is not None:
             if pending not in seen:
@@ -1057,7 +1083,9 @@ def wait_for_installation(read, console: str, door: str, repo: str, owner: bool 
         say("github", f"the 2mw2lt App reaches {repo}")
         return
     say("github", f"the 2mw2lt App cannot read {repo} yet")
-    if owner:
+    if reason:
+        pass
+    elif owner:
         say("", f"install the App on GitHub's page, which your browser opened after you approved; or "
                 f"{connect_step(repo, door)} (waiting…)")
     elif owner is None:
@@ -1071,6 +1099,8 @@ def wait_for_installation(read, console: str, door: str, repo: str, owner: bool 
             told = time.monotonic()
             say("", f"waiting for the App to reach {repo} ({elapsed(told - start)})")
         if time.monotonic() >= deadline:
+            if reason:
+                raise Stop(f"the App does not reach {repo} yet: {reason[0]}; then run this again")
             if last:
                 raise Stop(f"the App does not reach {repo} yet. {claim_refused(last[0], repo, console)}; then run this again")
             raise Stop(f"the App does not reach {repo} yet. The team's owner, signed in with GitHub, connects it: "
@@ -1253,8 +1283,7 @@ def served_elsewhere(where: Path, repo: str, mine: Path) -> list[tuple[str, Path
             continue
         if machine_workspaces.same(entry.root, mine):
             continue
-        # bound: origin read of each other registered checkout; a miss stops install with 'did not answer; run again' (#13007)
-        if (origin_slug(entry.root, timeout=5) or "").lower() != repo.lower():
+        if (origin_slug(entry.root) or "").lower() != repo.lower():
             continue
         others.append((path.stem, entry.root))
     return others
@@ -1274,8 +1303,7 @@ def refuse_nested(root: Path, repo: str) -> None:
         other = entry.root
         if other.resolve() == root.resolve() or other.resolve() in moving:
             continue
-        # bound: the origin lookup install makes for its own root, here only to name the other
-        named = f"workspace {key}" + (f" ({slug})" if (slug := origin_slug(other, timeout=5)) else "")
+        named = f"workspace {key}" + (f" ({slug})" if (slug := origin_slug(other)) else "")
         if machine_workspaces.same(root, other):
             raise Stop(f"{root} is {other} under another spelling, which 2mw2lt serves for {named}: one folder "
                        f"cannot be two workspaces' roots; remove that registration, "
@@ -1742,8 +1770,7 @@ def served_root(repo: str) -> Path:
     if root.exists():
         if not (root / ".git").is_dir():
             raise Stop(f"{root} exists and is not a repository made by install; move it aside, then run install again")
-        # bound: origin read of the served root's checkout; a miss stops install with 'did not answer; run again' (#13007)
-        held = origin_slug(root, timeout=5)
+        held = origin_slug(root)
         if (held or "").lower() != repo.lower():
             raise Stop(f"{root} names {held or 'no GitHub repository'} as its origin, not {repo}; "
                        "move it aside, then run install again")
@@ -2941,12 +2968,13 @@ def main(argv: list[str]) -> int:
     if action not in ("create", "delete") and machine_only is None:
         anchor = Path(paths[0]) if paths else Path.cwd()
         try:
-            # bound: the install's root lookup; a miss is read as 'not a Git checkout' and stops install (#13007)
-            root = common_root(anchor, timeout=5)
-            dirs = subprocess.run(["git", "-C", str(anchor), "rev-parse", "--path-format=absolute",
-                                   "--git-dir", "--git-common-dir"], capture_output=True, text=True,
-                                  # bound: git-dir lookup; a miss is read as 'not a Git checkout' and stops install (#13007)
-                                  check=True, timeout=5).stdout.splitlines()
+            root = common_root(anchor, timeout=LOCAL_READ_SECONDS)
+            dirs = local_read(["git", "-C", str(anchor), "rev-parse", "--path-format=absolute",
+                               "--git-dir", "--git-common-dir"], f"the git directories of {anchor}",
+                              capture_output=True, text=True, check=True).stdout.splitlines()
+        except LocalReadTimeout as why:
+            # A busy machine is not a directory that is no checkout: say which read waited, and stop.
+            raise Stop(f"{why}; run {action} again") from None
         except Exception:
             raise Stop("this is not a Git checkout; run it from the repository to install") from None
         if action != "desk" and Path(dirs[0]).resolve() != Path(dirs[1]).resolve():
@@ -2970,6 +2998,8 @@ def main(argv: list[str]) -> int:
                                                                               login, machine_only, move_root, door)
     except KeyboardInterrupt:
         raise Stop(f"stopped at {_at or action}; run {action} again to resume") from None
+    except LocalReadTimeout as e:
+        raise Stop(f"stopped at {_at or action}: {e}; run {action} again") from None
     except subprocess.TimeoutExpired as e:
         raise Stop(f"stopped at {_at or action}: {Path(str(e.cmd[0])).name} did not answer in "
                    f"{e.timeout:g}s; run {action} again") from None

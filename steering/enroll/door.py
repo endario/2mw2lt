@@ -262,22 +262,23 @@ def anchored(workspace: Path | None):
 # reach this lookup allow five or more; a one-second budget refused first, on a runner loaded with
 # a release's shards (#10346). The file read and the git fallback each get the budget, so the worst
 # case is twice it.
-LOOKUP_BUDGET = 2.5
+LOOKUP_BUDGET = 2.5   # inside a hook, which its harness kills at its registered timeout; a verb waits LOCAL_READ_SECONDS
 
 
 def _workspace_env(anchor: Path) -> tuple[Path, str]:
     """The workspace anchor belongs to and its `.env`'s text, or a refusal to fall back."""
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-    from local_workspace import workspace_root  # noqa: E402
+    from local_workspace import LOCAL_READ_SECONDS, workspace_root  # noqa: E402
+    import python_floor  # noqa: E402
     # Absence and failure are kept apart (#370): a workspace that names no door falls back
     # to the loopback daemon, but a lookup that could not be made refuses, because the
     # fallback would file this workspace's sessions in the primary authority's ledger. A
     # caller serving the workspace asks under ANCHOR and, with no STEERING_PORT in its
     # environment to fall back on, refuses instead (below).
     try:
-        ws = workspace_root(anchor, timeout=LOOKUP_BUDGET)
-    except subprocess.TimeoutExpired:
-        raise SystemExit(f"door: the workspace lookup from {anchor} timed out; refusing to fall back to the loopback daemon")
+        ws = workspace_root(anchor, timeout=LOOKUP_BUDGET if python_floor.IN_HOOK else LOCAL_READ_SECONDS)
+    except subprocess.TimeoutExpired as e:
+        raise SystemExit(f"door: {e}; refusing to fall back to the loopback daemon")
     except subprocess.CalledProcessError as e:
         raise SystemExit(f"door: {anchor} is not in a git checkout ({(e.stderr or '').strip()}); refusing to fall back to the loopback daemon")
     except OSError as e:

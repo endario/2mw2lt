@@ -22,14 +22,16 @@ python_floor.hook(blocking=False)  # UserPromptSubmit among its events: a 2 eras
 
 import json
 import os
+import time
 
+_STARTED, _STARTED_WALL = time.monotonic(), time.time()   # this hook's start: every read in it shares one deadline
 ROOT = Path(os.environ.get("ZCODE_PLUGIN_ROOT") or Path(__file__).resolve().parents[1])
 sys.path.insert(0, str(ROOT / "steering"))
 sys.path.insert(0, str(ROOT / "steering" / "enroll"))
 
 import bearer_file  # noqa: E402
 import holder  # noqa: E402
-from local_workspace import workspace_root  # noqa: E402
+from local_workspace import HOOK_MARGIN_SECONDS, hook_budget, workspace_root  # noqa: E402
 import zcode_binding  # noqa: E402
 
 POINTER = ("A steering frame is waiting. Call mcp__plugin_2mw2lt_frames__frames to read it.")
@@ -87,7 +89,18 @@ def psession_of(payload: dict) -> str | None:
     return env or None
 
 
-ENROL_WAIT = 20.0   # with observe's 6s, inside the SessionStart hook's own 30s
+OBSERVE_RESERVE = 3.0   # what observe.py keeps of the hook's time: the binding's walk ends before it, so it can still post
+HOOK_SECONDS = 8.0   # the shortest timeout zcode/hooks/hooks.json registers this glue with; busy_host_reads_test.py reads it back
+SESSION_START_SECONDS = 30.0   # SessionStart's own registration, which enrols the launch before observe runs
+OBSERVE_CAP = 6.0   # the most observe.py is given, as before the hook had one deadline
+# The enrolment waits up to ENROL_WAIT and observe's own cap follows it, both inside SessionStart's 30s; the
+# deadline below is counted from the hook's start, so a slow walk shortens what observe has left, never the enrolment.
+ENROL_WAIT = 20.0
+
+
+def hook_seconds(event: str | None) -> float:
+    """The timeout the harness registered this event's hook with: busy_host_reads_test.py reads both back."""
+    return SESSION_START_SECONDS if event == "SessionStart" else HOOK_SECONDS
 ENROL_FAILED_MAX = 1024   # what the agent reads of it (zcode.EnrolFailedMax)
 
 
@@ -178,10 +191,14 @@ def observe(argv: list[str], payload: dict) -> str | None:
     """The payload through the sender, as the Claude plugin's own hooks run it, and the notice
     it answered (a stream-down state, its remedy) for the glue to speak beside its own."""
     import subprocess
+    # One deadline for the whole hook, said to observe.py in wall-clock time: its own `ps` walk ends before it.
+    now = time.time()
+    deadline = min(_STARTED_WALL + hook_seconds(event_of(payload)) - HOOK_MARGIN_SECONDS, now + OBSERVE_CAP)
     try:
         answered = subprocess.run(["python3", str(ROOT / "steering/enroll/observe.py"), *argv],
                                   input=json.dumps(payload), capture_output=True, text=True,
-                                  timeout=6)
+                                  env={**os.environ, "STEERING_HOOK_DEADLINE": repr(deadline)},
+                                  timeout=max(1.0, deadline - time.time()))
     except (OSError, subprocess.TimeoutExpired):
         return None
     try:
@@ -259,7 +276,8 @@ def main(argv: list[str] | None = None) -> int:
                 # wherever the session's shell stands, a worktree of the workspace among them, and it
                 # goes when git removes the worktree (#12207). The readers serve the workspace, which
                 # the walk above resolved.
-                zcode_binding.publish(ws, psession, str(cwd), pid=parent, proof=proof, workspace=str(ws))
+                zcode_binding.publish(ws, psession, str(cwd), pid=parent, proof=proof, workspace=str(ws),
+                                      budget=hook_budget(hook_seconds(event) - OBSERVE_RESERVE, started=_STARTED))
             except Exception as err:
                 # The observation below stands on its own.
                 if proving:

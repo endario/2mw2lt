@@ -94,6 +94,10 @@ class Refused(Exception):
     """A read this server will not make, and why, in words the model and the person can act on."""
 
 
+class Busy(Refused):
+    """A local read that waited and missed: the read's own words, which say nothing else about the caller."""
+
+
 def _version() -> str:
     try:
         named = json.loads((ROOT / ".codex-plugin" / "plugin.json").read_text()).get("version")
@@ -178,9 +182,12 @@ def subagent(rollout: Path) -> bool:
 
 
 def workspace_of(project: Path) -> Path:
-    from local_workspace import workspace_root
+    from local_workspace import LOCAL_READ_SECONDS, LocalReadTimeout, workspace_root
     try:
-        return workspace_root(project, timeout=5)
+        return workspace_root(project, timeout=LOCAL_READ_SECONDS)
+    except LocalReadTimeout as e:
+        # A read that waited says that and nothing about the checkout, or about connecting.
+        raise Busy(str(e)) from None
     except Exception as e:
         raise Refused(f"{project} is in no workspace this server can find: {e}")
 
@@ -375,6 +382,8 @@ def placed(caller: Caller, name: str, home: Path | None, seen: list[Path]) -> tu
     for folder in folders_of(caller.id, agy_root(), os.getppid()):
         try:
             seen.append(workspace_of(folder))
+        except Busy:
+            raise
         except Refused as why:
             unplaced.append(str(why))
             continue

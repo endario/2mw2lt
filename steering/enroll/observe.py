@@ -186,14 +186,35 @@ def hook_version(source: str) -> str:
     return os.environ.get(HOOK_VERSION_ENV.get(source, ""), "").strip()
 
 
+_STARTED = time.monotonic()   # this process's start, which the hook's own deadline is counted from
+
+
+def _walk_budget() -> local_workspace.Budget:
+    """The `ps` walk's share of this hook: until the hook's one deadline less a second to post, whether the
+    glue that ran this said it (STEERING_HOOK_DEADLINE, wall-clock) or this hook's own registration does."""
+    reserve = 1.0
+    try:
+        deadline = float(os.environ.get("STEERING_HOOK_DEADLINE") or "")
+    except ValueError:
+        deadline = None
+    if deadline is not None:
+        seconds = deadline - time.time() - reserve
+    else:
+        seconds = hooks.TIMEOUT - local_workspace.HOOK_MARGIN_SECONDS - reserve - (time.monotonic() - _STARTED)
+    return local_workspace.Budget(max(seconds, 0.0), "the hook's deadline would end first, so the observation "
+                                  "goes without the bound pid", started=time.monotonic())
+
+
 def _hook_bound_pid(source: str, ws: Path, hook: dict) -> int | None:
     """The pid of the binding the glue published just before this ran — the process `connect`
     resolves too."""
     import zcode_binding
     try:
-        return int(zcode_binding.resolve(ws, cwd=str(hook.get("cwd") or os.getcwd()))["pid"])
-    except (zcode_binding.Refused, OSError, ValueError, KeyError, TypeError):
-        return None
+        # The `ps` walk shares the hook's one deadline, with time left to post the observation after it.
+        return int(zcode_binding.resolve(ws, cwd=str(hook.get("cwd") or os.getcwd()),
+                                         budget=_walk_budget())["pid"])
+    except (zcode_binding.Refused, OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired):
+        return None  # a miss: this observation carries no bound pid, and the next hook asks again
 
 
 def _lock_rows_pid(source: str, ws: Path, hook: dict) -> int | None:

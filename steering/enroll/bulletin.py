@@ -155,8 +155,7 @@ def main(argv: list[str]) -> int:
         return error("bulletin", f"{command} takes no {', '.join(sorted(stray))}")
     if valued.get("--standing") and "--until" in valued:
         return error("bulletin", "a line is standing or has an until, not both")
-    # bound: a miss refuses the bulletin verb with "the machine is busy, run it again" (#13007)
-    ws = required_workspace_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()), timeout=2.0)
+    ws = required_workspace_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()))
     try:
         enrolled, token = speaking_as(ws, session, flags)
     except Refused as why:

@@ -2454,6 +2454,7 @@ AgentGateResult = typing.TypedDict("AgentGateResult", {
     "unresolved": "typing.NotRequired[str]",
     "refused": "typing.NotRequired[str]",
     "failed": "typing.NotRequired[str]",
+    "step": "typing.NotRequired[str]",
     "given": "typing.NotRequired[typing.Any]",
     "reviewer": "typing.NotRequired[typing.Any]",
 })

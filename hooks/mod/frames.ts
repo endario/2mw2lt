@@ -622,3 +622,7 @@ export function timerCall(name: string, args: Record<string, unknown>): TimerCal
 }
 
 export const TIMER_ENTRY: Entry = { own: "a timer verb is the session's own", verbs: 'the timer tools', client: 'timer.py' }
+
+// A hold's retry wait: full jitter over the rung, so a fleet whose holds ended together returns spread
+// across it, and never zero, so a retry never runs within the turn of the end it answers (#13080).
+export const retryDelay = (wait: number, random: () => number = Math.random) => 1 + Math.floor(random() * wait)

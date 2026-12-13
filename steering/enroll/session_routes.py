@@ -711,8 +711,7 @@ def card_repo(ws: Path | None = None, remedy: str = NAME_THE_ISSUE, token: str =
     from local_workspace import CheckoutUnnamed, checkout_repository
     anchor = ws if ws is not None else Path.cwd()
     try:
-        # bound: a miss exits "this checkout cannot name its repository", refusing the verb (#13007)
-        repo = checkout_repository(anchor, timeout=5)
+        repo = checkout_repository(anchor)
         return current_repository(anchor, repo, token) if token else repo
     except CheckoutUnnamed as e:
         why = str(e)
@@ -729,7 +728,7 @@ def current_repository(anchor: Path, repo: str, token: str) -> str:
     another repository takes it; an id the workspace reads no live source of is refused
     `repository-id-unread`. Raises `CheckoutUnnamed`, `Refused` or `Unsent`."""
     from local_workspace import placed_repository_id, valid_repository
-    pinned = placed_repository_id(anchor, timeout=5)  # bound: one local git config read, as checkout_repository's
+    pinned = placed_repository_id(anchor)
     if pinned is None:
         return repo
     answer = get(f"/sources/{pinned}", token)

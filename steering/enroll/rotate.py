@@ -42,9 +42,11 @@ def rotate_launch_bearer(ws: Path, session: str | None) -> int:
     import os
     import urllib.error
     import urllib.request
-    from local_workspace import KEY_HEADER, agent_key, agent_port, launch_process
-    # bound: reads the workspace's agent port; a miss raises and the token is not rotated (#13007)
-    port = agent_port(ws, timeout=2.0)
+    from local_workspace import KEY_HEADER, LocalReadTimeout, agent_key, agent_port, launch_process
+    try:
+        port = agent_port(ws)
+    except LocalReadTimeout as why:
+        print(f"{why}; nothing was rotated", file=sys.stderr); return 1
     if not port.isdigit():
         print("the agent serving this workspace names no port to ask", file=sys.stderr); return 1
     if bearer_file.launched():
@@ -117,15 +119,13 @@ def main(argv: list[str]) -> int:
     if args[:1] == ["--launch"]:
         if len(args) != 2 or args[1].startswith("-"):
             return error("rotate", "--launch takes one launched session's name")
-        # bound: a local git rev-parse for the workspace root, which answers in milliseconds
-        return rotate_launch_bearer(required_workspace_root(project_dir(), timeout=2.0), args[1])
+        return rotate_launch_bearer(required_workspace_root(project_dir()), args[1])
     try:
         o = options(args)
         h = harness_of(o.provider) if o.provider else None  # a named provider is checked first
     except Refused as why:
         return error("rotate", str(why))
-    # bound: a local git rev-parse for the workspace root, which answers in milliseconds
-    ws = required_workspace_root(project_dir(), timeout=2.0)
+    ws = required_workspace_root(project_dir())
     if bearer_file.launched():
         # A cage holds no machine credential to enrol on: what it can rotate is its launch's bearer.
         return rotate_launch_bearer(ws, o.session)

@@ -82,8 +82,7 @@ def main(argv: list[str]) -> int:
         branch = args[1]
     else:
         return error("holds", "holds requires a branch or issue number")
-    # bound: a miss refuses holds with "the machine is busy, run it again" (#13007)
-    ws = required_workspace_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()), timeout=2.0)
+    ws = required_workspace_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()))
     try:
         session, token = speaking_as(ws, session, flags)
     except Refused as why:

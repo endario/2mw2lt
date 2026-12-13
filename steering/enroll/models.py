@@ -96,8 +96,7 @@ def main(argv: list[str], stdin) -> int:  # noqa: ARG001 — no caller hands a b
         print("this workspace's door names no workspace; set STEERING_DOOR to …/<team>/<workspace>", file=sys.stderr)
         return 2
     try:
-        # bound: the same lookup budget as rest.py's own workspace read
-        ws = connect.required_workspace_root(connect.project_dir(), timeout=2.0)
+        ws = connect.required_workspace_root(connect.project_dir())
         _, token = connect.speaking_as(ws, session, flags)
     except connect.Refused as why:
         print(f"no enrolment to read the view on: {why}", file=sys.stderr)

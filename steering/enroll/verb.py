@@ -18,7 +18,7 @@ sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
 from door import display_reply, occurrence, OCCURRENCE  # noqa: E402
 import ack  # noqa: E402
-from local_workspace import workspace_root  # noqa: E402
+from local_workspace import LOCAL_READ_SECONDS, LocalReadTimeout, workspace_root  # noqa: E402
 
 # `recommend:` and `ask:` share the session-owned status path and door admission. `say:` remains
 # deliberately absent — it is speech routed by `say.py`.
@@ -76,8 +76,9 @@ def _workspace() -> Path | None:
     """The workspace whose stored token this session's writes are sent on. None only outside any
     checkout; a lookup that could not be made raises."""
     try:
-        # bound: a miss raises TimeoutExpired out of the verb, uncaught here (#13007)
-        return workspace_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()), timeout=2.0)
+        return workspace_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()), timeout=LOCAL_READ_SECONDS)
+    except LocalReadTimeout as e:
+        raise SystemExit(str(e)) from None
     except subprocess.CalledProcessError as e:
         if "not a git repository" not in (e.stderr or "") or os.environ.get("CLAUDE_PROJECT_DIR"):
             raise

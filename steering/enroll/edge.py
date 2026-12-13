@@ -35,8 +35,7 @@ def main(argv: list[str]) -> int:
     why = card_grammar.validate({**built[0], "by": f"session {session}"})
     if why:
         return error("edge", why)
-    # bound: a miss refuses edge with "the machine is busy, run it again" (#13007)
-    ws = required_workspace_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()), timeout=2.0)
+    ws = required_workspace_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()))
     try:
         token = json.loads(token_path(ws, session).read_text())["token"]
     except (OSError, ValueError, KeyError):

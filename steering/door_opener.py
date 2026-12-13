@@ -57,12 +57,17 @@ def _ssl_context():
         print(f"door: truststore's context was not built ({type(e).__name__}: {e})", file=sys.stderr)
     context = ssl.create_default_context()
     try:
+        # Sized for a loaded Mac, as local_workspace.LOCAL_READ_SECONDS is. This module carries bare, so it
+        # names its own number rather than import that one.
         roots = subprocess.run(["security", "find-certificate", "-a", "-p",
                                 "/System/Library/Keychains/SystemRootCertificates.keychain",
                                 "/Library/Keychains/System.keychain"],
-                               # bound: reads the Mac's root certificates when neither certifi nor truststore is present; a miss leaves the context without them and TLS to the door fails to verify (#13007)
-                               capture_output=True, timeout=5, check=True).stdout.decode()
+                               capture_output=True, timeout=30, check=True).stdout.decode()
         context.load_verify_locations(cadata=roots)
+    except subprocess.TimeoutExpired as e:
+        # Without the roots TLS to the door fails to verify, and that failure names no cause: say this one.
+        print(f"door: reading the system's root certificates took longer than {e.timeout:g}s; the machine is "
+              "busy, so TLS to the door may fail to verify until it is run again", file=sys.stderr)
     except (OSError, subprocess.SubprocessError, ssl.SSLError, ValueError) as e:
         print(f"door: the system's root certificates were not loaded ({type(e).__name__}: {e})", file=sys.stderr)
     return context

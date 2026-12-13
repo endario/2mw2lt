@@ -59,8 +59,7 @@ def main(argv: list[str]) -> int:
                               any(c.isspace() for c in args[2]) or len(args[2]) > 200):
             return error("taking", "taking requires an issue number or branch")
         try:
-            # bound: one local git read of the checkout's branch; a stall past it is said as git not answering
-            name = args[2] if len(args) == 3 else checkout_branch(Path.cwd(), timeout=5)
+            name = args[2] if len(args) == 3 else checkout_branch(Path.cwd())
         except CheckoutUnnamed as why:
             print(f"this checkout's branch cannot be read: {why}", file=sys.stderr)
             return 1
@@ -77,8 +76,7 @@ def main(argv: list[str]) -> int:
     if card and not what.startswith("branch "):
         return error("taking", "taking --card names the card a branch claim binds")
     session = args[0]
-    # bound: workspace lookup before a claim; a miss exits 'machine is busy' and nothing is claimed (#13007)
-    ws = required_workspace_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()), timeout=2.0)
+    ws = required_workspace_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()))
     import session_routes
     # The brain's ruling, 2026-10-08: no separate claim primitive on Go. A branch claim is an
     # announce, whose doing defaults to the executed card's title; an issue claim engages the

@@ -29,10 +29,11 @@ ROOT = Path(os.environ.get("ZCODE_PLUGIN_ROOT") or Path(__file__).resolve().pare
 sys.path.insert(0, str(ROOT / "steering"))
 sys.path.insert(0, str(ROOT / "steering" / "enroll"))
 
+import atomic_file  # noqa: E402
 import holder  # noqa: E402
 import mcp_stdio  # noqa: E402
 import zcode_binding  # noqa: E402
-from local_workspace import workspace_root  # noqa: E402
+from local_workspace import LOCAL_READ_SECONDS, LocalReadTimeout, workspace_root  # noqa: E402
 
 KEEP_S = 2.0          # the keeper's cadence: the connect watch and the stopped check
 SESSION_S = 30.0      # how often a held session is asked it is still the enrolled one
@@ -51,8 +52,13 @@ TOOLS = [{
 }]
 
 
-def _client(argv: list[str], stdin: str | None = None, timeout: float = 10.0):
-    """One steering client, run from the workspace the way the module runs them."""
+CLIENT_SECONDS = 2 * LOCAL_READ_SECONDS + 40.0
+
+
+def _client(argv: list[str], stdin: str | None = None, timeout: float = CLIENT_SECONDS):
+    """One steering client, run from the workspace the way the module runs them. On a busy host it may wait
+    LOCAL_READ_SECONDS for the workspace and as long again for the door (session_routes), before the write it
+    came for, so this outlasts both reads by forty seconds' work."""
     return subprocess.run(argv, capture_output=True, text=True, timeout=timeout, input=stdin)
 
 
@@ -100,24 +106,19 @@ class Server:
     def _write_ledger(self) -> None:
         path = self.ledger_path()
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps({
+        atomic_file.write_atomic(path, json.dumps({
             "session": self.session, "pending": self.pending, "inform": self.inform,
             "read": self.read[-READ_KEPT:],
-            "hold": self.hold_state, "at": self.now()}))
-        os.chmod(tmp, 0o600)
-        os.replace(tmp, path)
+            "hold": self.hold_state, "at": self.now()}), mode=0o600)
 
     def claim(self) -> None:
         """The holder claim, as the module writes it: live while this server is, carrying its
         own account of the hold for `holder.state`/`holder.describe` to read."""
         path = holder.claim_path(self.ws, self.psession)
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"provider_session": self.psession, "module": _version(),
-                                   "at": self.now(), "hold": self.hold_state}))
-        os.chmod(tmp, 0o600)
-        os.replace(tmp, path)
+        atomic_file.write_atomic(path, json.dumps({
+            "provider_session": self.psession, "module": _version(),
+            "at": self.now(), "hold": self.hold_state}), mode=0o600)
         self._last_claim = self.now()
 
     def log_path(self) -> Path | None:
@@ -159,7 +160,13 @@ class Server:
         """`hold.py --session-of <psession>`: the enrolment name connect minted, or ''."""
         asked = self.run(["python3", str(ROOT / "steering/enroll/hold.py"), "--session-of",
                           self.psession])
-        return asked.stdout.strip() if asked.returncode == 0 else ""
+        if asked.returncode != 0:
+            # The client answers success with nothing for a session with no enrolment; anything else is a read
+            # that did not answer (a busy host's workspace lookup, say), which '' would read as the enrolment
+            # gone. It raises to the keeper's own retry, with the client's words in the log.
+            raise subprocess.SubprocessError(f"the enrolment lookup did not answer (exit {asked.returncode}): "
+                                             f"{(asked.stderr or '').strip()[:300] or 'no reason given'}")
+        return asked.stdout.strip()
 
     # -- the hold child ---------------------------------------------------------------
 
@@ -181,9 +188,11 @@ class Server:
                 "--provider", "zcode", "--provider-session", self.psession]
         proc = None
         try:
-            self.hold_state = {"state": "starting"}
-            self.claim()
-            self._write_ledger()
+            # the reader of the hold this one replaces may still be noting its end
+            with self.lock:
+                self.hold_state = {"state": "starting"}
+                self.claim()
+                self._write_ledger()
             proc, lines = self._spawn(argv)
             threading.Thread(target=self._read_hold, args=(proc, lines, gen), daemon=True,
                              name=f"hold reader {gen}").start()
@@ -295,7 +304,8 @@ class Server:
         now = self.now()
         if now - self._last_claim >= REFRESH_S:
             try:
-                self.claim()
+                with self.lock:
+                    self.claim()
             except OSError:
                 pass
         state = self.hold_state.get("state")
@@ -361,14 +371,21 @@ class Server:
         said = f"(not reported after the last frames call: {'; '.join(told)})\n\n" if told else ""
         if not session or not (pending or owing):
             return said + "No steering frame is waiting.", None
-        asked = self.run(["python3", str(ROOT / "steering/enroll/hold.py"),
-                          "--frame-path", session])
+        try:
+            asked = self.run(["python3", str(ROOT / "steering/enroll/hold.py"),
+                              "--frame-path", session])
+        except (subprocess.SubprocessError, OSError) as e:
+            # The frames stay pending: nothing was read, so nothing is acknowledged.
+            return said + f"The waiting frames could not be read ({type(e).__name__}); call frames again.", None
+        if asked.returncode != 0:
+            # The client's refusal is an unanswered read, never "no frame is waiting": the frames stay pending.
+            why = (asked.stderr or "").strip()[:300] or f"exit {asked.returncode}"
+            return said + f"The waiting frames could not be read ({why}); call frames again.", None
         recording = ""
-        if asked.returncode == 0:
-            try:
-                recording = Path(asked.stdout.strip()).read_text()
-            except OSError:
-                recording = ""
+        try:
+            recording = Path(asked.stdout.strip()).read_text()
+        except OSError:
+            recording = ""
         text, envelopes, says, found, directives, generation = _pick(recording, pending)
         fresh = [["ack.py", session, ulid] for ulid in envelopes] + \
             [["hold.py", "--read-say", session, sid] for sid in says]
@@ -420,7 +437,11 @@ class Server:
         """Resolve the binding and claim; False when this process serves no zcode session —
         which it still answers, saying why, so the model is never left with a silent tool."""
         try:
-            self.ws = workspace_root(Path.cwd(), timeout=2.0)
+            self.ws = workspace_root(Path.cwd(), timeout=LOCAL_READ_SECONDS)
+        except LocalReadTimeout as why:
+            # A busy machine is not a directory outside every workspace: say which read waited.
+            self.binding_error = f"{why}; the tool answers once the machine does"
+            return False
         except Exception:
             self.binding_error = "this directory is no steering workspace"
             return False
@@ -525,8 +546,9 @@ RETRY_S = 3.0
 START_BEGAN_WAIT_S = 1.0
 
 # How long a frames call waits for that first start to conclude before refusing (#9559): the
-# clients' own subprocess timeout, within which a start that can conclude does — the ancestry
-# walk's `ps` calls and the workspace probe are timed to less.
+# first wait for a frames call. A start on a busy machine may outlast it (the ancestry walk's `ps` calls and the
+# workspace probe each wait up to LOCAL_READ_SECONDS), and the call then refuses saying the first start was
+# still running; the keeper goes on, and the next call finds the binding.
 FIRST_START_WAIT_S = 10.0
 
 

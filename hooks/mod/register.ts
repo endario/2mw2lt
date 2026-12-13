@@ -1,5 +1,5 @@
 import type { Register, EngineInterface, Timer, HookStream, ProcessSpawnChunk, ProcessSpawnResult } from 'claude-code'
-import { lines, atLeast, pick, invokes, lifecycle, tokensOf, due, owed, pointing, quiet, framesEntry, obsoleteSeatRefusal, nextSeat, asksSeat, seatCall, seatSchema, resendId, entryRefusal, checkpointCall, FRAMES_TOOL, CHECKPOINT_ENTRY, CHECKPOINT_TOOL, refusalTurn, bypassTurn, bypassSay, BYPASS_WHY, classicHold, unansweredFrames, framesCalls, stampFramesResult, capBulletin, moduleLine, sectionRevision, READ_KEPT, installs, behind, packsDiff, staleTurn, POINTER, CHECKPOINT, SEAT_SECTION, BULLETIN_SECTION, SEAT_TOOLS, TIMER_TOOLS, timerCall, timerSchema, TIMER_ENTRY } from './frames'
+import { lines, atLeast, pick, invokes, retryDelay, lifecycle, tokensOf, due, owed, pointing, quiet, framesEntry, obsoleteSeatRefusal, nextSeat, asksSeat, seatCall, seatSchema, resendId, entryRefusal, checkpointCall, FRAMES_TOOL, CHECKPOINT_ENTRY, CHECKPOINT_TOOL, refusalTurn, bypassTurn, bypassSay, BYPASS_WHY, classicHold, unansweredFrames, framesCalls, stampFramesResult, capBulletin, moduleLine, sectionRevision, READ_KEPT, installs, behind, packsDiff, staleTurn, POINTER, CHECKPOINT, SEAT_SECTION, BULLETIN_SECTION, SEAT_TOOLS, TIMER_TOOLS, timerCall, timerSchema, TIMER_ENTRY } from './frames'
 import type { Install, Line, SeatCall } from './frames'
 import * as surface from './surface'
 import { registerSilent } from './silent'
@@ -1487,8 +1487,7 @@ async function holdLoop($: EngineInterface, session: string, gen: number) {
     }
     if (code !== 1 && code !== 3 && now - began > 60_000) { wait = 1000; attempt = 0 }   // it held: this is no crash loop
     attempt++
-    // Full jitter over the rung: a fleet whose holds ended together returns spread across it, not at its edge.
-    const delay = Math.floor(Math.random() * wait)
+    const delay = retryDelay(wait)
     hold = { state: 'retrying', attempt, at: now / 1000, next_at: (now + delay) / 1000,
       refusal: refused?.why ?? (code === 3 ? (yielding.on ? 'another hold of this session took its stream; this one is held again once that one ends' : 'another hold took this stream') : `the hold ended (${code ?? 'broke'})`) }
     await claim($, true, ps).catch(() => undefined)

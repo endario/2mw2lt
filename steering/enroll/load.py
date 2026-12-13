@@ -33,6 +33,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from atomic_file import write_atomic  # noqa: E402
 from verb_help import error, help_requested, script_help  # noqa: E402
 
 MARKER = "2mw2lt-load-worker"
@@ -136,7 +137,7 @@ def run(args) -> int:
     pidfile = Path(args.pidfile) if args.pidfile else pidfile_default()
     try:  # a pidfile that cannot be written is refused before anything burns
         pidfile.parent.mkdir(parents=True, exist_ok=True)
-        pidfile.write_text(json.dumps({"owner": os.getpid(), "workers": []}))
+        write_atomic(pidfile, json.dumps({"owner": os.getpid(), "workers": []}))
     except OSError as e:
         print(f"load: the pidfile {pidfile} cannot be written: {e}", file=sys.stderr)
         return 2
@@ -153,11 +154,12 @@ def run(args) -> int:
         for _ in range(cpus):
             workers.append(subprocess.Popen([sys.executable, "-I", "-c", BUSY, str(args.seconds), MARKER],
                                             stdin=subprocess.DEVNULL, start_new_session=True))
-            pidfile.write_text(json.dumps({"owner": os.getpid(), "workers": [w.pid for w in workers]}))
+            # Replaced whole: a kill between a truncate and its write left reap an empty pidfile (#12335).
+            write_atomic(pidfile, json.dumps({"owner": os.getpid(), "workers": [w.pid for w in workers]}))
         print(f"load: {cpus} workers for at most {args.seconds}s, pids {','.join(str(w.pid) for w in workers)}; "
               f"pidfile {pidfile}", file=sys.stderr, flush=True)
         job = subprocess.Popen(command, start_new_session=True)
-        pidfile.write_text(json.dumps({"owner": os.getpid(), "workers": [w.pid for w in workers], "job": job.pid}))
+        write_atomic(pidfile, json.dumps({"owner": os.getpid(), "workers": [w.pid for w in workers], "job": job.pid}))
         try:
             code = job.wait(timeout=args.seconds)
         except subprocess.TimeoutExpired:

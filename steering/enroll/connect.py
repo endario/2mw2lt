@@ -23,7 +23,8 @@ import time
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
-from local_workspace import KEY_HEADER, agent_auth, agent_port, hooks_root, origin_slug, required_workspace_root, workspace_header  # noqa: E402
+from local_workspace import (KEY_HEADER, LOCAL_READ_SECONDS, LocalReadTimeout, agent_auth, agent_port,  # noqa: E402
+                             hooks_root, local_read, origin_slug, required_workspace_root, workspace_header)
 from ack import provider_ids, token_path, valid_token  # noqa: E402
 from dataclasses import dataclass  # noqa: E402
 from bind import Refused, Unclaimed, bind, incarnation, incarnation_of, pid_arg, records  # noqa: E402
@@ -290,8 +291,7 @@ def _record_unidentified(reason: str) -> None:
     for the refusal being explained."""
     import door
     try:
-        # bound: the same lookup budget as the refusal's own workspace reads, so a note never outwaits them
-        ws = required_workspace_root(project_dir(), timeout=2.0)
+        ws = required_workspace_root(project_dir())
     except (SystemExit, Exception):
         ws = None
     door.record("speaker-unidentified", reason, ws)
@@ -320,8 +320,7 @@ def provider_session(flags: dict[str, str]) -> str:
         import door
         mismatch = f"this harness is session {own}, not {named}: a session speaks only as itself"
         try:
-            # bound: the session is refused for the mismatch either way; a miss only changes the reason logged
-            ws = required_workspace_root(project_dir(), timeout=2.0)
+            ws = required_workspace_root(project_dir())
         except SystemExit as why:
             door.record("speaker-alias-workspace-unavailable", f"{mismatch}; {why}")
             raise Refused(mismatch) from None
@@ -353,12 +352,14 @@ def provider_session(flags: dict[str, str]) -> str:
 
 
 def branch(project: Path | None = None) -> str:
-    import subprocess
+    where = str(project or project_dir())
     try:
-        out = subprocess.run(["git", "-C", str(project or project_dir()), "branch", "--show-current"],
-                             # bound: a miss returns no branch
-                             capture_output=True, text=True, timeout=2).stdout.strip()
-    except (OSError, subprocess.TimeoutExpired):
+        out = local_read(["git", "-C", where, "branch", "--show-current"],
+                         f"git branch --show-current in {where}", capture_output=True, text=True).stdout.strip()
+    except LocalReadTimeout as e:
+        # A busy machine's miss is not a checkout on no branch: the verb that asked refuses in the read's words.
+        raise SystemExit(str(e)) from None
+    except OSError:
         return ""
     return out
 
@@ -369,12 +370,14 @@ def head(project: Path | None = None) -> str:
     GitHub can answer an older `headRefOid` for a moment after a push, and the branch name alone
     does not say which commit the asking session has (#1552).
     """
-    import subprocess
+    where = str(project or project_dir())
     try:
-        out = subprocess.run(["git", "-C", str(project or project_dir()), "rev-parse", "HEAD"],
-                             # bound: a miss returns no head
-                             capture_output=True, text=True, timeout=2)
-    except (OSError, subprocess.TimeoutExpired):
+        out = local_read(["git", "-C", where, "rev-parse", "HEAD"], f"git rev-parse HEAD in {where}",
+                         capture_output=True, text=True)
+    except LocalReadTimeout as e:
+        # A busy machine's miss is not a checkout with no commit: the verb that asked refuses in the read's words.
+        raise SystemExit(str(e)) from None
+    except OSError:
         return ""
     return out.stdout.strip() if out.returncode == 0 else ""
 
@@ -1035,8 +1038,8 @@ def repo_line(ws: Path) -> str:
         # install refuses (#2618) is not persisted, and an `origin` that cannot be asked
         # verifies nothing.
         try:
-            # bound: a miss leaves the checkout's binding unwritten, best-effort; the connect has succeeded
-            slug = origin_slug(ws, timeout=5)
+            # A miss leaves the checkout's binding unwritten, best-effort; the connect has succeeded.
+            slug = origin_slug(ws)
         except Exception:
             slug = None
         if slug is not None and slug != mine[0]["repo"]:
@@ -1133,14 +1136,12 @@ def main(argv: list[str]) -> int:
             return 1
     session, acct = o.session, account(o, h)
 
-    # bound: a miss refuses connect with "the machine is busy, run it again" (#13007)
-    ws = required_workspace_root(project_dir(), timeout=2.0)
+    ws = required_workspace_root(project_dir())
     # A plugin update moves the scripts and leaves the workspace's hooks pinned to the version
     # it replaced, whose observations this connect does not recognise as its own (#340). Only
     # the harness whose hooks they are has any to repin.
     # A clone placed in another source fires its own pack, not the served root's (#11130).
-    # bound: the same lookup budget as the workspace's own, read just above
-    pack = hooks_root(project_dir(), timeout=2.0) if h.hooks else ws
+    pack = hooks_root(project_dir(), timeout=LOCAL_READ_SECONDS) if h.hooks else ws
     repinned = hooks.repin(pack) if h.hooks else None
     if repinned:
         print(f"repinned: {repinned}")

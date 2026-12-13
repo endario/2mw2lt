@@ -542,14 +542,15 @@ def _zcode_binding() -> dict | None:
     if not os.environ.get(ZCODE_ENTRY):
         return None
     import zcode_binding
-    from local_workspace import workspace_root
+    from local_workspace import LOCAL_READ_SECONDS, LocalReadTimeout, workspace_root
     try:
-        # bound: workspace lookup of a zcode tool child; a miss leaves the binding unresolved and the tool refuses with 'machine is busy, run it again' (#13007)
-        return zcode_binding.resolve(workspace_root(Path.cwd(), timeout=2.0), cwd=os.getcwd())
-    except subprocess.TimeoutExpired as why:
-        zcode_unbound = (f"its workspace lookup took longer than {why.timeout:g}s; the machine is busy, "
-                         "so run it again")
-        zcode_unbound_reason = "its workspace lookup timed out"
+        return zcode_binding.resolve(workspace_root(Path.cwd(), timeout=LOCAL_READ_SECONDS), cwd=os.getcwd())
+    except LocalReadTimeout as why:
+        # Which read waited, in its own words: the binding's `ps` walk is one too, not only the lookup.
+        zcode_unbound = f"{why}; the tool is refused until it answers"
+        # Which read, in words that carry no path: the workspace lookup and the process walk fail apart.
+        zcode_unbound_reason = ("its process walk timed out" if why.read.startswith("the ps read")
+                                else "its workspace lookup timed out")
         return None
     except subprocess.CalledProcessError as why:
         zcode_unbound = ("its workspace lookup failed outside a readable checkout; run the session's hooks "

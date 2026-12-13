@@ -128,8 +128,7 @@ def main(argv: list[str]) -> int:
         token = read_secret("token: ")
         if not valid_token(token):
             return error("ack", "--store requires a non-whitespace token on stdin, read from the enrol reply")
-        # bound: a miss refuses ack with "the machine is busy, run it again" (#13007)
-        ws = required_workspace_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()), timeout=2.0)
+        ws = required_workspace_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()))
         print(f"stored: {store(ws, argv[1], token, argv[3] if len(argv) == 4 else None)}"); return 0
     if len(argv) != 2:
         return error("ack", "ack requires a session and directive id")
@@ -139,8 +138,7 @@ def main(argv: list[str]) -> int:
         return error("ack", "ack requires a session name")
     if not go_directive(argv[1]):
         return error("ack", "ack requires a valid directive id")
-    # bound: a miss refuses ack with "the machine is busy, run it again" (#13007)
-    ws = required_workspace_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()), timeout=2.0)
+    ws = required_workspace_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()))
     session, ulid = argv
     try:
         reply = acknowledge(ws, session, ulid)

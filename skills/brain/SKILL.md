@@ -377,6 +377,19 @@ hear first — see [Read the blocked-on line, the ledger and escalations](#read-
   login). A launch landing there, a failure of another kind or the hour passing ends the spell. A
   machine whose census withholds a vendor's accounts on its failed endpoint probe raises the owner's
   `machine health` row on Needs You instead, which closes itself when the probe passes.
+- **`machine-gate-failing`**, a signal: a machine's gate runs keep ending at the same step it prepares for
+  them — the directory a run's root is made in, the clone of its tree, the tree made ready — 3 in a
+  row inside an hour by default (`signals.machine_gate_failing.*`), counted across vendors, once per
+  spell and re-told at most an hour after its last telling. The judge never ran, so no judge is at fault: its facts name
+  the machine, `failures`, the `step` (`root`, `clone` or `tree`) and `could_not` in plain words, and
+  the `vendors` involved. Placement
+  already tries the machine last for new gates while its newest runs keep ending there, so your move is the
+  cause: a full disk is the usual one (the temporary directory, or the volume the agent's own run
+  directory is on), so read the machine's agent log, and what its housekeeping line says is held.
+  A run that answers, fails as a judge does or ends at another step, or the window passing, ends the spell.
+  A clone or fetch that failed for the forge's side (a refused credential, the forge down), or for a cause no
+  machine evidence names, is not counted. A machine without room
+  for a run offers no judge and says so as an unmet `judge:<vendor>` condition on the machine, before this.
 - **`card-closed`**, a signal: a live card's work landed, or every issue it resolves was closed with no
   branch or closing pull request, an hour ago (`signals.card_closed.*`), once per closing. Routed
   `escalate`, the default, its executor was told at 15 minutes to say done and record its unit-done,

@@ -20,6 +20,10 @@ NEEDS = (3, 12)
 # macOS path_helper reorders; a PATH prepend does not.
 ENV = "STEERING_PYTHON"
 
+# Set by `hook()`: this process is a harness's hook, which its harness kills at the timeout it registered. A
+# read that waits as long as a loaded host needs outside a hook keeps to a shorter wait inside one (door.py).
+IN_HOOK = False
+
 
 def _sentence(found: tuple) -> str:
     return (f"2mw2lt needs Python {NEEDS[0]}.{NEEDS[1]} or later; this is {found[0]}.{found[1]}. "
@@ -72,6 +76,8 @@ def hook(*, blocking: bool, found=None) -> None:
     UserPromptSubmit erases the prompt — so the refusal goes to stderr and exits 0, which the
     harness notes and proceeds past. A crash or a bare non-zero is only ever noted — how the
     trap guard died on every Bash call on a 3.9 Mac and was never missed."""
+    global IN_HOOK
+    IN_HOOK = True
     try:
         require(found)
     except SystemExit as e:

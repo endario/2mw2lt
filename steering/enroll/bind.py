@@ -228,8 +228,7 @@ def _proxied_account(ws: Path | None) -> str | None:
 
 def _app_account(ws: Path | None) -> str | None:
     anchor = Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
-    # bound: the same lookup budget as bind's own workspace read
-    return antigravity_account(ws or required_workspace_root(anchor, timeout=2.0))
+    return antigravity_account(ws or required_workspace_root(anchor))
 
 
 # Where a bind reads the account a session spends from, by its harness: Codex's auth file, a Claude
@@ -293,8 +292,7 @@ def main(argv: list[str]) -> int:
     if args:
         return error("bind", "one session name at most")
 
-    # bound: workspace lookup before a bind; a miss exits 'machine is busy' and nothing is bound (#13007)
-    ws = required_workspace_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()), timeout=2.0)
+    ws = required_workspace_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()))
     known = enrollments(ws)
     if session is None:
         if len(known) != 1:

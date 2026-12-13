@@ -47,7 +47,8 @@ import requestlog  # noqa: E402
 from bind import Refused  # noqa: E402
 from connect import branch, head, speaker_flags, speaking_as  # noqa: E402
 from door import display_reply, occurrence, record, retry_args  # noqa: E402
-from local_workspace import CheckoutUnnamed, checkout_repository, required_workspace_root  # noqa: E402
+from local_workspace import (CheckoutUnnamed, LocalReadTimeout, checkout_repository, local_read,  # noqa: E402
+                             required_workspace_root)
 from verb_help import error, help_requested, script_help  # noqa: E402
 
 WORKFLOW = "steering.yml"
@@ -148,8 +149,8 @@ def known_parts(root: Path) -> tuple[list[str], list[str]]:
 
 def pushed_head(here: Path, on: str) -> str:
     """The commit this checkout last saw its branch pushed to, or ""."""
-    return subprocess.run(["git", "-C", str(here), "rev-parse", "-q", "--verify", f"refs/remotes/origin/{on}"],
-                          capture_output=True, text=True, timeout=10).stdout.strip()
+    return local_read(["git", "-C", str(here), "rev-parse", "-q", "--verify", f"refs/remotes/origin/{on}"],
+                      f"git rev-parse origin/{on} in {here}", capture_output=True, text=True).stdout.strip()
 
 
 REVIEW = "2mw2lt/review"
@@ -191,8 +192,8 @@ def review_passed(repo: str, at: str) -> str | None:
 
 def scoped(script: Path, here: Path, at: str) -> subprocess.CompletedProcess:
     """A scope script's answer for this head's change from its merge-base with `origin/main`."""
-    base = subprocess.run(["git", "-C", str(here), "merge-base", at, "refs/remotes/origin/main"],
-                          capture_output=True, text=True, timeout=10)
+    base = local_read(["git", "-C", str(here), "merge-base", at, "refs/remotes/origin/main"],
+                      f"git merge-base {at[:12]} origin/main in {here}", capture_output=True, text=True)
     if base.returncode != 0 or not base.stdout.strip():
         raise ValueError("origin/main is not here to scope the change from: fetch it, then run")
     p = subprocess.run(["bash", str(script), base.stdout.strip(), at],
@@ -245,9 +246,34 @@ def merge_scope(here: Path, at: str) -> tuple[bool, str]:
 
 def takes_checks(here: Path, at: str) -> bool:
     """Whether the pushed head's workflow, which the run takes, declares the `checks` input."""
-    p = subprocess.run(["git", "-C", str(here), "show", f"{at}:.github/workflows/{WORKFLOW}"],
-                       capture_output=True, text=True, timeout=10)
+    p = local_read(["git", "-C", str(here), "show", f"{at}:.github/workflows/{WORKFLOW}"],
+                   f"git show {at[:12]}:.github/workflows/{WORKFLOW} in {here}", capture_output=True, text=True)
     return p.returncode == 0 and re.search(r"^      checks:$", p.stdout, re.M) is not None
+
+
+def checks_moved(here: Path, at: str) -> bool:
+    """Whether the checks job would refuse this head merged onto main: merge-main.sh judges the
+    merge tree's checks.yml against the head's own and refuses when they differ, which a head that
+    never had main's newest checks.yml always does — but only after the run has waited on the pool
+    (#13096). The merge is made here in memory against a just-fetched main, as the job makes it, so
+    a head whose own checks.yml change main never touched still passes: the merge keeps the head's.
+    A head that does not merge, or a git that does not answer, is left for the job's own refusal."""
+    try:
+        subprocess.run(["git", "-C", str(here), "fetch", "--quiet", "origin",
+                        "+refs/heads/main:refs/remotes/origin/main"],
+                       capture_output=True, text=True, timeout=60)
+    except subprocess.TimeoutExpired:
+        pass
+    merged = subprocess.run(["git", "-C", str(here), "merge-tree", "--write-tree",
+                             "refs/remotes/origin/main", at],
+                            capture_output=True, text=True, timeout=30)
+    lines = merged.stdout.splitlines() if merged.returncode == 0 else []
+    if not lines:
+        return False
+    diff = subprocess.run(["git", "-C", str(here), "diff", "--quiet", at, lines[0].strip(),
+                           "--", ".github/workflows/checks.yml"],
+                          capture_output=True, timeout=10)
+    return diff.returncode == 1
 
 
 # A keyed send's dispatch record outlives its answer by a week: long enough for every retry, short
@@ -388,8 +414,7 @@ def main(argv: list[str]) -> int:
         return error("ci", f"ci {kind} does not take --retry=<id>")
     here = Path.cwd()
     try:
-        # bound: git names the repository to run on; a miss refuses every ci verb (#13007)
-        repo = checkout_repository(here, timeout=5)
+        repo = checkout_repository(here)
     except CheckoutUnnamed as why:
         print(f"this checkout names no repository to run on: {why}", file=sys.stderr)
         return 1
@@ -397,8 +422,7 @@ def main(argv: list[str]) -> int:
         picked = parse_run(rest)
         if isinstance(picked, str):
             return error("ci", picked)
-        # bound: workspace lookup before ci run; a miss exits 'machine is busy' and the run is not dispatched (#13007)
-        ws = required_workspace_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()), timeout=2.0)
+        ws = required_workspace_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()))
         return run(ws, here, repo, session, flags, picked, retry_id)
     if not rest or not re.fullmatch(r"[0-9]+", rest[0]):
         return error("ci", f"ci {kind} requires a run id")
@@ -463,6 +487,11 @@ def run(ws: Path, here: Path, repo: str, session: str, flags, picked: dict, retr
                 print(f"not dispatched: {at[:12]}'s {WORKFLOW} predates the checks a merge scope runs: merge "
                       "origin/main into the branch, push, carry the pass to that head, then dispatch", file=sys.stderr)
                 return 1
+            if checks_moved(here, at):
+                print(f"not dispatched: {at[:12]}'s checks would refuse it merged onto main — main's "
+                      ".github/workflows/checks.yml has moved past the head's: merge origin/main into the "
+                      "branch, push, carry the pass to that head, then dispatch", file=sys.stderr)
+                return 1
             held = review_passed(repo, at)
             if held is not None:
                 print(f"not dispatched: no passed {REVIEW} is established on {at[:12]} — {held}. The merge scope is "
@@ -504,7 +533,10 @@ def run(ws: Path, here: Path, repo: str, session: str, flags, picked: dict, retr
             inputs["boxes"] = "true"
             # The answer says which parts went to the boxes and which wait, as the run's verdict will.
             note = (f" — on the boxes, since release {release['id']} is running: a box takes no runner the "
-                    "release waits for, and is three to six times slower than a host on the long shards, "
+                    "release waits for, nor does a lent Mac, which takes the parts the overflow lane lists "
+                    "and holds them while none is lent: cancel and dispatch again after the release if they "
+                    "have not started; "
+                    "a box is three to six times slower than a host on the long shards, "
                     "so the verdict takes longer")
             if waiting:
                 note += f"; {waits_for_release(waiting)}"
@@ -630,4 +662,8 @@ def log(repo: str, run_id: int, guard: str | None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main(sys.argv[1:]))
+    try:
+        raise SystemExit(main(sys.argv[1:]))
+    except LocalReadTimeout as e:
+        # A read that waited on a busy machine is said as that, never a traceback or an empty answer.
+        raise SystemExit(str(e)) from None

@@ -26,8 +26,8 @@ import checkout_binding  # noqa: E402
 import spool  # noqa: E402
 import supervision  # noqa: E402
 import verb_help  # noqa: E402
-from local_workspace import (common_root, origin_slug,  # noqa: E402
-                       workspace_root)
+from local_workspace import (LOCAL_READ_SECONDS, LocalReadTimeout, common_root, origin_slug,  # noqa: E402
+                             workspace_root)
 
 SENDER = HERE / "observe.py"
 READOUT = HERE / "readout.py"
@@ -428,10 +428,11 @@ def bind(workspace: Path) -> str | None:
     is resolved here — once, at install — so nothing on a read path runs git for it.
     """
     try:
-        # bound: a miss binds nothing (None) and the install goes on unbound, which could wire a named workspace to the primary (#13007)
-        root = common_root(Path(workspace), timeout=5)
-        # bound: as the lookup above (#13007)
-        slug = origin_slug(root, timeout=5)
+        root = common_root(Path(workspace), timeout=LOCAL_READ_SECONDS)
+        slug = origin_slug(root)
+    except LocalReadTimeout:
+        # Never "binds nothing": the install would go on unbound, and could wire a named workspace to the primary.
+        raise
     except Exception:
         return None
     wid = checkout_binding.id_for_repo(slug) if slug else None
@@ -443,8 +444,9 @@ def bind(workspace: Path) -> str | None:
 def bound_id(workspace: Path) -> str | None:
     """The workspace id this checkout already carries, without writing one."""
     try:
-        # bound: a miss reads as unbound, so refuse_unplaced refuses nothing (#13007)
-        return checkout_binding.id_at(common_root(Path(workspace), timeout=5))
+        return checkout_binding.id_at(common_root(Path(workspace), timeout=LOCAL_READ_SECONDS))
+    except LocalReadTimeout:
+        raise  # a miss is not "unbound": refuse_unplaced would then refuse nothing
     except Exception:
         return None
 
@@ -468,8 +470,9 @@ def authority_of(doc: dict, workspace: Path) -> str | None:
     if wid and any(a.get("id") == wid for a in doc.get("authorities", [])):
         return wid
     try:
-        # bound: a miss matches no authority (None), so a wired workspace is not recognised as the daemon's (#13007)
-        mine = common_root(Path(workspace), timeout=5).resolve()
+        mine = common_root(Path(workspace), timeout=LOCAL_READ_SECONDS).resolve()
+    except LocalReadTimeout:
+        raise  # a miss matches no authority, and a wired workspace would not be recognised as the daemon's
     except Exception:
         return None
     for a in doc.get("authorities", []):
@@ -607,8 +610,9 @@ def hooks_install(workspace: Path, local: bool | None = None, planned: dict | No
 def installed_door(workspace: Path) -> str | None:
     """The door this workspace's repository already names, if any."""
     try:
-        # bound: a miss reads as no door installed (None); installed_door has no caller in steering/
-        lines = (common_root(Path(workspace), timeout=5) / ".env").read_text().splitlines()
+        lines = (common_root(Path(workspace), timeout=LOCAL_READ_SECONDS) / ".env").read_text().splitlines()
+    except LocalReadTimeout:
+        raise  # a miss is not "no door installed"
     except Exception:
         return None
     return next((l.strip().split("=", 1)[1] for l in lines if l.strip().startswith("STEERING_DOOR=")), None)
@@ -662,8 +666,12 @@ def main(argv: list[str]) -> int:
         packs = {p for entries in hooks.values() for e in entries for p in wired_by(e)}
         wired = sorted(ev for ev, entries in hooks.items() if any(wired_by(e) for e in entries))
         os.environ["CLAUDE_PROJECT_DIR"] = str(ws)  # every field reported is the named workspace's
+        try:
+            bound = bound_id(ws)
+        except LocalReadTimeout as why:
+            return verb_help.error("hooks", str(why))
         print(json.dumps({"settings": str(settings_path(ws)), "hooks": wired,
-                          "packs": sorted(packs), "workspace": bound_id(ws),
+                          "packs": sorted(packs), "workspace": bound,
                           "door": door()[0]}, indent=2)); return 0
     print(f"uninstall: {uninstall(ws)}"); return 0
 

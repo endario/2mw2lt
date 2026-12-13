@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -11,6 +12,81 @@ import spool
 
 # A repository as a clone records it in `steering.repository`: owner/name (#11130).
 _OWNER_NAME = __import__("re").compile(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}")
+
+
+# How long a read of this machine's own state (git, ps, the workspace lookup) waits before it says the
+# machine is busy. A loaded host schedules a process late, not never: under ten seconds a healthy read was
+# refused as a stuck one, and each caller then misreported the miss (#13007). The one number for a client
+# that is not inside a hook, which keeps to the timeout it is registered with (`Budget`).
+LOCAL_READ_SECONDS = 30.0
+# An operator's own number, for a machine that needs more, and what a test sets to see a miss without waiting.
+try:
+    LOCAL_READ_SECONDS = float(os.environ.get("STEERING_LOCAL_READ_SECONDS") or LOCAL_READ_SECONDS)
+    if not 0 < LOCAL_READ_SECONDS <= 3600:    # not inf, not nan, not a wait a thread's join refuses
+        raise ValueError
+except ValueError:
+    LOCAL_READ_SECONDS = 30.0
+
+
+class LocalReadTimeout(subprocess.TimeoutExpired):
+    """A read of this machine's own state that did not answer in time, naming the read and how long it
+    waited. The one error every such miss raises: a caller refuses in these words or carries on with the
+    read undone, and never turns it into a verdict about the checkout ("not a Git checkout", unbound, no
+    repository). A `TimeoutExpired`, so a caller that already catches those still does."""
+
+    def __init__(self, read: str, waited: float, why: str = ""):
+        super().__init__(read, waited)
+        self.read, self.waited, self.why = read, waited, why
+
+    def __str__(self) -> str:
+        return f"{self.read} took longer than {self.waited:g}s; {self.why or 'the machine is busy, so run it again'}"
+
+
+def local_read(args: list[str], read: str, timeout: float | None = LOCAL_READ_SECONDS,
+               **kwargs) -> subprocess.CompletedProcess:
+    """`subprocess.run(args)` held to `timeout`, a miss raised as `LocalReadTimeout` naming `read`."""
+    try:
+        return subprocess.run(args, timeout=timeout, **kwargs)
+    except subprocess.TimeoutExpired:
+        raise LocalReadTimeout(read, timeout) from None
+
+
+class Budget:
+    """A deadline that several reads share: a hook's registered timeout less what its own start and answer
+    need. Each read gets what is left, and a read begun with none left, or still running at the deadline,
+    raises `LocalReadTimeout` saying `why`, so a guard that fails closed says that the budget ended and which
+    read it ended in. The clock is a parameter: a test moves it by hand and sleeps for nothing."""
+
+    def __init__(self, seconds: float, why: str, clock=time.monotonic, started: float | None = None):
+        self.seconds, self.why, self._clock = seconds, why, clock
+        self._end = (clock() if started is None else started) + seconds
+
+    def left(self, read: str) -> float:
+        remaining = self._end - self._clock()
+        if remaining <= 0:
+            raise LocalReadTimeout(read, self.seconds, f"{self.why} (no time was left to begin this read)")
+        return remaining
+
+    def run(self, args: list[str], read: str, **kwargs) -> subprocess.CompletedProcess:
+        timeout = self.left(read)   # outside the try: it raises a TimeoutExpired of its own
+        try:
+            return subprocess.run(args, timeout=timeout, **kwargs)
+        except subprocess.TimeoutExpired:
+            raise LocalReadTimeout(read, self.seconds, f"{self.why} (this read was still running when it ended)") from None
+
+
+# What the guards are registered with: hooks/hooks.json, zcode/hooks/hooks.json and .claude/settings.json give
+# trap_guard and delete_guard five seconds each, which busy_host_reads_test.py reads back. A guard's reads end
+# a second before that, so it can still answer, refusing and saying why, instead of being killed unheard.
+GUARD_HOOK_SECONDS = 5.0
+HOOK_MARGIN_SECONDS = 1.0
+
+
+def hook_budget(registered: float = GUARD_HOOK_SECONDS, started: float | None = None, clock=time.monotonic) -> Budget:
+    """The budget a hook registered with `registered` seconds keeps its reads to, counted from `started`
+    (the moment its process began, where the hook knows it)."""
+    return Budget(registered - HOOK_MARGIN_SECONDS,
+                  f"the hook's {registered:g}s timeout would end first, so run the command again", clock, started)
 
 
 def workspace_root(anchor: Path | None = None, timeout: float | None = None) -> Path:
@@ -58,7 +134,7 @@ def placed_served(root: Path) -> Path | None:
     return Path(served)
 
 
-def required_workspace_root(anchor: Path, timeout: float | None = None,
+def required_workspace_root(anchor: Path, timeout: float | None = LOCAL_READ_SECONDS,
                             configured: bool = True) -> Path:
     """The workspace an operator command must run inside.
 
@@ -73,10 +149,9 @@ def required_workspace_root(anchor: Path, timeout: float | None = None,
         raise SystemExit(
             "this is not a workspace; run it from one that `/2mw2lt:install` has wired"
         ) from None
-    except subprocess.TimeoutExpired as expired:
-        # A loaded machine, named as one rather than left as a traceback (#3064).
-        raise SystemExit(f"the workspace lookup from {anchor} took longer than {expired.timeout:g}s; "
-                         "the machine is busy, so run it again") from None
+    except LocalReadTimeout as expired:
+        # A loaded machine, named as one rather than left as a traceback (#3064), in the read's own words.
+        raise SystemExit(str(expired)) from None
 
 
 def common_root(anchor: Path, timeout: float | None = None) -> Path:
@@ -89,8 +164,9 @@ def common_root(anchor: Path, timeout: float | None = None) -> Path:
     if common is not None:
         return common.parent
     env = {name: value for name, value in os.environ.items() if name not in _REDIRECTIONS}
-    out = subprocess.run(["git", "-C", str(anchor), "rev-parse", "--path-format=absolute", "--git-common-dir"],
-                         capture_output=True, text=True, check=True, timeout=timeout, env=env)
+    out = local_read(["git", "-C", str(anchor), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                     f"the workspace lookup from {anchor}", timeout,
+                     capture_output=True, text=True, check=True, env=env)
     return Path(out.stdout.strip()).parent
 
 
@@ -188,11 +264,11 @@ def _common_dir(anchor: Path, timeout: float | None = None) -> Path | None:
     t.start()
     t.join(timeout)
     if not got:
-        raise subprocess.TimeoutExpired(["read", str(anchor)], timeout)
+        raise LocalReadTimeout(f"the workspace lookup from {anchor}", timeout)
     return got[0]
 
 
-def origin_slug(anchor: Path, timeout: float | None = None) -> str | None:
+def origin_slug(anchor: Path, timeout: float | None = LOCAL_READ_SECONDS) -> str | None:
     """`owner/name` from this checkout's `origin`, or None when it has no usable one.
 
     The one fact about a checkout that is the same on every machine holding it. A path is
@@ -202,7 +278,7 @@ def origin_slug(anchor: Path, timeout: float | None = None) -> str | None:
     return _origin_slug(origin_url(anchor, timeout))
 
 
-def checkout_slug(anchor: Path, timeout: float | None = None) -> str | None:
+def checkout_slug(anchor: Path, timeout: float | None = LOCAL_READ_SECONDS) -> str | None:
     """The checkout's forge repository, or its bound workspace's for a local worker mirror, or None
     when it names none: `checkout_repository` without the why.
 
@@ -211,6 +287,8 @@ def checkout_slug(anchor: Path, timeout: float | None = None) -> str | None:
     """
     try:
         return checkout_repository(anchor, timeout)
+    except LocalReadTimeout:
+        raise  # a busy machine is not a checkout that names none
     except CheckoutUnnamed:
         return None
 
@@ -231,6 +309,15 @@ class CheckoutMarkerInvalid(CheckoutUnnamed):
     over for another checkout's, which would read the hub's for a clone of another repository."""
 
 
+class CheckoutReadTimeout(CheckoutUnnamed, LocalReadTimeout):
+    """A git read of the checkout that did not answer in time: a checkout that cannot be named for now,
+    and, as a `LocalReadTimeout`, the machine being busy rather than anything wrong with the checkout. A
+    caller that falls back when a checkout names nothing re-raises it as the latter."""
+
+    def __init__(self, read: str, waited: float):
+        LocalReadTimeout.__init__(self, read, waited)
+
+
 def _git(anchor: Path, args: list[str], timeout: float | None) -> subprocess.CompletedProcess:
     """One git read in the checkout, its failure to answer or to start raised as `CheckoutUnnamed`,
     and an answer that is not UTF-8 too, said without the bytes, which may be an origin's credential."""
@@ -240,7 +327,7 @@ def _git(anchor: Path, args: list[str], timeout: float | None) -> subprocess.Com
     except UnicodeDecodeError:
         raise CheckoutUnnamed(f"git answered {args[0]} in bytes that are not UTF-8") from None
     except subprocess.TimeoutExpired:
-        raise CheckoutUnnamed(f"git did not answer within {timeout:g} s" if timeout else "git did not answer") from None
+        raise CheckoutReadTimeout(f"git {' '.join(args)} in {anchor}", timeout) from None
     except OSError as e:
         raise CheckoutUnnamed(f"git could not start ({type(e).__name__})") from None
 
@@ -257,13 +344,13 @@ def valid_repository(name: str) -> bool:
     return bool(_OWNER_NAME.fullmatch(name)) and not {".", ".."} & set(name.split("/"))
 
 
-def placed_checkout(anchor: Path, timeout: float | None = None) -> bool:
+def placed_checkout(anchor: Path, timeout: float | None = LOCAL_READ_SECONDS) -> bool:
     """Whether the checkout records the repository it was placed in (`steering.repository`): a clone
     cut for one of the workspace's sources, never a checkout a person made."""
     return _git(anchor, ["config", "--local", "--get", "steering.repository"], timeout).returncode == 0
 
 
-def placed_repository_id(anchor: Path, timeout: float | None = None) -> int | None:
+def placed_repository_id(anchor: Path, timeout: float | None = LOCAL_READ_SECONDS) -> int | None:
     """GitHub's id of the repository a placed clone records it was cut for (`steering.repository-id`),
     or None for a checkout that records none. The id, not the recorded name, says which repository the
     clone works in once its source is renamed or its old name is reused (#11130): a client resolves it
@@ -279,7 +366,7 @@ def placed_repository_id(anchor: Path, timeout: float | None = None) -> int | No
     return int(recorded)
 
 
-def checkout_repository(anchor: Path, timeout: float | None = None) -> str:
+def checkout_repository(anchor: Path, timeout: float | None = LOCAL_READ_SECONDS) -> str:
     """The checkout's forge repository, or its bound workspace's for a local worker mirror, raising
     `CheckoutUnnamed` with the cause when it names none.
 
@@ -311,6 +398,8 @@ def checkout_repository(anchor: Path, timeout: float | None = None) -> str:
         if _is_local(hub):
             raise CheckoutUnnamed("its origin is a local mirror too")
         return _forge_slug(hub)
+    except LocalReadTimeout:
+        raise  # the hub's read waited: still the machine being busy, not a hub that names nothing
     except CheckoutUnnamed as e:
         raise CheckoutUnnamed(f"its origin is a local mirror, and its bound workspace cannot name one: {e}") from None
 
@@ -363,7 +452,7 @@ def _hosted_path(remote: str) -> str | None:
     return "/".join(parts) if len(parts) == 2 and all(parts) else None
 
 
-def checkout_branch(anchor: Path, timeout: float | None = None) -> str:
+def checkout_branch(anchor: Path, timeout: float | None = LOCAL_READ_SECONDS) -> str:
     """The branch the checkout is on, "" when it is on none (a detached head), raising
     `CheckoutUnnamed` when git cannot say."""
     out = _git(anchor, ["branch", "--show-current"], timeout)
@@ -384,10 +473,11 @@ def _local_remote(remote: str) -> bool:
     return remote.startswith(("/", ".")) or ":" not in remote
 
 
-def origin_url(anchor: Path, timeout: float | None = None) -> str | None:
-    """This checkout's origin URL, or None when it names none."""
-    out = subprocess.run(["git", "-C", str(anchor), "remote", "get-url", "origin"],
-                         capture_output=True, text=True, timeout=timeout)
+def origin_url(anchor: Path, timeout: float | None = LOCAL_READ_SECONDS) -> str | None:
+    """This checkout's origin URL, or None when it names none. A read that does not answer in time raises
+    `LocalReadTimeout`, never None."""
+    out = local_read(["git", "-C", str(anchor), "remote", "get-url", "origin"],
+                     f"git remote get-url origin in {anchor}", timeout, capture_output=True, text=True)
     return out.stdout.strip() or None
 
 
@@ -401,9 +491,9 @@ def ssh_host_why(alias: str, timeout: float | None = None) -> tuple[str, str]:
     """ssh_host's answer, and why ssh could not say when it could not."""
     try:
         out = subprocess.run(["ssh", "-G", alias], capture_output=True, text=True,
-                             timeout=timeout or 10)
+                             timeout=timeout or LOCAL_READ_SECONDS)
     except subprocess.TimeoutExpired:
-        return alias, f"ssh -G {alias} took over {timeout or 10:g}s"
+        return alias, f"ssh -G {alias} took over {timeout or LOCAL_READ_SECONDS:g}s"
     except (OSError, subprocess.SubprocessError) as e:
         return alias, f"ssh could not run: {e}"
     for line in out.stdout.splitlines():
@@ -620,7 +710,7 @@ def agent_port(anchor: Path, timeout: float | None = None) -> str:
     if named:
         return named
     try:
-        lines = (workspace_root(anchor, timeout or 5) / ".env").read_text().splitlines()
+        lines = (workspace_root(anchor, timeout or LOCAL_READ_SECONDS) / ".env").read_text().splitlines()
     except OSError:
         return DEFAULT_AGENT_PORT
     return next((line.strip().split("=", 1)[1] for line in lines
@@ -628,7 +718,7 @@ def agent_port(anchor: Path, timeout: float | None = None) -> str:
 
 
 def _record_env_line(anchor: Path, name: str, value: str, timeout: float | None = None) -> Path:
-    root = common_root(anchor, timeout or 5)
+    root = common_root(anchor, timeout or LOCAL_READ_SECONDS)
     env = root / ".env"
     lines = env.read_text().splitlines() if env.exists() else []
     lines = [line for line in lines if not line.strip().startswith(f"{name}=")]
@@ -662,7 +752,7 @@ def agent_key_file(anchor: Path, port) -> Path:
     an agent of another environment wrote nothing (round-4 review)."""
     try:
         # bound: a miss falls back to the key file without the record
-        lines = (workspace_root(anchor, timeout=5) / ".env").read_text().splitlines()
+        lines = (workspace_root(anchor, timeout=LOCAL_READ_SECONDS) / ".env").read_text().splitlines()
     except Exception:
         return _key_file_without_record(port)
     named = next((line.strip().split("=", 1)[1] for line in lines

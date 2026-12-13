@@ -48,8 +48,7 @@ def main(argv: list[str]) -> int:
     fact, why = card_grammar.declaration(session, card, rest)
     if why:
         return error("declare", why)
-    # bound: a miss refuses declare with "the machine is busy, run it again" (#13007)
-    ws = required_workspace_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()), timeout=2.0)
+    ws = required_workspace_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()))
     try:
         token = json.loads(token_path(ws, session).read_text())["token"]
     except (OSError, ValueError, KeyError):
