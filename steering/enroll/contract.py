@@ -3499,6 +3499,74 @@ CIStartRefusedAnswer = typing.TypedDict("CIStartRefusedAnswer", {
     "state": "str",
 })
 
+# CILedger is each lent Mac's CI ledger (documentation/ci/runner-one-click/ledger.md): what its runners
+# ran, how long the jobs that passed took beside the same jobs on the server, and why each failure
+# failed. Since is where the medians, placement and failures begin; the counts are of the last day
+# and the last seven. Base is the server's figures for the parts the Macs ran.
+CILedger = typing.TypedDict("CILedger", {
+    "since": "str",
+    "hosts": "list[CILedgerHost] | None",
+    "base": "list[CILedgerPart] | None",
+})
+
+# CILedgerHost is one Mac by its host place, as the machines read names it, and the name its agent
+# reports. Placed is the median seconds from a runner's placement to its job's start; Parts are its
+# parts, the most jobs first; Failures its failed jobs, newest first.
+CILedgerHost = typing.TypedDict("CILedgerHost", {
+    "host": "str",
+    "name": "typing.NotRequired[str]",
+    "day": "CILedgerCounts",
+    "week": "CILedgerCounts",
+    "placed_s": "typing.NotRequired[float | None]",
+    "parts": "list[CILedgerPart] | None",
+    "failures": "list[CILedgerFailure] | None",
+})
+
+# CILedgerCounts is the jobs completed in a window by conclusion. Fault is the failed ones that are
+# the Mac's: lost, set-up or checkout.
+CILedgerCounts = typing.TypedDict("CILedgerCounts", {
+    "jobs": "int",
+    "passed": "int",
+    "failed": "int",
+    "cancelled": "int",
+    "fault": "int",
+})
+
+# CILedgerPart is one part: a job's own name, after the last " / " a reusable workflow prefixes it
+# with. Label is what the desk shows of it: its matrix value where no other part of the answer
+# shares it, else the shortest ending of its words no other part has, else the whole. Jobs is every
+# completed job of the part; Median is the seconds of those that passed, absent with none.
+CILedgerPart = typing.TypedDict("CILedgerPart", {
+    "part": "str",
+    "label": "str",
+    "jobs": "int",
+    "median_s": "typing.NotRequired[float | None]",
+})
+
+# CILedgerFailure is one failed job, its red steps in order and what failed it.
+CILedgerFailure = typing.TypedDict("CILedgerFailure", {
+    "job": "int",
+    "run": "int",
+    "attempt": "int",
+    "workflow": "str",
+    "name": "str",
+    "url": "str",
+    "event": "str",
+    "branch": "str",
+    "pull": "typing.NotRequired[int]",
+    "started_at": "typing.NotRequired[str | None]",
+    "completed_at": "typing.NotRequired[str | None]",
+    "conclusion": "typing.NotRequired[str]",
+    "steps": "list[CIRedStep] | None",
+    "fault": "typing.Literal[\"unread\", \"lost\", \"set-up\", \"checkout\", \"step\"]",
+})
+
+# CIRedStep is one step of a job GitHub concluded red, by its name and number.
+CIRedStep = typing.TypedDict("CIRedStep", {
+    "name": "str",
+    "number": "int",
+})
+
 # CIRunners is a workspace's own CI fleet as coordination knows it (documentation/ci/runners-desk/
 # design.md §6): each pool and runner, what it runs now and what waits for it, the queued jobs no pool
 # takes, and every source the answer rests on with when it was heard. Since is the oldest kept run's
@@ -5955,7 +6023,9 @@ MachineReportAnswer = typing.TypedDict("MachineReportAnswer", {
 # enabled, since turning it off leaves the images that exist in place; Held names each image kept
 # until it is disposed of, at most SandboxHeldMax of them, and HeldTotal counts every image held,
 # named or not; a census that leaves it out holds no more than it names. HeldBytes is the disk every
-# kept image on the machine takes, of whichever workspace, since the disk is shared. ReadAt is when the agent
+# kept image on the machine takes, of whichever workspace, since the disk is shared, and OwnBytes the
+# part of it this census's own root's kept images take, every one of them whether Held names it or not,
+# and only its seat can dispose of them (#13083); an agent before the field says none, and zero said is none held. ReadAt is when the agent
 # read those records, apart from the worker census, and orders one report against another. An
 # agent says the field only when it read every record, so leaving it out keeps what was said. A
 # machine-local fact, as KitTool is: it keys nothing and composes with nothing across machines.
@@ -5966,6 +6036,7 @@ MachineSandbox = typing.TypedDict("MachineSandbox", {
     "held": "typing.NotRequired[list[SandboxHeld]]",
     "held_total": "typing.NotRequired[int]",
     "held_bytes": "typing.NotRequired[int]",
+    "own_bytes": "typing.NotRequired[int]",
     "read_at": "str",
 })
 
@@ -10024,6 +10095,7 @@ TracksRead = typing.TypedDict("TracksRead", {
     "awaited": "TracksAwaited | None",
     "off_track": "CardTally",
     "unbound": "bool",
+    "proposed": "TracksProposed | None",
 })
 
 LaneDTO = typing.TypedDict("LaneDTO", {
@@ -10053,6 +10125,12 @@ TracksFailed = typing.TypedDict("TracksFailed", {
 
 TracksAwaited = typing.TypedDict("TracksAwaited", {
     "commit": "str",
+})
+
+# TracksProposed is the pull request that would bring the workspace its lanes.
+TracksProposed = typing.TypedDict("TracksProposed", {
+    "pr": "int",
+    "url": "str",
 })
 
 IntentList = typing.TypedDict("IntentList", {
@@ -10518,6 +10596,7 @@ ROUTES = frozenset({
     "PUT /{team}/{workspace}/api/v1/charter",
     "POST /{team}/{workspace}/api/v1/checkpoints",
     "GET /{team}/{workspace}/api/v1/checkpoints/{checkpoint}",
+    "GET /{team}/{workspace}/api/v1/ci/ledger",
     "GET /{team}/{workspace}/api/v1/ci/runners",
     "GET /{team}/{workspace}/api/v1/collaborator",
     "GET /{team}/{workspace}/api/v1/collaborators/{collaborator}/wakes",
@@ -10819,6 +10898,7 @@ QUERY = {
     "GET /{team}/{workspace}/api/v1/bulletin": {"render": frozenset({"snapshot"}), "mark": frozenset({"1"})},
     "GET /{team}/{workspace}/api/v1/bulletin/history": {"since": None, "until": None},
     "GET /{team}/{workspace}/api/v1/cards": {"state": frozenset({"live", "concluded"}), "track": None, "branch": None, "pull": None, "limit": None, "next": None},
+    "GET /{team}/{workspace}/api/v1/ci/ledger": {"since": None},
     "GET /{team}/{workspace}/api/v1/events": {"cursor": None},
     "GET /{team}/{workspace}/api/v1/facts": {"limit": None, "state": None, "resource": None, "session": None, "ulid": None, "cursor": None, "before": None, "latest": frozenset({"1"})},
     "GET /{team}/{workspace}/api/v1/foreman/activity": {"filter": frozenset({"acted", "seat", "refused", "sweeps"}), "before": None, "limit": None},

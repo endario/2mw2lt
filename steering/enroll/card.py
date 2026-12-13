@@ -26,6 +26,7 @@ def main(argv: list[str], local=None, prog: str = "card.py") -> int:
     `--token -`; it answers None when the ledger is not this machine's."""
     usage = ("usage: card.py --lease scope [--card <ulid>] <name> <track> [<verb>:<n>[,...]|<verb>:<owner>/<name>#<n>[,...] ...] [repo:<owner>/<name>] [major]\n"
              "              [--executor <session>] [--goal <uuid> --goal-why <reason> [--goal-source <source>]]\n"
+             "       (<track> is the lane's id, or off-track where the workspace has no lanes)\n"
              "       card.py --lease rescope <card> <name> <track> [<verb>:<n>[,...]|<verb>:<owner>/<name>#<n>[,...] ...] [major]\n"
              "       card.py --lease branch <card> <repo> <branch>\n"
              "       card.py --lease unbranch <card> <repo> <branch> [<why>]  (Go requires the why)\n"

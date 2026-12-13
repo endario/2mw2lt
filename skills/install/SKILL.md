@@ -1,6 +1,6 @@
 ---
 name: install
-description: Install 2mw2lt in this repository - sign in, create its workspace, admit this machine, give the App the repository, start the agent, wire the hooks and draft the lanes. Run it in the repository; run it again to resume or check.
+description: Install 2mw2lt in this repository - sign in, create its workspace, admit this machine, give the App the repository, start the agent and wire the hooks. Run it in the repository; run it again to resume or check. With --tracks it also drafts the workspace's lanes.
 ---
 
 Supplied arguments: `$ARGUMENTS`.
@@ -18,6 +18,10 @@ With no supplied arguments, execute on the current workspace explicitly:
 ```bash
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/install.py" .
 ```
+
+Install drafts no lanes unless asked: pass `--tracks` through to the engine when it was supplied,
+on a first install or on one already finished, and add none of your own. Without it, skip
+[Draft the lanes](#2-draft-the-lanes-only-when-tracks_asked-is-true) and ask the person nothing about them.
 
 When arguments were supplied, replace `.` with that path and its flags; quote a path containing
 spaces. For example:
@@ -72,9 +76,9 @@ door that did not answer; the engine asks again on its own.
 At each pause, tell the person in one line what to click, then keep waiting. The engine polls on
 its own and carries on once the grant lands. Do not ask the person to confirm they have done it.
 
-While a background run waits, when the repository has no tracks document yet (the path the
-`tracks` skill names), do [Draft the lanes](#2-draft-the-lanes-when-tracks_missing-is-true)'s
-reading now: the README, the top-level layout and the open issues. Show the person nothing until
+While a background run waits, when `--tracks` was supplied and the repository has no tracks
+document yet (the path the `tracks` skill names), do
+[Draft the lanes](#2-draft-the-lanes-only-when-tracks_asked-is-true)'s reading now: the README, the top-level layout and the open issues. Show the person nothing until
 the engine ends. A run in the foreground, as in Codex, drafts them after it ends.
 
 A run on a finished install signs nobody in and opens no page, except when the checkout's door is
@@ -83,7 +87,8 @@ signs in once to move the checkout there, and its `sessions` line asks each sess
 to connect again; tell the person that line. A run stopped after `machine` resumes at
 the grant, with no second sign-in.
 
-Its last line is a JSON object: `{workspace, door, port, tracks, tracks_missing}`.
+Its last line is a JSON object: `{workspace, door, port, tracks, tracks_missing, tracks_asked}`.
+`tracks_asked` says whether `--tracks` was passed.
 
 When it stops, its last line names the step and the remedy. Do what that line says, then run the
 engine again. These are the stops that need a person:
@@ -164,9 +169,13 @@ Other stops, and what to do; one not listed here names its own remedy:
 If the `/device` page says `Invalid user code`, run the engine again for a fresh code. If it says
 `Too many requests`, wait a minute.
 
-## 2. Draft the lanes, when `tracks_missing` is true
+## 2. Draft the lanes, only when `tracks_asked` is true
 
-The workspace works without lanes, and its board says it has none yet. Give it lanes now.
+The workspace works without lanes, and install does not make anyone set them up: the owner's
+ruling of 2026-12-13.
+When `tracks_asked` is false, skip this section. When `tracks_missing` is false the repository
+already holds a tracks document, which is kept as it is: skip it as well. Otherwise the person
+asked for lanes with `--tracks`; give the workspace lanes now.
 
 1. Read the track principles in the `tracks` skill, the repository's
    README, its top-level layout and its open issues (`gh issue list -R <repo> --limit 50`, `<repo>` being the repository the engine printed).
@@ -189,8 +198,8 @@ The workspace works without lanes, and its board says it has none yet. Give it l
 4. Show the person the lanes in a few lines each: the name, the outcome and the Not boundary.
    Then ask with your question tool: accept, say what to change, or not now. Revise until they
    accept. On not now, delete the drafted document, commit nothing, and go on to
-   [Connect](#3-connect): the board waits for a document at that path, and the next run of this
-   skill drafts the lanes again.
+   [Connect](#3-connect): the workspace goes on without lanes, and a later run with `--tracks`
+   drafts them again.
 5. Give the repository a home for its knowledge when it has none: somewhere its decisions and lessons live. Set
    `index` in the tracks document to the repository's documentation index, or to
    `.2mw2lt/README.md` beside the tracks document when it has none. Unless the index already
@@ -271,7 +280,7 @@ Read the seat on this session's own enrolment:
 
 ## 5. Open the desk
 
-Last, so the person's first view shows the seat and the lanes:
+Last, so the person's first view shows the seat:
 
 ```bash
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/install.py" desk .
@@ -283,7 +292,9 @@ machine's browser. Its
 last line is `{desk, opened, why?}`. When `opened` is false, give the person the address and the
 `why` in one line.
 
-The closing summary then points at the Codex hook-trust choice, which is the person's and never the
+When `tracks_asked` was false and `tracks_missing` true, the closing summary says in one line that
+`/2mw2lt:install --tracks` drafts lanes whenever they want them; when lanes were drafted and not yet
+merged, it names the pull request. It then points at the Codex hook-trust choice, which is the person's and never the
 install's to make. Where a Codex CLI or ChatGPT.app is present and this machine has 2mw2lt.app,
 point them at its **Keep Codex hooks trusted** onboarding step, or at the menu bar's Codex-hooks row
 when that step is already answered. Where the app is absent and Codex is present, point them at

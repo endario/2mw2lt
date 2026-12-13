@@ -9,6 +9,7 @@ load, gets a sentence rather than a traceback; one that cannot reach it does not
 from __future__ import annotations
 
 import sys
+import time
 
 # steering/pyproject.toml's requires-python: the version a machine installs for this repository
 # (the owner's ruling, 2026-11-16 — no backward compatibility with an older one).
@@ -19,6 +20,88 @@ NEEDS = (3, 12)
 # same interpreter so what the forms run is what is checked. A variable survives the login shells
 # macOS path_helper reorders; a PATH prepend does not.
 ENV = "STEERING_PYTHON"
+
+# The carried start: the first Python of a hook's launch stamps the wall clock into this variable, so a re-exec
+# through STEERING_PYTHON (reexec() below) keeps counting from the earliest start rather than beginning again.
+STARTED_ENV = "STEERING_HOOK_STARTED"
+TRUST_AGE = 120.0   # a stamp older than this is some earlier process's, never this hook's
+
+
+def _proc(pid: int):
+    """(seconds since process `pid` began, its name) from the operating system, or None where it cannot say."""
+    try:
+        import os
+        if sys.platform.startswith("linux"):
+            with open(f"/proc/{pid}/stat", "rb") as f:
+                stat = f.read().decode("utf-8", "replace")
+            name = stat.partition("(")[2].rpartition(")")[0]
+            ticks = int(stat.rpartition(")")[2].split()[19])
+            with open("/proc/uptime", "rb") as f:
+                uptime = float(f.read().split()[0])
+            return uptime - ticks / os.sysconf("SC_CLK_TCK"), name
+        if sys.platform == "darwin":
+            import ctypes
+            import ctypes.util
+            import struct
+            libc = ctypes.CDLL(ctypes.util.find_library("c"))
+            mib = (ctypes.c_int * 4)(1, 14, 1, pid)   # CTL_KERN, KERN_PROC, KERN_PROC_PID
+            size = ctypes.c_size_t(0)
+            if libc.sysctl(mib, 4, None, ctypes.byref(size), None, 0) != 0 or size.value < 300:
+                return None
+            buf = ctypes.create_string_buffer(size.value)
+            if libc.sysctl(mib, 4, buf, ctypes.byref(size), None, 0) != 0:
+                return None
+            seconds, micro = struct.unpack_from("@qi", buf.raw, 0)   # kp_proc.p_starttime, a struct timeval
+            name = buf.raw[243:260].split(b"\0")[0].decode("utf-8", "replace")   # kp_proc.p_comm
+            return time.time() - (seconds + micro / 1e6), name
+    except Exception:
+        return None
+    return None
+
+
+def _own_age() -> float:
+    """Seconds since this process began, from the operating system, or 0.0 where it cannot say."""
+    found = _proc(__import__("os").getpid())
+    return found[0] if found else 0.0
+
+
+SHELLS = ("sh", "bash", "zsh", "dash", "ksh", "fish", "csh", "tcsh")
+# A shell that began longer ago than this is not the one the harness ran this hook's command in: the guards' hooks
+# are registered with five seconds.
+LAUNCH_SHELL_AGE = 5.0
+
+
+def _launch_age() -> float:
+    """How long the shell this hook's command ran in has been running, when the parent is one and began within the
+    hook's own timeout: the earliest instant of the hook's launch this process can see."""
+    import os
+    found = _proc(os.getppid())
+    if found and found[1].lstrip("-") in SHELLS and 0.0 <= found[0] <= LAUNCH_SHELL_AGE:
+        return found[0]
+    return 0.0
+
+
+def _age() -> float:
+    """How long this hook has been running: the latest start-back of the carried stamp, this process's own age and the
+    launching shell's."""
+    import os
+    age = max(_own_age(), _launch_age())
+    stamp = os.environ.pop(STARTED_ENV, "")   # taken: a hook's own children never inherit it as theirs
+    try:
+        carried = time.time() - float(stamp)
+        if 0.0 <= carried <= TRUST_AGE:
+            age = max(age, carried)
+    except ValueError:
+        pass
+    return min(max(age, 0.0), TRUST_AGE)
+
+
+# This hook's start as early as the script can say it, counted back over the process's own age, the start of the shell
+# that launched it (when that began within the hook's own timeout) and any re-exec: the guards' budgets run from
+# here, so the shell, interpreter boot, a re-exec and their own imports are inside the registered timeout, not
+# beside it. What it cannot see is the harness's own wait before it forked that shell: no hook command here
+# carries a launch stamp, and HOOK_MARGIN_SECONDS is what the guards leave for that.
+STARTED = time.monotonic() - _age()
 
 # Set by `hook()`: this process is a harness's hook, which its harness kills at the timeout it registered. A
 # read that waits as long as a loaded host needs outside a hook keeps to a shorter wait inside one (door.py).
@@ -48,6 +131,8 @@ def reexec() -> None:
     try:
         if os.path.realpath(target) == os.path.realpath(sys.executable or ""):
             return
+        # The new interpreter counts from this hook's first start, not from its own.
+        os.environ[STARTED_ENV] = repr(time.time() - (time.monotonic() - STARTED))
         os.execv(target, [target] + sys.argv)
     except OSError:
         return

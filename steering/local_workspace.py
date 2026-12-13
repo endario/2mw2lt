@@ -16,7 +16,7 @@ _OWNER_NAME = __import__("re").compile(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,
 
 # How long a read of this machine's own state (git, ps, the workspace lookup) waits before it says the
 # machine is busy. A loaded host schedules a process late, not never: under ten seconds a healthy read was
-# refused as a stuck one, and each caller then misreported the miss (#13007). The one number for a client
+# refused as a stuck one, and each caller then misreported the miss. The one number for a client
 # that is not inside a hook, which keeps to the timeout it is registered with (`Budget`).
 LOCAL_READ_SECONDS = 30.0
 # An operator's own number, for a machine that needs more, and what a test sets to see a miss without waiting.
@@ -487,19 +487,31 @@ def ssh_host(alias: str, timeout: float | None = None) -> str:
     return ssh_host_why(alias, timeout)[0]
 
 
-def ssh_host_why(alias: str, timeout: float | None = None) -> tuple[str, str]:
-    """ssh_host's answer, and why ssh could not say when it could not."""
+class HostUnresolved(subprocess.SubprocessError):
+    """`ssh -G` could not name the host an alias stands for, asked by a caller that grants something on it."""
+
+
+def ssh_host_why(alias: str, timeout: float | None = None, strict: bool = False) -> tuple[str, str]:
+    """ssh_host's answer, and why ssh could not say when it could not. `strict` is for a caller that grants something
+    on the host, where the alias is not its host's name: every way ssh fails to name it raises, `LocalReadTimeout`
+    for a wait that ended and `HostUnresolved` for ssh that could not start, failed or named no host."""
     try:
         out = subprocess.run(["ssh", "-G", alias], capture_output=True, text=True,
                              timeout=timeout or LOCAL_READ_SECONDS)
     except subprocess.TimeoutExpired:
+        if strict:
+            raise LocalReadTimeout(f"ssh -G {alias}", timeout or LOCAL_READ_SECONDS) from None
         return alias, f"ssh -G {alias} took over {timeout or LOCAL_READ_SECONDS:g}s"
     except (OSError, subprocess.SubprocessError) as e:
+        if strict:
+            raise HostUnresolved(f"ssh -G {alias} could not run: {e}") from None
         return alias, f"ssh could not run: {e}"
     for line in out.stdout.splitlines():
         key, _, value = line.partition(" ")
-        if key.strip() == "hostname":
+        if key.strip() == "hostname" and value.strip() and (out.returncode == 0 or not strict):
             return value.strip(), ""
+    if strict:
+        raise HostUnresolved(f"ssh -G {alias} exited {out.returncode} naming no hostname")
     return alias, f"ssh -G {alias} exited {out.returncode} naming no hostname"
 
 
@@ -510,19 +522,20 @@ def github_slug(remote: str, timeout: float | None = None) -> str | None:
     return github_slug_why(remote, timeout)[0]
 
 
-def github_slug_why(remote: str, timeout: float | None = None) -> tuple[str | None, str]:
+def github_slug_why(remote: str, timeout: float | None = None, strict: bool = False) -> tuple[str | None, str]:
     """github_slug's answer, and why it is none, naming the host but never the URL, whose userinfo
-    may hold a credential."""
+    may hold a credential. `strict` raises `LocalReadTimeout` where the ssh alias could not be resolved in time,
+    never answering with the alias taken for the host."""
     remote = remote.strip()
     resolved = ""
     if "://" in remote:
         parts = urlsplit(remote)
         host, path = parts.hostname or "", parts.path
         if parts.scheme == "ssh":
-            alias, (host, resolved) = host, ssh_host_why(host, timeout)
+            alias, (host, resolved) = host, ssh_host_why(host, timeout, strict)
     elif ":" in remote and not remote.startswith(("/", ".")):
         host, _, path = remote.partition(":")
-        alias, (host, resolved) = host.rpartition("@")[2], ssh_host_why(host.rpartition("@")[2], timeout)
+        alias, (host, resolved) = host.rpartition("@")[2], ssh_host_why(host.rpartition("@")[2], timeout, strict)
     else:
         return None, "the remote is a local path, not a URL"
     if (host or "").lower() != "github.com":

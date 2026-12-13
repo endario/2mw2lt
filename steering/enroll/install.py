@@ -2,7 +2,11 @@
 """`/2mw2lt:install`'s engine (doc 129): a repository becomes a working, observed workspace.
 
     install.py [workspace] [invite-code] [--codex] [--team <id>] [--gh-account <login>] [--login <login>]
-               [--door <door>]          install, or resume one half done; --codex writes no hooks;
+               [--door <door>] [--tracks]
+                                        install, or resume one half done; --codex writes no hooks;
+                                        --tracks asks the skill to draft the workspace's lanes
+                                        after the run, on a finished install as on a first one:
+                                        without it install asks for none (doc 174);
                                         --team names the team when the person may install in
                                         several, a new team of their own among them;
                                         --gh-account names the workspace's GitHub login when
@@ -2020,7 +2024,8 @@ def hook_python() -> None:
 
 def install(root: Path | None, codex: bool = False, team: str | None = None,
             gh_account: str | None = None, invite: str | None = None, login: str | None = None,
-            machine: str | None = None, move_root: bool = False, door_named: str | None = None) -> int:
+            machine: str | None = None, move_root: bool = False, door_named: str | None = None,
+            tracks: bool = False) -> int:
     """`machine`, an `owner/name`, installs this login as a lent machine's service user (doc 209)
     in place of a checkout at `root`: the served root is made here, and no GitHub login is read.
     The login was only ever the sign-in's hint and the registry's pin for a full host's sessions;
@@ -2188,9 +2193,12 @@ def install(root: Path | None, codex: bool = False, team: str | None = None,
     if left:
         say("sessions", "each session on this checkout runs /2mw2lt:connect again: its enrolment was the old door's")
     source = tracks_source(root, repo)
-    say("tracks", f"missing {source}" if not (root / source).exists() else f"{source}")
+    missing = not (root / source).exists()
+    # Lanes are drafted only when asked for (doc 174, the owner's ruling of 2026-12-13); a repository
+    # that holds a tracks document keeps it either way, and the board reads it as it always did.
+    say("tracks", (f"missing {source}" if missing else f"{source}") + ("" if tracks else "; not asked for, so none drafted"))
     print(json.dumps({"workspace": authority, "door": door, "port": port, "tracks": source,
-                      "tracks_missing": not (root / source).exists()}))
+                      "tracks_missing": missing, "tracks_asked": tracks}))
     return 0
 
 
@@ -2857,6 +2865,7 @@ def main(argv: list[str]) -> int:
     codex = False
     machine = False
     move_root = False
+    tracks = False
     team = None
     gh_account = None
     invite = None
@@ -2885,6 +2894,10 @@ def main(argv: list[str]) -> int:
             if action != "install":
                 return verb_help.error("install", "--codex is only for install")
             codex = True; i += 1; continue
+        if arg == "--tracks":
+            if action != "install":
+                return verb_help.error("install", "--tracks is only for install")
+            tracks = True; i += 1; continue
         if arg == "--move-root":
             if action != "install":
                 return verb_help.error("install", "--move-root is only for install")
@@ -2959,6 +2972,9 @@ def main(argv: list[str]) -> int:
         if codex:
             return verb_help.error("install", "--machine-only wires the hooks a sandboxed session's connect needs, "
                                               "which --codex does not write")
+        if tracks:
+            return verb_help.error("install", "--machine-only drafts no lanes: they are the repository's, "
+                                              "from a checkout of it")
     if door is not None:
         # Judged before any sign-in or request; the console is the door's own unless one is named.
         door = held_door(door)
@@ -2995,7 +3011,7 @@ def main(argv: list[str]) -> int:
         if action == "desk":
             return open_desk(root)
         return uninstall(root, machine) if action == "uninstall" else install(root, codex, team, gh_account, invite,
-                                                                              login, machine_only, move_root, door)
+                                                                              login, machine_only, move_root, door, tracks)
     except KeyboardInterrupt:
         raise Stop(f"stopped at {_at or action}; run {action} again to resume") from None
     except LocalReadTimeout as e:

@@ -33,6 +33,13 @@ from shell_words import (ASSIGNMENT, SHELLS, Unresolvable, assigned as _assigned
 
 GLOB = re.compile(r"[*?[]")
 
+# This process's start, from which the hook's reads share the budget it is registered with (local_workspace.Budget):
+# python_floor's, taken before this module's own imports, so they count against the hook's timeout.
+_STARTED = python_floor.STARTED
+_hook = False        # set by main(): the budget binds a hook, not a caller that imports the guard
+_budget = None
+_unread: list[str] = []   # why the worktree's root was not read, said in the refusal it causes
+
 
 
 
@@ -160,6 +167,27 @@ def _scratchpad(path: str) -> Path:
     return Path(path)
 
 
+def _worktree_root(cwd: Path) -> str:
+    """The worktree holding cwd, read under the hook's budget in a hook and under the loaded-host wait
+    elsewhere; a miss raises `LocalReadTimeout` naming the read."""
+    global _budget
+    try:
+        import local_workspace
+    except ImportError as e:
+        raise OSError(f"the local read helper could not load: {e}") from None  # fail closed, like any read that failed
+    read = f"git rev-parse --show-toplevel in {cwd}"
+    args = ["git", "-C", str(cwd), "rev-parse", "--show-toplevel"]
+    if not _hook:
+        return local_workspace.local_read(args, read, capture_output=True, text=True).stdout.strip()
+    if _budget is None:
+        _budget = local_workspace.hook_budget(started=_STARTED)
+    return _budget.run(args, read, capture_output=True, text=True).stdout.strip()
+
+
+def _why_unread() -> str:
+    return f" The worktree's root could not be read, so it is not among those: {_unread[-1]}." if _unread else ""
+
+
 def roots(payload: dict, cwd: Path) -> list[Path]:
     """The worktree holding the command's directory, and this Claude session's scratch."""
     allowed = []
@@ -168,12 +196,15 @@ def roots(payload: dict, cwd: Path) -> list[Path]:
     named = payload.get("scratchpad_dir")
     if isinstance(named, str) and os.path.isabs(named):
         allowed.append(_scratchpad(named))
+    _unread.clear()
     try:
-        top = subprocess.run(["git", "-C", str(cwd), "rev-parse", "--show-toplevel"],
-                             # bound: the worktree root inside a hook with its own budget; a miss drops the worktree from the allowed roots, so a delete inside it is refused (#13007)
-                             capture_output=True, text=True, timeout=2).stdout.strip()
+        top = _worktree_root(cwd)
         if top:
             allowed.append(Path(os.path.realpath(top)))
+    except subprocess.TimeoutExpired as e:
+        # Fail closed: the worktree is not among the allowed roots, so a delete inside it is refused, and
+        # the refusal says the root was not read rather than that the delete was outside it.
+        _unread.append(str(e))
     except (OSError, subprocess.SubprocessError):
         pass
     session, transcript = payload.get("session_id"), payload.get("transcript_path")
@@ -212,8 +243,9 @@ def _judge(command: str, payload: dict, cwd: Path, env: dict[str, str]) -> str |
     try:
         found = targets(command, cwd, env)
     except Unresolvable as error:
+        inside = _names(roots(payload, cwd))
         return (f"Refused: a recursive delete here has a target the guard cannot resolve ({error}). "
-                f"Name the paths literally, inside {_names(roots(payload, cwd))}.")
+                f"Name the paths literally, inside {inside}.{_why_unread()}")
     except ValueError:
         return None
     if not found:
@@ -222,7 +254,7 @@ def _judge(command: str, payload: dict, cwd: Path, env: dict[str, str]) -> str |
     for word, path, is_glob in found:
         if not any(_inside(path, root, is_glob) for root in allowed):
             return (f"Refused: `{word}` is a recursive delete of {path}, outside {_names(allowed)}. "
-                    "Delete only inside those, and remove a worktree with `git worktree remove`.")
+                    f"Delete only inside those, and remove a worktree with `git worktree remove`.{_why_unread()}")
     return None
 
 
@@ -239,6 +271,8 @@ def main() -> int:
             print(verb_help.script_help("delete_guard"))
             return 0
         return verb_help.error("delete_guard", f"unexpected arguments: {' '.join(argv)}")
+    global _hook
+    _hook = True
     try:
         raw = json.load(sys.stdin)
         refusal = verdict(app_hook.claude(raw)) if isinstance(raw, dict) else None

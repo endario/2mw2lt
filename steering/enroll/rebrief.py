@@ -193,7 +193,12 @@ def _rulings(session: str, token: str | None) -> tuple[str, str]:
     command = f"`{hooks.PYTHON_FORM} {HERE / 'seat_section.py'}`"
     pointer = f"You hold the seat: read its standing rulings with {command}."
     try:
-        items = session_routes.read_now("/knowledge/units", token, SEAT_TIMEOUT).get("items")
+        try:
+            items = session_routes.read_now("/knowledge/units", token, SEAT_TIMEOUT).get("items")
+        except session_routes.Refused as refused:
+            if not seat_section.knows_nothing(refused):
+                raise
+            items = []  # a workspace with no lanes holds no knowledge: no rulings, not unread ones
         if not isinstance(items, list):
             raise ValueError("the knowledge units answered no list")
     except (Exception, SystemExit) as e:  # noqa: BLE001

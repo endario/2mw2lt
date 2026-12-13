@@ -36,6 +36,46 @@ import app_hook  # noqa: E402
 from shell_words import (ASSIGNMENT, SHELLS, Unresolvable, assigned, command_name, expand, heredocs,  # noqa: E402
                          readings, segments, shell_script)
 
+# This process's start, from which a hook's reads share the budget the hook is registered with (local_workspace.Budget):
+# python_floor's, taken before this module's own imports, so they count against the hook's timeout.
+_STARTED = python_floor.STARTED
+_hook = False       # set by main(): only a hook keeps to its registered timeout; forge.py and checkpoint.py are not one
+_budget = None      # the hook's, built on its first read so a command that reads nothing never loads local_workspace
+_top_missed: dict[str | None, str] = {}
+_missed: list[str] = []   # the hook's reads that waited out the budget, for main() to say beside a grant not given
+_grant_wanted = False     # the call is a forge verb the grant would cover: a grant it lost to a missed read refuses it
+
+
+def _read(args: list[str], read: str, **kwargs) -> subprocess.CompletedProcess:
+    """One local read: held to the hook's budget in a hook, else to the wait sized for a loaded host. A miss
+    raises `local_workspace.LocalReadTimeout`, naming the read; a helper that cannot load is an OSError."""
+    global _budget
+    try:
+        import local_workspace
+    except ImportError as e:
+        raise OSError(f"the local read helper could not load: {e}") from None
+    if not _hook:
+        return local_workspace.local_read(args, read, **kwargs)
+    if _budget is None:
+        _budget = local_workspace.hook_budget(started=_STARTED)
+    try:
+        return _budget.run(args, read, **kwargs)
+    except subprocess.TimeoutExpired as e:
+        _missed.append(str(e))   # a call let through with no grant says why, where a refusal cannot
+        raise
+
+
+def _left(read: str) -> float | None:
+    """What a read that takes its own timeout (ssh -G) may wait: the hook's remainder, or None for the default."""
+    if not _hook or _budget is None:
+        return None
+    try:
+        return _budget.left(read)
+    except subprocess.TimeoutExpired as e:
+        _missed.append(str(e))
+        raise
+
+
 PKILL = ("refused: `pkill -f` by a pattern that names neither this worktree nor a temporary directory can "
          "kill another checkout's process (doc 08, \"Never pkill -f by module path\"). Kill the pid you "
          "captured, or match the worktree's absolute path.")
@@ -218,11 +258,14 @@ def toplevel(cwd: str | None) -> str | None:
     """The git worktree cwd stands in, once per process: the guard's scoping and the grant's lookup
     read it alike, and one subprocess answers both inside the hook's budget."""
     if cwd not in _top:
+        where = cwd or os.getcwd()
         try:
-            found = subprocess.run(["git", "-C", cwd or os.getcwd(), "rev-parse", "--show-toplevel"],
-                                   # bound: the hook's budget; a miss reads as no worktree, so the guard scopes and grants nothing there
-                                   capture_output=True, text=True, timeout=2).stdout.strip()
+            found = _read(["git", "-C", where, "rev-parse", "--show-toplevel"],
+                          f"git rev-parse --show-toplevel in {where}", capture_output=True, text=True).stdout.strip()
             _top[cwd] = found or None
+        except subprocess.TimeoutExpired as e:
+            # No worktree is read, so the guard scopes and grants nothing there, and a refusal says why.
+            _top[cwd], _top_missed[cwd] = None, str(e)
         except (OSError, subprocess.SubprocessError):
             _top[cwd] = None
     return _top[cwd]
@@ -286,6 +329,8 @@ def verdict(payload: dict, env: dict | None = None) -> str | None:
     for reading in readings(command):
         try:
             if why := refusal(reading, Known(os.environ if env is None else env), ground(payload.get("cwd"))):
+                if missed := _top_missed.get(payload.get("cwd")):
+                    why += f" (this worktree's root could not be read, so nothing is scoped to it: {missed})"
                 return why
         except (ValueError, Unresolvable):
             pass
@@ -446,12 +491,12 @@ def _gh_granted(args: list[str], repo: str, own=None) -> bool:
 
 def branch_of(cwd: str | None) -> tuple[str, str]:
     """The branch the checkout at cwd is on, or empty and why it could not be read."""
+    where = cwd or os.getcwd()
     try:
-        run = subprocess.run(["git", "-C", cwd or os.getcwd(), "branch", "--show-current"],
-                             # bound: the hook's budget; a miss refuses the forge command as forge-ownership-unknown, naming why (#13007)
-                             capture_output=True, text=True, timeout=2)
-    except subprocess.TimeoutExpired:
-        return "", "forge-ownership-unknown: git took over 2s to name this checkout's branch"
+        run = _read(["git", "-C", where, "branch", "--show-current"],
+                    f"git branch --show-current in {where}", capture_output=True, text=True)
+    except subprocess.TimeoutExpired as e:
+        return "", f"forge-ownership-unknown: {e}"
     except (OSError, subprocess.SubprocessError) as e:
         return "", f"forge-ownership-unknown: git could not run: {e}"
     if run.returncode != 0:
@@ -470,10 +515,9 @@ def _gh(args: list[str], what: str) -> tuple[str | None, str]:
     """gh's answer to args within the hook's budget, or None and why: its exit and GitHub's words, or
     the timeout."""
     try:
-        # bound: the hook's budget; a miss refuses the forge command as forge-ownership-unknown, naming why (#13007)
-        run = subprocess.run(["gh", *args], capture_output=True, text=True, timeout=3)
-    except subprocess.TimeoutExpired:
-        return None, f"forge-ownership-unknown: gh took over 3s to answer {what}"
+        run = _read(["gh", *args], f"gh answering {what}", capture_output=True, text=True)
+    except subprocess.TimeoutExpired as e:
+        return None, f"forge-ownership-unknown: {e}"
     except (OSError, subprocess.SubprocessError) as e:
         return None, f"forge-ownership-unknown: gh could not run: {e}"
     if run.returncode != 0:
@@ -538,11 +582,11 @@ def grant_repo_why(payload: dict, environ) -> tuple[str | None, str]:
         return None, f"the workspace reader could not load: {e}"
 
     def git(*args: str) -> tuple[str | None, str]:
+        where = cwd or os.getcwd()
         try:
-            # bound: the hook's budget; a miss grants no forge repository, so the forge command is refused, naming why (#13007)
-            run = subprocess.run(["git", "-C", cwd or os.getcwd(), *args], capture_output=True, text=True, timeout=2)
-        except subprocess.TimeoutExpired:
-            return None, f"git {args[0]} took over 2s"
+            run = _read(["git", "-C", where, *args], f"git {' '.join(args)} in {where}", capture_output=True, text=True)
+        except subprocess.TimeoutExpired as e:
+            return None, str(e)
         except (OSError, subprocess.SubprocessError) as e:
             return None, f"git could not run: {e}"
         if run.returncode != 0:
@@ -558,8 +602,12 @@ def grant_repo_why(payload: dict, environ) -> tuple[str | None, str]:
     remote, why = git("remote", "get-url", "origin")
     if remote is None:
         return None, f"the checkout's origin could not be read: {why}"
-    # bound: the hook's budget; a miss grants no forge repository, so the forge command is refused, naming why (#13007)
-    slug, why = local_workspace.github_slug_why(remote, timeout=2)
+    try:
+        slug, why = local_workspace.github_slug_why(remote, timeout=_left("ssh -G for the origin's host"), strict=True)
+    except (subprocess.SubprocessError, OSError) as e:
+        if isinstance(e, subprocess.TimeoutExpired):
+            _missed.append(str(e))   # the ssh read ran out of the hook's budget (or its wait), as the git reads do
+        return None, f"origin could not be resolved: {e}"
     if slug is None:
         return None, f"origin is no GitHub repository: {why}"
     return (slug, "") if GRANT_SHAPE.fullmatch(slug) else (None, "origin's owner/name is not one the grant reads")
@@ -602,6 +650,8 @@ def forge_grant(payload, environ=None) -> dict | None:
         words[0] = "python3"
     if not words or len(words) < 2 or words[0] not in ("gh", "python3"):
         return None
+    global _grant_wanted
+    _grant_wanted = words[0] == "gh" and tuple(words[1:3]) in FORGE_VERBS
     repo = grant_repo(payload, environ)
     if repo is None:
         return None
@@ -612,6 +662,8 @@ def forge_grant(payload, environ=None) -> dict | None:
 
 
 def main() -> int:
+    global _hook
+    _hook = True
     argv = sys.argv[1:]
     granting = (len(argv) == 2 and argv[0] == "--merge-grant"
                 and re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", argv[1]) is not None)
@@ -642,6 +694,10 @@ def main() -> int:
         if why is None:
             if grant := forge_grant(payload):
                 app_hook.granted(raw, grant)
+            elif _missed and _grant_wanted:
+                # A forge verb the grant covers, whose grant a read that ran out of the hook's budget lost, is
+                # refused saying which read, never let through unexplained to the harness's own permission.
+                return app_hook.refuse(raw, "forge-ownership-unknown: " + "; ".join(_missed))
             return 0
     except Exception:
         return 0

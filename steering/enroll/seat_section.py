@@ -72,9 +72,18 @@ def live_burns(items: list[dict], now: datetime) -> list[str]:
     return sorted(out)
 
 
-def go_read(path: str, flags: dict[str, str]) -> tuple[str, dict] | None:
+NO_KNOWLEDGE = "no-knowledge-units"
+
+
+def knows_nothing(why: BaseException) -> bool:
+    """Whether Go refused a knowledge read because the workspace holds none: no tracks document names
+    an index, as in a workspace with no lanes. That is an empty answer, never an unread one."""
+    return getattr(why, "code", None) == NO_KNOWLEDGE
+
+
+def go_read(path: str, flags: dict[str, str], empty: dict | None = None) -> tuple[str, dict] | None:
     """(This session's name, Go's answer to `path` on its own carrier); None when the read did not
-    answer."""
+    answer. `empty` is what a refusal that the workspace holds no knowledge reads as."""
     import door
     import session_routes
     ws = None
@@ -84,6 +93,8 @@ def go_read(path: str, flags: dict[str, str]) -> tuple[str, dict] | None:
         session, token = connect.own_enrolment(ws, connect.provider_session(flags))
         return session, session_routes.get(path, token)
     except (connect.Refused, session_routes.Refused, session_routes.Unsent) as why:
+        if empty is not None and knows_nothing(why) and ws is not None:
+            return session, empty
         door.record("seat_section", f"{path} was not read: {why}", ws)
         return None
 
@@ -96,7 +107,7 @@ def holds(flags: dict[str, str]) -> bool | None:
 
 
 def units(flags: dict[str, str]) -> list[dict] | None:
-    got = go_read("/knowledge/units", flags)
+    got = go_read("/knowledge/units", flags, empty={"items": []})
     items = got[1].get("items") if got else None
     return items if isinstance(items, list) else None
 

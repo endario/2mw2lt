@@ -251,29 +251,28 @@ def takes_checks(here: Path, at: str) -> bool:
     return p.returncode == 0 and re.search(r"^      checks:$", p.stdout, re.M) is not None
 
 
-def checks_moved(here: Path, at: str) -> bool:
-    """Whether the checks job would refuse this head merged onto main: merge-main.sh judges the
-    merge tree's checks.yml against the head's own and refuses when they differ, which a head that
-    never had main's newest checks.yml always does — but only after the run has waited on the pool
-    (#13096). The merge is made here in memory against a just-fetched main, as the job makes it, so
-    a head whose own checks.yml change main never touched still passes: the merge keeps the head's.
-    A head that does not merge, or a git that does not answer, is left for the job's own refusal."""
+def merge_refusal(here: Path, at: str) -> str | None:
+    """Why the checks job would refuse this head merged onto main, or None. merge-main.sh, the step
+    that job runs, answers it in --judge mode against a just-fetched main, so the dispatch and the job
+    share one judgment and a run the job would refuse never waits on the pool (#13096). The script is
+    main's, so a head branched before --judge is judged too. What the script could not judge, or a
+    git that does not answer, is left for the job's own refusal."""
     try:
         subprocess.run(["git", "-C", str(here), "fetch", "--quiet", "origin",
                         "+refs/heads/main:refs/remotes/origin/main"],
                        capture_output=True, text=True, timeout=60)
+        script = subprocess.run(["git", "-C", str(here), "show", "refs/remotes/origin/main:.github/scripts/merge-main.sh"],
+                                capture_output=True, text=True, timeout=10)
+        if script.returncode != 0:
+            return None
+        judged = subprocess.run(["bash", "-s", "--", "--judge", at, "refs/remotes/origin/main"], input=script.stdout,
+                                cwd=here, capture_output=True, text=True, timeout=60)
     except subprocess.TimeoutExpired:
-        pass
-    merged = subprocess.run(["git", "-C", str(here), "merge-tree", "--write-tree",
-                             "refs/remotes/origin/main", at],
-                            capture_output=True, text=True, timeout=30)
-    lines = merged.stdout.splitlines() if merged.returncode == 0 else []
-    if not lines:
-        return False
-    diff = subprocess.run(["git", "-C", str(here), "diff", "--quiet", at, lines[0].strip(),
-                           "--", ".github/workflows/checks.yml"],
-                          capture_output=True, timeout=10)
-    return diff.returncode == 1
+        return None
+    if judged.returncode != 1:
+        return None
+    said = [line.split("::", 2)[2] for line in judged.stdout.splitlines() if line.startswith("::error ") and line.count("::") >= 2]
+    return "; ".join(said) or "merge-main.sh refused it"
 
 
 # A keyed send's dispatch record outlives its answer by a week: long enough for every retry, short
@@ -487,10 +486,10 @@ def run(ws: Path, here: Path, repo: str, session: str, flags, picked: dict, retr
                 print(f"not dispatched: {at[:12]}'s {WORKFLOW} predates the checks a merge scope runs: merge "
                       "origin/main into the branch, push, carry the pass to that head, then dispatch", file=sys.stderr)
                 return 1
-            if checks_moved(here, at):
-                print(f"not dispatched: {at[:12]}'s checks would refuse it merged onto main — main's "
-                      ".github/workflows/checks.yml has moved past the head's: merge origin/main into the "
-                      "branch, push, carry the pass to that head, then dispatch", file=sys.stderr)
+            refused = merge_refusal(here, at)
+            if refused is not None:
+                print(f"not dispatched: {at[:12]}'s checks would refuse it merged onto main — {refused}. Merge "
+                      "origin/main into the branch, push, carry the pass to that head, then dispatch", file=sys.stderr)
                 return 1
             held = review_passed(repo, at)
             if held is not None:

@@ -859,7 +859,9 @@ its pull request resolves, subsumes or advances an issue.
 When you delegate major work, scope its card so it is on the board before its first gate, and name
 the session as its executor. A session may also declare its own card with `declare.py`, without
 asking you; for an issue it has taken with `taking.py` it joins that card and sets its triage, so a
-brief need name only one of the two.
+brief need name only one of the two. In a workspace that has no lanes, which install leaves it
+unless asked for them,
+`<track>` is `off-track`: the board draws the card, and a card declared with no lane is placed the same way.
 
 ```bash
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/card.py" --lease scope <name> <track> [<verb>:<n>[,<n>] ...] triage:<criticality>,<size>

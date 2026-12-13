@@ -951,7 +951,12 @@ def knowledge_index(ws: Path, session: str, psession: str) -> str | None:
     connect that has already bound."""
     import session_routes  # noqa: E402
     _, token = own_enrolment(ws, psession, session)
-    every = session_routes.get("/knowledge/brief", token).get("every") or []
+    try:
+        every = session_routes.get("/knowledge/brief", token).get("every") or []
+    except session_routes.Refused as refused:
+        if refused.code == "no-knowledge-units":  # a workspace with no lanes keeps no knowledge: none, not unread
+            return None
+        raise
     rows = [f"{u['kind']} {u['id']}" + (f": {u['title']}" if u.get("title") else "")
             for u in every if u.get("kind") and u.get("id")]
     keep = []

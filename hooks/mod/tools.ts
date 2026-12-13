@@ -987,7 +987,7 @@ export const TOOLS: ToolTable = {
         },
         "track": {
           "type": "string",
-          "description": "Its lane.",
+          "description": "Its lane, or off-track in a workspace that has no lanes.",
           "word": true
         },
         "anchors": {
