@@ -58,6 +58,9 @@ export function world(on: On, { version = '2.1.290', rounds = [] as Round[], rec
     tools: [] as string[],
     runs: [] as string[][],
     cwds: [] as (string | undefined)[],
+    // Directories removed under the session: a child given one as its working directory fails
+    // before it runs, as the engine's does.
+    gone: new Set<string>(),
     spawns: [] as string[][],
     // The environment each child was given over the host process's own, runs and spawns alike.
     envs: [] as (Record<string, string> | undefined)[],
@@ -240,6 +243,7 @@ export function world(on: On, { version = '2.1.290', rounds = [] as Round[], rec
       w.abortedRuns++
       throw new Error(`2mw2lt: $.process.run(${e.argv[0]}) aborted, the call interrupted`)
     }
+    if (w.gone.has(e.init?.cwd ?? '')) throw new Error(`spawn ${e.argv[0]} ENOENT`)
     w.runs.push([...e.argv])
     w.actions.push(`run:${e.argv.join(' ')}`)
     w.cwds.push(e.init?.cwd)
@@ -305,7 +309,9 @@ export function world(on: On, { version = '2.1.290', rounds = [] as Round[], rec
         || (e.argv.includes('--read-say') && w.readFails) ? 1 : 0
     return { value: { exitCode, stdout: out, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
+  on('fs.exists', async ($, e) => ({ value: !w.gone.has(e.path) }))
   on('process.spawn', async function* ($, e) {
+    if (w.gone.has(e.cwd ?? '')) throw new Error(`spawn ${e.argv[0]} ENOENT`)
     w.spawns.push([...e.argv])
     w.actions.push(`spawn:${e.argv.join(' ')}`)
     w.envs.push(e.env)

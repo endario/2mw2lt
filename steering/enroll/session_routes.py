@@ -1329,8 +1329,12 @@ def _overloaded(host: dict | None) -> str:
     if not host:
         return ""
     said = []
-    if host.get("load_five") is not None and host.get("logical_cores"):
-        said.append(f"load {host['load_five']:.1f}/{host['logical_cores']}")
+    one, five, cores = host.get("load_one"), host.get("load_five"), host.get("logical_cores")
+    if five is not None and cores:
+        if one is not None:
+            said.append(f"load 1m {one:.1f}/{cores}, 5m {five:.1f}/{cores}")
+        else:
+            said.append(f"load {five:.1f}/{cores}")
     if host.get("memory_used") is not None:
         said.append(f"memory {host['memory_used'] * 100:.0f}%")
     return "; host-overloaded: " + ", ".join(said)

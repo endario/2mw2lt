@@ -27,6 +27,7 @@ const BULLETIN = { plugin: '2mw2lt', key: 'bulletin' } as const
 const BULLETINS = { plugin: '2mw2lt', key: 'bulletins' } as const
 const UNSETTLED = { plugin: '2mw2lt', key: 'unsettled' } as const
 const TURN = { plugin: '2mw2lt', key: 'turn' } as const
+const WORKSPACE = { plugin: '2mw2lt', key: 'workspace' } as const
 
 const TOOL = 'mcp__2mw2lt__frames'
 const CHECKPOINT_CALL = 'mcp__2mw2lt__checkpoint'
@@ -159,12 +160,13 @@ const own = (ps: string) => ({ CLAUDE_CODE_SESSION_ID: ps })
 const py = async ($: EngineInterface): Promise<string> => {
   const v = await $.env.get('STEERING_PYTHON')
   if (!v) return 'python3'
-  const r = await $.process.run(['/bin/sh', '-c', 'test -x "$1"', 'sh', v], { cwd: root }).catch(() => undefined)
+  const r = await $.process.run(['/bin/sh', '-c', 'test -x "$1"', 'sh', v], { cwd: (await here($)).cwd }).catch(() => undefined)
   return r?.exitCode === 0 ? v : 'python3'
 }
 
 async function runOwn($: EngineInterface, argv: string[], stdin?: string) {
-  return $.process.run(argv, { cwd: root, env: own(await $.session.id()), ...(stdin !== undefined ? { stdin } : {}) })
+  const at = await here($)
+  return $.process.run(argv, { cwd: at.cwd, env: { ...own(await $.session.id()), ...at.env }, ...(stdin !== undefined ? { stdin } : {}) })
 }
 
 async function writeProofAtomic($: EngineInterface, path: string, raw: string): Promise<void> {
@@ -180,6 +182,8 @@ async function claimPath($: EngineInterface, id: string): Promise<string> {
   const r = await runOwn($, [await py($), script($, 'hold.py'), '--claim-path', id])
   const path = r.exitCode === 0 ? r.stdout.trim() : ''
   if (path) claimed = { id, path }
+  const workspace = workspaceOf()
+  if (workspace) await $.state.set(WORKSPACE, workspace)
   return path
 }
 
@@ -1132,9 +1136,19 @@ async function sessionOf($: EngineInterface, session?: string): Promise<string |
 
 // Module variables start over on a reload, and so does everything they hold: the reload kills
 // the child and drops the timers, and `session.start` runs again. Facts that must survive a
-// reload are in `$.state`. `root` is the session's root, where every client runs so that Python
-// resolves the workspace itself; it is set only above the version floor.
+// reload are in `$.state`. `root` is the session's root, where every client runs while it stands so
+// that Python resolves the workspace itself; it is set only above the version floor.
 let root = ''
+// Where the children run: the root, and once it is gone the workspace the claim is in, kept in
+// `$.state` for a reload, which asks for the claim again. A child given a working directory that no
+// longer exists fails before it runs, and the clients anchor on CLAUDE_PROJECT_DIR before their
+// working directory, so a session that removed the worktree it stood in, as a finished card asks,
+// read no frame again (#13075).
+const here = async ($: EngineInterface): Promise<{ cwd: string; env?: Record<string, string> }> => {
+  if (await $.fs.exists(root).catch(() => true)) return { cwd: root }
+  const workspace = workspaceOf() ?? (await $.state.get(WORKSPACE)).value
+  return workspace ? { cwd: workspace, env: { CLAUDE_PROJECT_DIR: workspace } } : { cwd: root }
+}
 let claimed: { id: string; path: string } | undefined
 let version = ''
 let generation = 0
@@ -1390,10 +1404,11 @@ async function holdPolled($: EngineInterface, ps: string, session: string, gen: 
 // child names the session coordination admitted where the enrolment reconciled a retained name
 // (#5661), so the loop answers by the admitted name from the next arm on.
 async function holdChild($: EngineInterface, ps: string, session: string, gen: number): Promise<Ended> {
+  const at = await here($)
   const held = $.process.spawn({
     argv: [await py($), script($, 'hold.py'), '--wake', 'plugin', '--provider', 'claude', '--provider-session', ps, session],
-    cwd: root,
-    env: own(ps),
+    cwd: at.cwd,
+    env: { ...own(ps), ...at.env },
   })
   child = held
   let buffer = ''

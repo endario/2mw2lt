@@ -740,6 +740,45 @@ test('every child and client the module runs is its own version\'s, never the la
   for (const cwd of w.cwds) expect(cwd).toBe(ROOT)
 })
 
+// What the session below keeps for a reload: the next test is a fresh module instance, a reload's
+// own state, that starts from it.
+let kept: unknown
+test('a session whose worktree was removed still reads its frames, its children run from the workspace', async ($, on) => {
+  const w = world(on, {
+    rounds: [{ lines: [line('e1', 'envelope', true)], code: 0 }, { lines: [], code: 0, hold: never }],
+    recording: 'data: {"kind":"envelope","id":"e1","ulid":"01JENV"}\n',
+  })
+  await begin($)
+  await w.clock.settle()
+  await w.clock.advance(5_000)
+  expect(w.cwds).toContain(ROOT)                          // while it stands, the root is where they run
+  kept = w.state.get('workspace')
+  expect(kept).toBe('/ws')                                // and the workspace is kept for a reload
+  const [runs, cwds, envs] = [w.runs.length, w.cwds.length, w.envs.length]
+  w.gone.add(ROOT)
+  const got = await $.tool.call({ tool: TOOL } as never) as { result?: string }
+  expect(got.result).toContain('"ulid":"01JENV"')
+  expect(got.result).not.toContain('was not reported')
+  expect(w.runs.slice(runs)).toContainEqual(['python3', `${w.root}/steering/enroll/ack.py`, 's1', '01JENV'])
+  expect(w.cwds.length).toBeGreaterThan(cwds)
+  for (const cwd of w.cwds.slice(cwds)) expect(cwd).toBe('/ws')
+  // The clients anchor on CLAUDE_PROJECT_DIR before their working directory: it names the workspace too.
+  for (const env of w.envs.slice(envs)) expect(env?.CLAUDE_PROJECT_DIR).toBe('/ws')
+})
+
+test('a reload after the worktree was removed finds its claim from the workspace it kept', async ($, on) => {
+  const w = world(on, { rounds: [{ lines: [], code: 0, hold: never }] })
+  w.state.set('workspace', kept)
+  w.gone.add(ROOT)
+  await begin($)
+  await w.clock.settle()
+  expect(w.runs[0]).toEqual(['python3', `${w.root}/steering/enroll/hold.py`, '--claim-path', 'ps-1'])
+  expect(w.writes.map(x => x.path)).toContain(CLAIM_PATH)
+  expect(w.spawns.map(argv => argv.slice(1, 3))).toEqual([[`${w.root}/steering/enroll/hold.py`, '--wake']])
+  for (const cwd of w.cwds) expect(cwd).toBe('/ws')
+  for (const env of w.envs) expect(env?.CLAUDE_PROJECT_DIR).toBe('/ws')
+})
+
 test('below the version floor nothing registers', async ($, on) => {
   const w = world(on, { version: '2.1.242', rounds: [{ lines: [line('f1', 'say', true)], code: 0, hold: never }] })
   await begin($)

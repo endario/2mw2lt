@@ -3525,10 +3525,14 @@ CIPoolDTO = typing.TypedDict("CIPoolDTO", {
     "hosts": "typing.NotRequired[list[CIHostDTO] | None]",
 })
 
-# CIHostDTO is one host lending a scale set's class:
+# CIHostDTO is one host lending a scale set's class, linked or not, or one that lends it no more and
+# whose runners ran the set's jobs (documentation/ci/runner-one-click/design.md §1.3):
 # Host is its host place, as the machines read names it; Refused is the check that passes its next
-# runner over, absent while it has room; Slots and Live are its ci.slots and the team's runners not
-# ended on it; Recent is the last jobs runners placed on it ran, newest first.
+# runner over, absent while it has room — agent-unlinked for a lending host whose agent is not linked,
+# ci-not-lent for one kept only for its recent jobs; Slots and Live are its ci.slots and the team's
+# runners not ended on it; Recent is the last jobs runners placed on it ran, newest first; State is its
+# liveness as the machines read folds it, Since when it was last heard while it is not online, absent
+# where it was not read.
 CIHostDTO = typing.TypedDict("CIHostDTO", {
     "host": "str",
     "name": "typing.NotRequired[str]",
@@ -3536,6 +3540,7 @@ CIHostDTO = typing.TypedDict("CIHostDTO", {
     "slots": "int",
     "live": "int",
     "recent": "list[CIJobDTO] | None",
+    "state": "typing.NotRequired[MachineState | None]",
 })
 
 # CICapacityDTO is a pool's runners busy of those seen, and for a scale set the slots its lent hosts
@@ -5176,10 +5181,12 @@ LaunchAttempt = typing.TypedDict("LaunchAttempt", {
     "settled": "str | None",
 })
 
-# HostOverloaded is a host's measured load as its placement judged it overloaded: its five-minute
-# load over its logical cores, and the share of its memory in use; a figure the host did not report
-# fresh is absent.
+# HostOverloaded is a host's measured load as its placement judged it overloaded: its one- and
+# five-minute loads over its logical cores — the higher of the two judged it, so a burst shows as
+# the one-minute figure — and the share of its memory in use; a figure the host did not report
+# fresh, or a record from before the one-minute load was judged, is absent.
 HostOverloaded = typing.TypedDict("HostOverloaded", {
+    "load_one": "typing.NotRequired[float | None]",
     "load_five": "typing.NotRequired[float | None]",
     "logical_cores": "typing.NotRequired[int | None]",
     "memory_used": "typing.NotRequired[float | None]",
@@ -7372,6 +7379,16 @@ ReleaseDTO = typing.TypedDict("ReleaseDTO", {
     "moved_from": "list[str] | None",
     "range": "ReleaseRangeDTO",
     "deployed": "list[ReleaseDeploymentDTO] | None",
+    "deploying": "typing.NotRequired[ReleaseDeployingDTO | None]",
+})
+
+# ReleaseDeployingDTO is a release's step in the host's deploy: `rehearsing` or `activating` while the
+# pass is in it, `served` once production serves it, `failed` with the pass's own Reason when its
+# attempt failed. At is when the step began, absent when the record does not say.
+ReleaseDeployingDTO = typing.TypedDict("ReleaseDeployingDTO", {
+    "step": "str",
+    "at": "typing.NotRequired[str | None]",
+    "reason": "typing.NotRequired[str]",
 })
 
 # ReleaseDeploymentDTO is an environment a release reached: when the first succeeded deployment
