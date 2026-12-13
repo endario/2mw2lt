@@ -25,7 +25,7 @@ sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
 from local_workspace import (KEY_HEADER, LOCAL_READ_SECONDS, LocalReadTimeout, agent_auth, agent_port,  # noqa: E402
                              hooks_root, local_read, origin_slug, required_workspace_root, workspace_header)
-from ack import provider_ids, token_path, valid_token  # noqa: E402
+from ack import provider_ids, remove, token_path, valid_token  # noqa: E402
 from dataclasses import dataclass  # noqa: E402
 from bind import Refused, Unclaimed, bind, incarnation, incarnation_of, pid_arg, records  # noqa: E402
 import machine_harness as harness_mod  # noqa: E402
@@ -204,8 +204,12 @@ def reconciled(ws: Path, psession: str, pid: int | None,
     for name, rec in mine:
         answer, rid = bind(name, rec.get("token"), psession, pid, h.provider, ws)
         if answer.startswith("bound:"):
-            for other in (n for n, _ in mine if n != name):
-                token_path(ws, other).unlink(missing_ok=True)
+            for other, held in ((n, r) for n, r in mine if n != name):
+                try:
+                    remove(ws, other, held.get("token"))
+                except OSError as why:
+                    print(f"connect: the retained record of {other} at {token_path(ws, other)} was not removed: "
+                          f"{why.strerror}", file=sys.stderr)
             return name, answer, rid, psession
         if not any(why in answer for why in STALE):
             return None
@@ -383,14 +387,17 @@ def head(project: Path | None = None) -> str:
 
 
 def enrol(ws: Path, session: str, account: str, doing: str, psession: str,
-          h: harness_mod.Harness, project: Path | None = None, rid: str | None = None) -> str:
+          h: harness_mod.Harness, project: Path | None = None, rid: str | None = None,
+          seen=...) -> str:
     import door  # noqa: E402
     import session_routes  # noqa: E402
     # Go takes the name and the incarnation; account, branch and work are not enrolment's
     # (go-c5-session-client-design.md, "What C5 does not build").
     rid = rid or incarnation(psession, None, h.provider)[1]
     try:
-        return session_routes.enrol(ws, session, h.provider, psession, rid)["credential"]
+        # `seen` is the stored token this enrolment was decided on (session_routes.enrol); unset, it is read there.
+        return session_routes.enrol(ws, session, h.provider, psession, rid,
+                                    *(() if seen is ... else (seen,)))["credential"]
     except session_routes.Refused as e:
         door.record("connect-enrol-refused", str(e), ws)
         raise Refused(session_routes.reconnect(e, session=session)) from None
@@ -493,9 +500,10 @@ def connect(ws: Path, session: str | None, account: str, doing: str,
         # is still the source's, and its standing token binds the incarnation of the harness the session
         # left, so the target enrols instead.
         session, source = rehome
-        held = (known.get(session) or {}).get("provider_session")
+        held, held_token = (known.get(session) or {}).get("provider_session"), (known.get(session) or {}).get("token")
         if held == source and held != psession:
-            token = enrol(ws, session, account, doing, psession, h, project, rid)
+            token = enrol(ws, session, account, doing, psession, h, project, rid,
+                          None if session_routes.pending(ws, session, h.provider, psession) else held_token)
             return session, *bind(session, token, psession, pid, h.provider, ws), psession
         if held != psession:
             why = f"{session} is not the session {source} ran as ({held or 'no enrolment'}): a rehome connects under the name it moves"
@@ -516,16 +524,17 @@ def connect(ws: Path, session: str | None, account: str, doing: str,
         why = f"{session} is another session's enrollment ({minted_for}): pass a name of your own"
         door.record("connect-session-other", why, ws)
         raise Refused(why)
-    token = rec.get("token")
-    if session_routes.pending(ws, session):
+    token = decided = rec.get("token")
+    if session_routes.pending(ws, session, h.provider, psession):
         # An enrolment sent and not settled, a rotation's among them, is recovered before the
         # standing token is used: that token is the one the enrolment was made to end.
-        token = None
+        token = decided = None
     if token is not None:
         answer, rid = bind(session, token, psession, pid, h.provider, ws)
         if not any(why in answer for why in STALE):
             return session, answer, rid, psession
-    token = enrol(ws, session, account, doing, psession, h, project, rid)
+    # The token this decision was made on: one this conversation's other process stores meanwhile is taken.
+    token = enrol(ws, session, account, doing, psession, h, project, rid, decided)
     return session, *bind(session, token, psession, pid, h.provider, ws), psession
 
 

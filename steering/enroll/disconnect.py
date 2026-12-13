@@ -14,7 +14,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
 from local_workspace import required_workspace_root  # noqa: E402
-from ack import token_path  # noqa: E402
+from ack import remove  # noqa: E402
 from bind import records  # noqa: E402
 from verb_help import current_args, error, help_requested, script_help  # noqa: E402
 
@@ -65,7 +65,9 @@ def main(argv: list[str]) -> int:
     failed = not answer.startswith("detached:")
     if not failed:
         try:
-            token_path(ws, session).unlink(missing_ok=True)  # the token died with the epoch
+            # The token died with the epoch; an enrolment stored under the name since then stays.
+            if not remove(ws, session, known[session]["token"]):
+                print(f"{session}: a newer enrolment stored under its name meanwhile stays", file=sys.stderr)
         except OSError as why:
             # A caged session reads its record and may not remove it; anything else is a failure.
             caged = why.errno in (errno.EPERM, errno.EACCES, errno.EROFS, errno.EBUSY)

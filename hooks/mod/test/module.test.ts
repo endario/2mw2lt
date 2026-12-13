@@ -1,5 +1,5 @@
 import type { On } from 'claude-code'
-import { register } from '../register'
+import { register, WAITS } from '../register'
 import { test, expect } from 'claude-code/testing'
 import { lines, atLeast, pick, invokes, retryDelay, lifecycle, nextSeat, asksSeat, seatCall, seatSchema, entryRefusal, framesEntry, obsoleteSeatRefusal, resendId, capBulletin, sectionRevision, stampFramesResult, POINTER, CHECKPOINT, SEAT_SECTION, BULLETIN_SECTION } from '../frames'
 import { world, line, begin, never, MESSAGE, TOOL, FRAME_PATH, CLAIM_PATH, ROOT, AGENT } from './world'
@@ -285,11 +285,14 @@ test('a failed envelope acknowledgement still returns the envelope, and is sent 
   expect(w.state.get('unsettled')).toEqual([])
 })
 
+// Each wait a frames call keeps is its client's chain of reads, armed for that client alone (#13123):
+// a world that advances past it carries its agent, or the surface poll's retries cost the advance.
 test('a stalled receipt returns its frame and remains owed', async ($, on) => {
   let emit!: () => void
   const w = world(on, {
     rounds: [{ lines: [line('e1', 'envelope', true), new Promise<void>(r => { emit = r }), line('e2', 'say', true)], code: 0, hold: never }],
     recording: 'data: {"kind":"envelope","id":"e1","ulid":"01JENV"}\n',
+    agent: true,
   })
   await begin($)
   await w.clock.settle()
@@ -301,10 +304,13 @@ test('a stalled receipt returns its frame and remains owed', async ($, on) => {
   }
   const call = $.tool.call({ tool: TOOL } as never)
   await entered
-  await w.clock.advance(60_000)
+  await w.clock.advance(WAITS.CLIENT_MS - 1)
+  // One millisecond inside its wait: the debt is recorded and nothing let go, as before the guard fires.
+  expect(w.state.get('unsettled')).toEqual([{ ulid: '01JENV', tries: 0 }])
+  await w.clock.advance(2)
   const got = await call
   expect((got as { result: string }).result).toContain('01JENV')
-  expect((got as { result: string }).result).toContain('timed out')
+  expect((got as { result: string }).result).toContain(`ack.py 01JENV timed out after ${WAITS.CLIENT_MS}ms`)
   expect(w.state.get('unsettled')).toEqual([{ ulid: '01JENV', tries: 1 }])
   expect(w.state.get('pending')).toEqual([])
   expect(w.state.get('pointed')).toBe(false)
@@ -318,6 +324,7 @@ test('a stalled foreground proof returns frames and keeps them pending', async (
   const w = world(on, {
     rounds: [{ lines: [line('e1', 'envelope', true)], code: 0, hold: never }],
     recording: 'data: {"kind":"envelope","id":"e1","ulid":"01JENV"}\n',
+    agent: true,
   })
   await begin($)
   await w.clock.settle()
@@ -328,14 +335,93 @@ test('a stalled foreground proof returns frames and keeps them pending', async (
   w.wireStarted = started
   const call = $.tool.call({ tool: TOOL } as never)
   await entered
-  await w.clock.advance(60_000)
+  await w.clock.advance(WAITS.CLIENT_MS + 1)
   const got = await call
   expect((got as { result: string }).result).toContain('01JENV')
-  expect((got as { result: string }).result).toContain('foreground frame read timed out')
+  expect((got as { result: string }).result).toContain(`foreground frame read timed out after ${WAITS.CLIENT_MS}ms`)
   expect(w.state.get('pending')).toEqual(['e1'])
   expect(w.state.get('pointed')).toBe(false)
   expect(ack(w)).toEqual([])
   release()
+})
+
+// The engine rejects a run still going at the timeout it was given, 30 s when none is (#13123): each
+// client of the frames stream is given its chain of reads instead.
+// An envelope and a say, so that both receipts are asked for: ack.py for the one, hold.py --read-say
+// for the other.
+test('each client the frames call runs is given its chain of reads as its timeout', async ($, on) => {
+  const w = world(on, {
+    rounds: [{ lines: [line('e1', 'envelope', true), line('f1', 'say', true)], code: 0, hold: never }],
+    recording: 'data: {"kind":"envelope","id":"e1","ulid":"01JENV"}\ndata: {"kind":"say","id":"f1"}\n',
+  })
+  await begin($)
+  await w.clock.settle()
+  await $.tool.call({ tool: TOOL } as never)
+  const given = (client: (argv: string[]) => boolean) => w.runs.filter(client).map(argv => w.timeouts[w.runs.indexOf(argv)])
+  expect(given(argv => argv.includes('--frame-path'))).toEqual([WAITS.PATH_MS])
+  expect(given(argv => argv.includes('--session-of'))).toEqual([WAITS.PATH_MS])
+  expect(given(argv => argv.includes('--claim-path'))).toEqual([WAITS.PATH_MS])
+  expect(given(argv => argv.some(a => a.endsWith('/lease.py')))).toEqual([WAITS.CLIENT_MS])
+  expect(given(argv => argv.some(a => a.endsWith('/ack.py')))).toEqual([WAITS.CLIENT_MS])
+  expect(given(argv => argv.includes('--read-say'))).toEqual([WAITS.CLIENT_MS])
+})
+
+// A run that did not finish carries the engine's reason after it: its words for a rejection are the
+// engine's own (the kit's test engine says only that no implementation answered).
+
+// A run the engine cut is said like one that timed out, and what it was sent for is sent again: it is
+// never thrown out of the handler, which would leave the call to whatever stands beneath the hook.
+test('a receipt the engine cut is reported, and is sent again on the next call', async ($, on) => {
+  const w = world(on, {
+    engineCuts: true,
+    rounds: [{ lines: [line('e1', 'envelope', true)], code: 0, hold: never }],
+    recording: 'data: {"kind":"envelope","id":"e1","ulid":"01JENV"}\n',
+    agent: true,
+  })
+  await begin($)
+  await w.clock.settle()
+  let started!: () => void
+  const entered = new Promise<void>(r => { started = r })
+  w.wireStarted = () => {                 // the foreground proof passes; the receipt is the run held
+    w.wireStarted = () => { w.wireGate = new Promise<void>(() => {}); started() }
+  }
+  const call = $.tool.call({ tool: TOOL } as never)
+  await entered
+  await w.clock.advance(WAITS.CLIENT_MS + 1)
+  const got = (await call as { result: string }).result
+  expect(got).toContain('{"kind":"envelope","id":"e1","ulid":"01JENV"}')
+  expect(got).toMatch(/ack\.py 01JENV did not finish \([^\n]+\)/)
+  expect(w.state.get('unsettled')).toEqual([{ ulid: '01JENV', tries: 1 }])
+  expect(w.state.get('pending')).toEqual([])
+  expect(w.state.get('pointed')).toBe(false)
+  w.wireStarted = w.wireGate = undefined        // the next call's receipt runs free
+  const again = await $.tool.call({ tool: TOOL } as never)
+  expect(w.state.get('unsettled')).toEqual([])
+  expect(ack(w)).toEqual(['01JENV', '01JENV'])
+  expect((again as { result: string }).result).toBe(stamped('Nothing is waiting.'))
+})
+
+test('a foreground proof the engine cut keeps the frames pending, and the call is answered', async ($, on) => {
+  const w = world(on, {
+    engineCuts: true,
+    rounds: [{ lines: [line('e1', 'envelope', true)], code: 0, hold: never }],
+    recording: 'data: {"kind":"envelope","id":"e1","ulid":"01JENV"}\n',
+    agent: true,
+  })
+  await begin($)
+  await w.clock.settle()
+  let started!: () => void
+  const entered = new Promise<void>(r => { started = r })
+  w.wireGate = new Promise<void>(() => {})
+  w.wireStarted = started
+  const call = $.tool.call({ tool: TOOL } as never)
+  await entered
+  await w.clock.advance(WAITS.CLIENT_MS + 1)
+  const got = await call
+  expect((got as { deny?: string }).deny).toMatch(/^refused: foreground frame read: foreground frame read did not finish \([^\n]+\)\n\n2mw2lt frames result \{"claim":"ps-1"\}$/)
+  expect(w.state.get('pending')).toEqual(['e1'])
+  expect(w.state.get('pointed')).toBe(false)
+  expect(ack(w)).toEqual([])
 })
 
 test('a frames call returns when the pending lock stalls', async ($, on) => {
@@ -352,10 +438,10 @@ test('a frames call returns when the pending lock stalls', async ($, on) => {
   await w.clock.settle()
   const call = $.tool.call({ tool: TOOL } as never)
   await w.clock.settle()
-  await w.clock.advance(60_000)
+  await w.clock.advance(WAITS.PATH_MS + 1)
   await w.clock.settle()
-  await w.clock.advance(60_000)
-  expect((await call as { result: string }).result).toContain('pending lock timed out')
+  await w.clock.advance(30_001)               // the cleanup keeps a budget of its own
+  expect((await call as { result: string }).result).toContain(`pending lock timed out after ${WAITS.PATH_MS}ms`)
   release()
   await w.clock.settle()
   expect(w.state.get('pending')).toEqual(['e1'])
@@ -365,6 +451,7 @@ test('a repeatedly stalled receipt is let go after its tries', async ($, on) => 
   const w = world(on, {
     rounds: [{ lines: [line('e1', 'envelope', true)], code: 0, hold: never }],
     recording: 'data: {"kind":"envelope","id":"e1","ulid":"01JENV"}\n',
+    agent: true,
   })
   await begin($)
   await w.clock.settle()
@@ -378,7 +465,7 @@ test('a repeatedly stalled receipt is let go after its tries', async ($, on) => 
     }
     const call = $.tool.call({ tool: TOOL } as never)
     await entered
-    await w.clock.advance(60_000)
+    await w.clock.advance(WAITS.CLIENT_MS + 1)
     await call
     release()
     w.wireGate = undefined
@@ -1328,6 +1415,54 @@ test('a pending frame the recording does not hold yet stays pending', async ($, 
   expect((early as { result: unknown }).result).toBe(stamped('Nothing is waiting.'))
   expect((later as { result: unknown }).result).toBe(stamped('{"kind":"say","id":"f1","text":"hi"}'))
   expect(w.submits).toEqual([POINTER])          // a frame still missing does not wake the session again
+})
+
+// The recording's path is a local read too, and a busy host may not answer it (#13123). Read as an
+// empty recording, it had the tool say "Nothing is waiting." over frames still pending and spend
+// their pointer. The client's words go with the frames instead, and nothing is read or acknowledged.
+test('a recording path the host did not answer is said so, and the frames stay pending', async ($, on) => {
+  const w = world(on, {
+    rounds: [{ lines: [line('e1', 'envelope', true)], code: 0, hold: never }],
+    // Read, this recording would be acknowledged and proved: neither may happen.
+    recording: 'data: {"kind":"envelope","id":"e1","ulid":"01JENV"}\n',
+  })
+  const busy = 'the workspace lookup from /ws/checkout took longer than 30s; the machine is busy, so run it again'
+  w.framePath = { code: 1, stderr: `${busy}\n` }
+  await begin($)
+  await w.clock.settle()
+  const got = await $.tool.call({ tool: TOOL } as never)
+  expect((got as { result: string }).result).toBe(stamped(`The waiting frames could not be read (hold.py --frame-path exited 1: ${busy}); call frames again.`))
+  expect(w.state.get('pending')).toEqual(['e1'])
+  expect(w.state.get('read')).toBeUndefined()
+  expect(ack(w)).toEqual([])
+  expect(w.stdins).toEqual([])
+  expect(w.state.get('pointed')).toBe(false)
+  await w.clock.advance(2_000)
+  expect(w.submits).toEqual([POINTER])          // not sent again into the same unanswered read
+  w.framePath = { code: 0, stderr: '' }
+  const again = await $.tool.call({ tool: TOOL } as never)
+  expect((again as { result: string }).result).toBe(stamped('{"kind":"envelope","id":"e1","ulid":"01JENV"}'))
+  expect(ack(w)).toEqual(['01JENV'])
+  expect(w.state.get('pending')).toEqual([])
+})
+
+test('a recording path read that said nothing, or whose client broke, is an unanswered read too', async ($, on) => {
+  const w = world(on, {
+    rounds: [{ lines: [line('f1', 'say', true)], code: 0, hold: never }],
+    // Read, the say would be receipted: it must not be.
+    recording: 'data: {"kind":"say","id":"f1"}\n',
+  })
+  await begin($)
+  await w.clock.settle()
+  const said = async () => ((await $.tool.call({ tool: TOOL } as never)) as { result: string }).result
+  w.framePath = { code: 1, stderr: '  \n' }
+  expect(await said()).toBe(stamped('The waiting frames could not be read (hold.py --frame-path exited 1); call frames again.'))
+  // A run the engine broke carries the kit's own words for it, which are not this module's to pin.
+  w.runAborted = true
+  expect(await said()).toMatch(/^The waiting frames could not be read \(hold\.py --frame-path broke: [^\n]+\); call frames again\.\n\n2mw2lt frames result \{"claim":"ps-1"\}$/)
+  w.runAborted = false
+  expect(w.state.get('pending')).toEqual(['f1'])
+  expect(w.runs.filter(argv => argv.includes('--read-say'))).toEqual([])
 })
 
 // A subagent's command is its own: a connect or a disconnect it runs never stops, restarts or clears the

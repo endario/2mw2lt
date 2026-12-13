@@ -365,7 +365,7 @@ user cannot enter the lending login's home, installs uv, Python, the Claude CLI 
 its home, runs the machine-only install as that user, and writes the boot job. It then lays the CI kit
 as root, dormant until CI is turned on at the console: its own user `_2mw2lt_cihost`, a
 `2mw2lt-ci` directory in the Mac's shared folder and the `com.2mw2lt.ci-host` LaunchDaemon.
-Hand-back leaves the kit; `sudo 2mw2lt-ci/bin/2mw2lt ci-setup --remove` from that shared folder removes it. A run again resumes. Two things stay the person's:
+Hand-back removes the kit with the current release's remover once the platform lets the Mac go, and keeps it while another login's agent still uses it. A run again resumes. Two things stay the person's:
 
 - the console page and code the install prints: give them to the team's owner, who approves at
   their own desk;

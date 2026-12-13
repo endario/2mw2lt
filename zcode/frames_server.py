@@ -33,7 +33,7 @@ import atomic_file  # noqa: E402
 import holder  # noqa: E402
 import mcp_stdio  # noqa: E402
 import zcode_binding  # noqa: E402
-from local_workspace import LOCAL_READ_SECONDS, LocalReadTimeout, workspace_root  # noqa: E402
+from local_workspace import LOCAL_READ_SECONDS, LocalReadTimeout, client_seconds, workspace_root  # noqa: E402
 
 KEEP_S = 2.0          # the keeper's cadence: the connect watch and the stopped check
 SESSION_S = 30.0      # how often a held session is asked it is still the enrolled one
@@ -52,13 +52,39 @@ TOOLS = [{
 }]
 
 
-CLIENT_SECONDS = 2 * LOCAL_READ_SECONDS + 40.0
+# What a frames call is given. ZCode bounds a tool call at 30 s where the plugin's manifest names no
+# `timeoutMs` for its server (measured 2026-12-13 on zcode-4.1.2-52; .zcode-plugin/plugin.json names none,
+# which client_read_chains_test.py reads back), and a reply that lands after it is dropped: the model never
+# reads it, while this server would settle what it returned, acknowledging frames the session has not
+# seen (#13123). So a client run inside a call gets what the call has left, less what the reply's own way
+# back needs, and a read that outlasts it is refused in words, the frames still pending.
+TOOL_SECONDS = 30.0
+CALL_MARGIN_S = 5.0
+CALL_SECONDS = TOOL_SECONDS - CALL_MARGIN_S
+# What a client run after the reply is given — a receipt, the seat read — sized from the longest chain a
+# client makes before it answers (client_read_chains_test.py counts it from the clients): lease.py's
+# under zcode, its binding resolved three times over — each a walk of the process table from the client
+# up through this server, which ran it, to the runtime, a `ps` read a hop on macOS, nine in all — with
+# the door read from the workspace at each attempt. The settle runs inline, so the server answers no
+# call while one is this slow.
+CLIENT_SECONDS = client_seconds(lookups=9, walks=9, write=True)
+# How soon after the server comes free a request must be read for it to have been waiting for that: the
+# loop goes straight back to reading, so one already there is read in far less than this, and one that
+# arrives later comes by at least a model's turn. Read later than this, a call waited for none of the
+# last one's settling, however long that took.
+QUEUED_GAP_S = 1.0
+# How long after a settling ended a request read at once is still taken to have been queued behind it.
+# A refusal re-arms the gap for the request read behind it, so a queue drains whole; this ends that,
+# long after any queue of calls — one a call's bound — has drained, and soon enough that a model whose
+# turns stayed under the gap (none measured) is refused a few times after a long settle, never for good.
+QUEUE_DRAIN_S = 5.0
 
 
 def _client(argv: list[str], stdin: str | None = None, timeout: float = CLIENT_SECONDS):
-    """One steering client, run from the workspace the way the module runs them. On a busy host it may wait
-    LOCAL_READ_SECONDS for the workspace and as long again for the door (session_routes), before the write it
-    came for, so this outlasts both reads by forty seconds' work."""
+    """One steering client, run from the workspace the way the module runs them. On a busy host each of
+    its reads may wait LOCAL_READ_SECONDS, so a client that runs once the reply is written — whose chain
+    CLIENT_SECONDS covers — outlasts them all. The default is that chain, a receipt's or the seat read's;
+    a client the keeper waits on names its own, shorter one."""
     return subprocess.run(argv, capture_output=True, text=True, timeout=timeout, input=stdin)
 
 
@@ -97,6 +123,13 @@ class Server:
         self._last_claim = 0.0
         self._last_session_ask = 0.0
         self._last_connect_at: float | None = None
+        # The last call's settling on the clock `handle` reads: how long it took after its reply, and
+        # when it ended. The settle runs inline, so a call the runtime made while it did waited in the
+        # pipe for up to as long again (#13123). What ran before the reply ran inside the call's own
+        # bound, and is none of a later call's wait.
+        self.settled_for = 0.0
+        self.free_at = 0.0
+        self.queued_until = 0.0    # when the last settling's queue is done, however slowly it drained
 
     # -- the ledger and the claim, one holder location -------------------------------
 
@@ -158,8 +191,10 @@ class Server:
 
     def enrolment_name(self) -> str:
         """`hold.py --session-of <psession>`: the enrolment name connect minted, or ''."""
+        # One lookup's chain, not a settle's: the keeper refreshes the claim between its turns, and a
+        # child waited on for longer than holder.FRESH_S would let the claim go stale.
         asked = self.run(["python3", str(ROOT / "steering/enroll/hold.py"), "--session-of",
-                          self.psession])
+                          self.psession], timeout=client_seconds(1))
         if asked.returncode != 0:
             # The client answers success with nothing for a session with no enrolment; anything else is a read
             # that did not answer (a busy host's workspace lookup, say), which '' would read as the enrolment
@@ -359,21 +394,31 @@ class Server:
 
     # -- the frames tool ---------------------------------------------------------------
 
-    def frames(self) -> tuple[str, Callable[[], None] | None]:
+    def frames(self, seconds: float = CLIENT_SECONDS) -> tuple[str, Callable[[], None] | None]:
         """The module's `tool.call` for frames: the pending frames' text, and what settles them
         once that text has been written back: their envelopes acked, their says receipted
         (#7136), the seat read posted. A receipt that does not arrive withholds nothing: the
         receipt is sent again on the next call (#7396), and that call says what was not
-        reported."""
+        reported. `seconds` is what the recording's read may take: a call passes what it has left."""
         with self.lock:
             pending, session, owing = list(self.pending), self.session, list(self.unsettled)
             told, self.unreported = self.unreported, []
         said = f"(not reported after the last frames call: {'; '.join(told)})\n\n" if told else ""
         if not session or not (pending or owing):
             return said + "No steering frame is waiting.", None
+        if seconds <= 0:
+            # Refused before it began: a read started now would be cut by the runtime, its reply dropped.
+            self.log("frames: refused: this call had no time left to read the recording with")
+            return said + "The waiting frames could not be read (this call had no time left); call frames again.", None
         try:
             asked = self.run(["python3", str(ROOT / "steering/enroll/hold.py"),
-                              "--frame-path", session])
+                              "--frame-path", session], timeout=seconds)
+        except subprocess.TimeoutExpired:
+            # Cut here, inside the call, rather than by the runtime after it: the frames stay pending, as
+            # nothing was read.
+            self.log(f"frames: refused: hold.py --frame-path did not finish in the {seconds:.0f} s this call had left")
+            return said + (f"The waiting frames could not be read (hold.py --frame-path did not finish in the "
+                           f"{seconds:.0f} s this call had left); call frames again."), None
         except (subprocess.SubprocessError, OSError) as e:
             # The frames stay pending: nothing was read, so nothing is acknowledged.
             return said + f"The waiting frames could not be read ({type(e).__name__}); call frames again.", None
@@ -498,7 +543,8 @@ def _pick(recording: str, pending: list[str]):
     return "\n".join(out), envelopes, says, found, directives, generation
 
 
-def handle(method: str, params: dict, server: Server) -> dict | mcp_stdio.Reply:
+def handle(method: str, params: dict, server: Server, clock: Callable[[], float] = time.monotonic) -> dict | mcp_stdio.Reply:
+    began = clock()   # the call's bound runs from here: every wait below is taken out of it
     if method == "initialize":
         return mcp_stdio.initialized(params, _version())
     if method == "ping":
@@ -529,8 +575,39 @@ def handle(method: str, params: dict, server: Server) -> dict | mcp_stdio.Reply:
                        "if it keeps refusing")
             return {"content": [{"type": "text", "text": f"refused: this plugin serves no "
                                                         f"zcode session here: {why}"}]}
-        text, settle = server.frames()
-        return mcp_stdio.Reply({"content": [{"type": "text", "text": text}]}, then=settle)
+        # A request read the moment the server came free may have been waiting behind the last call's
+        # settling, for up to as long as that took, and the runtime counted that against this call's
+        # bound already. Nothing is read where no read could land inside what is left; otherwise the
+        # read gets that. A call with nothing to settle leaves none of this to the next one.
+        #
+        # A refusal spends none of the wait: the runtime sends the next call as soon as it drops a
+        # reply, so the requests read behind a refusal were queued behind the same settling, each as
+        # spent as the one before, and each is refused too — the gap is measured again from each
+        # refusal, so a queue drains whole, until QUEUE_DRAIN_S has passed since the settling ended.
+        # Only a call that reads, or that comes after the gap, spends it.
+        queued = began < server.queued_until and began - server.free_at < QUEUED_GAP_S
+        waited = server.settled_for if queued else 0.0
+        if waited >= CALL_SECONDS:
+            why = (f"this call may have waited behind the last one's receipts, which took {waited:.0f} s, "
+                   "longer than the runtime keeps a call open")
+            server.log(f"frames: refused unread: {why}")
+            server.free_at = clock()
+            return {"content": [{"type": "text", "text": f"The waiting frames could not be read ({why}); "
+                                                        "call frames again."}]}
+        server.settled_for = 0.0
+        text, settle = server.frames(seconds=CALL_SECONDS - waited - (clock() - began))
+        server.free_at = clock()      # free until a settle runs, and then once it has
+
+        def settled() -> None:
+            replied = server.free_at
+            try:
+                settle()
+            finally:
+                server.settled_for = clock() - replied
+                server.free_at = clock()
+                server.queued_until = server.free_at + QUEUE_DRAIN_S
+
+        return mcp_stdio.Reply({"content": [{"type": "text", "text": text}]}, then=settled if settle else None)
     raise ValueError(method)
 
 

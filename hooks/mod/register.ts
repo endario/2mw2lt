@@ -43,8 +43,27 @@ const STDERR_TAIL = 2000
 // How many frames calls a receipt that did not arrive is sent again on before it is let go: the
 // daemon keeps an unread frame and wakes the session for it, so a lost one is never silent.
 const RECEIPT_TRIES = 3
-// A hang guard for the whole frames call, not a latency target for any one client.
+// A hang guard for what the frames call keeps of its own — the pending cleanup — and for a session
+// append. A client the call runs has the wait its chain of reads gives it (CLIENT_MS, PATH_MS), not
+// this one.
 const FRAMES_WAIT_MS = 30_000
+// What the frames stream's clients are given, on a host where every local read is slow but answers
+// (#13123): each read may wait LOCAL_READ_SECONDS, so a wait shorter than a client's chain cuts a
+// healthy one, and the engine's own default of 30 s cut every client since. Sized from the chains
+// steering/test/client_read_chains_test.py counts from the clients themselves, and holds these to.
+// One workspace lookup: the file walk, then git where the files do not answer.
+const LOOKUP_MS = 60_000
+// A write with its resends: the resend budget, then the door read again at the last attempt and that
+// attempt's own wait.
+const WRITE_MS = 160_000
+// The walk that names a Claude session, its process's forebears one read each: seventeen `ps` of a
+// second where libproc does not answer them, as on Linux — native reads where it does.
+const ANCESTRY_MS = 17_000
+// hold.py --frame-path, --session-of and --claim-path: one lookup, and no write.
+const PATH_MS = LOOKUP_MS
+// ack.py, hold.py --read-say and lease.py: three lookups at most, the walk for lease.py, then the write.
+const CLIENT_MS = 3 * LOOKUP_MS + ANCESTRY_MS + WRITE_MS
+export const WAITS = { LOOKUP_MS, WRITE_MS, ANCESTRY_MS, PATH_MS, CLIENT_MS } as const
 
 // A restricted ordinary launch publishes no acceptance until the agent has validated its
 // effective-session evidence. Every model-visible ingress waits on that one marker, bounded by the
@@ -164,9 +183,13 @@ const py = async ($: EngineInterface): Promise<string> => {
   return r?.exitCode === 0 ? v : 'python3'
 }
 
-async function runOwn($: EngineInterface, argv: string[], stdin?: string) {
+// A steering client the frames stream runs is given its chain of reads as `timeoutMs`: the engine
+// rejects a run still going at its timeout, 30 s when none is given, and each of a client's reads may
+// wait that long on a loaded host (#13123). Anything else keeps the engine's default.
+async function runOwn($: EngineInterface, argv: string[], stdin?: string, timeoutMs?: number) {
   const at = await here($)
-  return $.process.run(argv, { cwd: at.cwd, env: { ...own(await $.session.id()), ...at.env }, ...(stdin !== undefined ? { stdin } : {}) })
+  return $.process.run(argv, { cwd: at.cwd, env: { ...own(await $.session.id()), ...at.env },
+    ...(stdin !== undefined ? { stdin } : {}), ...(timeoutMs !== undefined ? { timeoutMs } : {}) })
 }
 
 async function writeProofAtomic($: EngineInterface, path: string, raw: string): Promise<void> {
@@ -179,7 +202,7 @@ async function writeProofAtomic($: EngineInterface, path: string, raw: string): 
 // release at `session.end` spends none of its 1.5 s on a child.
 async function claimPath($: EngineInterface, id: string): Promise<string> {
   if (claimed?.id === id) return claimed.path
-  const r = await runOwn($, [await py($), script($, 'hold.py'), '--claim-path', id])
+  const r = await runOwn($, [await py($), script($, 'hold.py'), '--claim-path', id], undefined, PATH_MS)
   const path = r.exitCode === 0 ? r.stdout.trim() : ''
   if (path) claimed = { id, path }
   const workspace = workspaceOf()
@@ -1013,7 +1036,7 @@ async function bulletinRevisions($: EngineInterface): Promise<Map<string, number
   const out = new Map<string, number>()
   const { value: session = '' } = await $.state.get(SESSION)
   if (!root || !session) return out
-  const at = await framePath($, session)
+  const { at } = await framePath($, session)
   if (!at) return out
   const recording = await readRecording($, at)
   for (const raw of recording.split('\n')) {
@@ -1052,7 +1075,7 @@ async function tellBulletins($: EngineInterface) {
   const { value: session = '' } = await $.state.get(SESSION)
   let recording = ''
   if (session) {
-    const at = await framePath($, session)
+    const { at } = await framePath($, session)
     if (at) recording = await readRecording($, at)
   }
   const { bulletins, found } = pick(recording, ids)
@@ -1075,13 +1098,14 @@ async function askHolder($: EngineInterface) {
 
 // One seat verb, through its Python client. A send whose
 // answer was lost goes once more under the id the client printed. A client that did not answer
-// with success is the call's error, in its own words.
-async function runSeatCall($: EngineInterface, call: SeatCall): Promise<{ result: string } | { deny: string }> {
+// with success is the call's error, in its own words. `timeoutMs` is what lease.py's run may take: a
+// seat tool's own call and a frames call's foreground proof each give it the chain of its reads.
+async function runSeatCall($: EngineInterface, call: SeatCall, timeoutMs?: number): Promise<{ result: string } | { deny: string }> {
   const speaker = ['--provider', 'claude', '--provider-session', await $.session.id()]
   if (call.client === 'card') return answer(await runOwn($, [await py($), script($, 'card.py'), '--lease', ...speaker, ...call.argv]))
   const argv = [await py($), script($, 'lease.py'), ...speaker,
     ...(call.client === 'say' ? ['say'] : call.client === 'reply' ? ['post', '/steering/brain/reply'] : ['post', call.path])]
-  return answer(call.client === 'post' ? await runOwn($, argv, call.stdin) : await resending($, argv, call.stdin))
+  return answer(call.client === 'post' ? await runOwn($, argv, call.stdin, timeoutMs) : await resending($, argv, call.stdin, timeoutMs))
 }
 
 const answer = (r: { exitCode: number; stdout: string; stderr: string }): { result: string } | { deny: string } => {
@@ -1089,10 +1113,10 @@ const answer = (r: { exitCode: number; stdout: string; stderr: string }): { resu
   return r.exitCode === 0 ? { result: words } : { deny: words }
 }
 
-async function resending($: EngineInterface, argv: string[], stdin?: string) {
-  const r = await runOwn($, argv, stdin)
+async function resending($: EngineInterface, argv: string[], stdin?: string, timeoutMs?: number) {
+  const r = await runOwn($, argv, stdin, timeoutMs)
   const again = resendId(r.stdout)
-  return again ? runOwn($, [...argv, `--retry=${again}`], stdin) : r
+  return again ? runOwn($, [...argv, `--retry=${again}`], stdin, timeoutMs) : r
 }
 
 // The checkpoint tool's call, through checkpoint.py: the text on stdin as the model gave it, and
@@ -1126,7 +1150,8 @@ async function runCheckpoint($: EngineInterface, args: Record<string, unknown>):
 }
 
 async function sessionOf($: EngineInterface, session?: string): Promise<string | null> {
-  const r = await runOwn($, [await py($), script($, 'hold.py'), '--session-of', await $.session.id(), ...(session ? [session] : [])])
+  const r = await runOwn($, [await py($), script($, 'hold.py'), '--session-of', await $.session.id(), ...(session ? [session] : [])],
+    undefined, PATH_MS)
   if (r.exitCode !== 0) {
     debug($, `2mw2lt: the enrolment lookup exited ${r.exitCode}: ${r.stderr.trim()}`)
     return null
@@ -1207,10 +1232,28 @@ function stop(): string {
   return held
 }
 
-async function framePath($: EngineInterface, session: string): Promise<string> {
-  if (framesPath) return framesPath
-  const at = await runOwn($, [await py($), script($, 'hold.py'), '--frame-path', session]).catch(() => undefined)
-  return at?.exitCode === 0 ? at.stdout.trim() : ''
+// Where a session's frames are recorded: the path, '' when the client names none or did not answer.
+// `unanswered` is why it did not — it exited otherwise than 0, or its run broke — in its own words,
+// and is said in the log for every caller; the frames tool alone answers it to the model.
+type Recording = { at: string; unanswered?: string }
+
+async function framePath($: EngineInterface, session: string): Promise<Recording> {
+  if (framesPath) return { at: framesPath }
+  const what = 'hold.py --frame-path'
+  const unanswered = (why: string): Recording => {
+    debug($, `2mw2lt: the recording's path was not answered: ${why}`)
+    return { at: '', unanswered: why }
+  }
+  const asked = await runOwn($, [await py($), script($, 'hold.py'), '--frame-path', session], undefined, PATH_MS)
+    .then(r => ({ r, broke: undefined }), (err: unknown) => ({ r: undefined, broke: String(err) }))
+  if (asked.r === undefined) return unanswered(`${what} broke: ${asked.broke}`)
+  if (asked.r.exitCode !== 0) {
+    // A busy host's workspace lookup outlasts its wait, and the client exits saying so (#13088).
+    // The tail is kept, as the hold child's is: a traceback's last line is its exception.
+    const said = asked.r.stderr.trim().slice(-STDERR_TAIL)
+    return unanswered(`${what} exited ${asked.r.exitCode}${said ? `: ${said}` : ''}`)
+  }
+  return { at: asked.r.stdout.trim() }
 }
 
 // The hold's poll rides the agent the live view's channel resolved (#7838), whose facts carry what
@@ -1557,11 +1600,11 @@ async function fallBack($: EngineInterface, session: string, missed: string[]) {
     await unpoint($)
     return (await $.state.get(PENDING)).value ?? []
   })
-  const recording = pending.length ? await framePath($, session) : ''
+  const asked = pending.length ? await framePath($, session) : undefined
   const now = await $.clock.now()
   hold = { state: 'stopped', refusal: BYPASS_WHY, remedy: `arm the hold yourself, in the background: ${classicHold(session)}`, arm: true, at: now / 1000 }
   await claim($, true).catch(() => undefined)
-  await tell($, bypassTurn(session, recording, pending))
+  await tell($, bypassTurn(session, asked?.at ?? '', pending))
   const ps = await $.session.id()
   // --ask: a session that cannot read its frames is a blocker the brain owes a turn for, and a
   // say to the brain starts none by default.
@@ -1705,7 +1748,7 @@ export const register: Register = on => {
       if (refused) return { deny: refused }
       const call = seatCall(name, args)
       if ('refused' in call) return { deny: `refused: ${call.refused}` }
-      return runSeatCall($, call)
+      return runSeatCall($, call, CLIENT_MS)
     })
   }
 
@@ -1742,10 +1785,26 @@ export const register: Register = on => {
     const stamped = (text: string) => $.session.id().then(claim => stampFramesResult(text, claim))
     if (!framesEntry(agentId, next.origin.plugin)) return { result: await stamped('Nothing is waiting.') }
     const expired = Symbol('frames deadline')
-    const deadline = $.clock.sleep(FRAMES_WAIT_MS).then(() => expired)
+    // A hang guard for each client the call runs, armed again for each and sized from that client's
+    // chain of reads (#13123): the longest a healthy one takes on a loaded host, so never a latency
+    // target. One wait for the whole call cut every client once each read could wait 30 s.
+    let waitMs = PATH_MS
+    let deadline = $.clock.sleep(waitMs).then(() => expired)
     const bounded = <T>(promise: Promise<T>) => Promise.race([promise, deadline])
+    const forClient = (ms: number) => {
+      waitMs = ms
+      deadline = $.clock.sleep(waitMs).then(() => expired)
+    }
     const reason = (what: string) => {
-      const why = `${what} timed out after ${FRAMES_WAIT_MS}ms`
+      const why = `${what} timed out after ${waitMs}ms`
+      debug($, `2mw2lt: ${why}`)
+      return why
+    }
+    // A run the engine cut, or that broke, is a client that did not finish — said in the result like
+    // one that timed out, never thrown out of the handler: a throw skips the hook, and the call is
+    // answered by whatever stands beneath it, with the frames neither returned nor left owing.
+    const unfinished = (what: string) => (err: unknown) => {
+      const why = `${what} did not finish (${String(err)})`
       debug($, `2mw2lt: ${why}`)
       return why
     }
@@ -1753,7 +1812,7 @@ export const register: Register = on => {
     // If the lock itself is still held, leave the ordered cleanup queued to run when it opens.
     const cleanup = async (work: Promise<void>) => {
       const timedOut = await Promise.race([work.then(() => false), $.clock.sleep(FRAMES_WAIT_MS).then(() => true)])
-      if (timedOut) reason('pending cleanup')
+      if (timedOut) debug($, `2mw2lt: pending cleanup timed out after ${FRAMES_WAIT_MS}ms`)
     }
     // A timed-out waiter must not later enter the critical section and change state.
     const boundedLock = async <T>(work: () => Promise<T>) => {
@@ -1771,13 +1830,23 @@ export const register: Register = on => {
     }
     let recording = ''
     if (session && pending.length) {
-      const at = await framePath($, session)
-      if (at) recording = await readRecording($, at)
+      const asked = await framePath($, session)
+      if (asked.unanswered !== undefined) {
+        // Nothing was read, so nothing may read as found: an empty recording would answer "Nothing
+        // is waiting." over frames that wait still, and spend their pointer (#13123). They stay
+        // pending, as on a refused read, and the session is asked to call again.
+        const why = `The waiting frames could not be read (${asked.unanswered}); call frames again.`
+        await cleanup(refuseFrames($, pending))
+        return { result: await stamped(why) }
+      }
+      if (asked.at) recording = await readRecording($, asked.at)
     }
     const { text, envelopes, says, found, read } = pick(recording, pending)
     if (read.directives.length || read.seatGeneration !== undefined) {
+      forClient(CLIENT_MS)
       const proof = await bounded(runSeatCall($, { client: 'post', path: '/steering/seat/read',
-        stdin: JSON.stringify({ directives: read.directives, ...(read.seatGeneration !== undefined ? { seat_generation: read.seatGeneration } : {}) }) }))
+        stdin: JSON.stringify({ directives: read.directives, ...(read.seatGeneration !== undefined ? { seat_generation: read.seatGeneration } : {}) }) },
+        CLIENT_MS).then(p => p, (err: unknown) => ({ deny: unfinished('foreground frame read')(err) })))
       if (proof === expired) {
         const why = reason('foreground frame read')
         await cleanup(refuseFrames($, pending))
@@ -1805,18 +1874,25 @@ export const register: Register = on => {
     if (receipts.length) await $.state.set(UNSETTLED, receipts)
     for (const [i, r] of receipts.entries()) {
       const what = r.ulid !== undefined ? `ack.py ${r.ulid}` : `hold.py --read-say ${r.say}`
+      forClient(CLIENT_MS)
       const run = await bounded((async () => r.ulid !== undefined
-        ? runOwn($, [await py($), script($, 'ack.py'), session, r.ulid])
-        : runOwn($, [await py($), script($, 'hold.py'), '--read-say', session, r.say ?? '']))())
+        ? runOwn($, [await py($), script($, 'ack.py'), session, r.ulid], undefined, CLIENT_MS)
+        : runOwn($, [await py($), script($, 'hold.py'), '--read-say', session, r.say ?? ''], undefined, CLIENT_MS))()
+        .then(run => ({ run, why: '' }), (err: unknown) => ({ run: undefined, why: unfinished(what)(err) })))
       if (run === expired) {
         ackFailures.push(reason(what))
         if (r.tries + 1 < RECEIPT_TRIES) unsettled.push({ ...r, tries: r.tries + 1 })
         unsettled.push(...receipts.slice(i + 1))
         break
       }
-      if (run.exitCode === 0) continue
-      ackFailures.push(`${what} exited ${run.exitCode}${run.stderr.trim() ? `: ${run.stderr.trim()}` : ''}`)
-      debug($, `2mw2lt: ${what} exited ${run.exitCode}: ${run.stderr.trim()}`)
+      if (run.run === undefined) {
+        ackFailures.push(run.why)
+        if (r.tries + 1 < RECEIPT_TRIES) unsettled.push({ ...r, tries: r.tries + 1 })
+        continue
+      }
+      if (run.run.exitCode === 0) continue
+      ackFailures.push(`${what} exited ${run.run.exitCode}${run.run.stderr.trim() ? `: ${run.run.stderr.trim()}` : ''}`)
+      debug($, `2mw2lt: ${what} exited ${run.run.exitCode}: ${run.run.stderr.trim()}`)
       if (r.tries + 1 < RECEIPT_TRIES) unsettled.push({ ...r, tries: r.tries + 1 })
     }
     if (receipts.length || owing.length) await $.state.set(UNSETTLED, unsettled)

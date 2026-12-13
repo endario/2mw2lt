@@ -167,7 +167,7 @@ def main(argv: list[str]) -> int:
               f" ({minted_for or 'it names no session it was minted for'})", file=sys.stderr); return 1
 
     try:
-        token = enrol(ws, session, acct, doing, psession, h, rid=rid)
+        token = enrol(ws, session, acct, doing, psession, h, rid=rid, seen=known[session].get("token"))
     except Refused as why:
         return connect_recovery(str(why))
     print(f"{session}: rotated, the previous token proves nothing now")

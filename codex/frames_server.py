@@ -36,9 +36,13 @@ import os
 import re
 import sys
 import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
+
+if TYPE_CHECKING:
+    from local_workspace import Budget
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "steering"))
@@ -46,10 +50,20 @@ sys.path.insert(0, str(ROOT / "steering" / "enroll"))
 
 import mcp_stdio  # noqa: E402
 import tools  # noqa: E402
+from local_workspace import LocalReadTimeout  # noqa: E402
 
 READ_TIMEOUT = 20.0
 HUB_TIMEOUT = 10.0
-CLIENT_TIMEOUT = 50.0  # seconds; Codex gives a call 60 (mcp.json's tool_timeout_sec)
+# What the reply's own way back needs out of the bound Codex keeps a call open (mcp.json's
+# tool_timeout_sec, read by `tool_seconds`). A reply that lands after that bound is dropped: for a
+# client that may already have sent, the model would never learn what it answered (#13123).
+CALL_MARGIN_S = 5.0
+# What a refusal's log line is given where the call it is about has spent its own bound — a client that
+# used all that was left — taken out of CALL_MARGIN_S rather than the call's budget. It is one deadline
+# for the line's lookups and its post, and each begins only with what it has left: a lookup's two reads
+# each get the time it began with, so the line ends within twice this — 3 s, inside the margin — and a
+# slow lookup leaves the post none. The line is then not posted.
+LOG_SECONDS = 1.5
 THREAD = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 APP_CONVERSATION = "antigravity.google/conversation_id"
 APP_ROOT_CONVERSATION = "antigravity.google/root_conversation_id"
@@ -88,6 +102,27 @@ def listed(table: dict | None) -> list[dict]:
             *({"name": name, "description": t["description"], "inputSchema": tools.schema(t),
                "annotations": hints(bool(t.get("readOnly")))}
               for kind in ("seat", "timer") for name, t in table[kind].items())]
+
+
+def tool_seconds() -> float:
+    """How long Codex keeps one tool call open: mcp.json's `tool_timeout_sec` for this server. The app
+    starts the same server from mcp_config.json, which names none, so it is held to this bound too."""
+    try:
+        named = json.loads((ROOT / "codex" / "mcp.json").read_text())["mcpServers"]["2mw2lt"]["tool_timeout_sec"]
+        return float(named) if named > CALL_MARGIN_S else 60.0   # the number mcp.json named on 2026-12-13
+    except (OSError, ValueError, KeyError, TypeError):
+        return 60.0
+
+
+def call_budget(began: float) -> Budget:
+    """One call's budget: what Codex keeps the call open less the reply's way back, counted from `began`.
+    Everything the call runs — each workspace lookup, the agent's read, each client — gets what is left
+    (#13123): a client's chain of reads is longer than any call on a host slow enough, and a fixed wait
+    shorter than the call still overran it when two clients ran or a lookup was slow. A read begun with
+    none left, or still running at the end, raises `LocalReadTimeout` in those words."""
+    from local_workspace import Budget
+    return Budget(tool_seconds() - CALL_MARGIN_S,
+                  "this call's own bound would end first, so call the tool again", started=began)
 
 
 class Refused(Exception):
@@ -181,10 +216,16 @@ def subagent(rollout: Path) -> bool:
     return isinstance(source, dict) and "subagent" in source
 
 
-def workspace_of(project: Path) -> Path:
-    from local_workspace import LOCAL_READ_SECONDS, LocalReadTimeout, workspace_root
+def workspace_of(project: Path, budget: Budget | None = None) -> Path:
+    """The workspace `project` is in, its lookup held to what the call (`budget`) has left, or to
+    LOCAL_READ_SECONDS where no call bounds it."""
+    from local_workspace import LOCAL_READ_SECONDS, workspace_root
     try:
-        return workspace_root(project, timeout=LOCAL_READ_SECONDS)
+        seconds = LOCAL_READ_SECONDS if budget is None else budget.left(f"the workspace lookup from {project}")
+    except LocalReadTimeout:
+        raise Busy(f"the workspace lookup from {project} was not begun: {budget.why}") from None
+    try:
+        return workspace_root(project, timeout=seconds)
     except LocalReadTimeout as e:
         # A read that waited says that and nothing about the checkout, or about connecting.
         raise Busy(str(e)) from None
@@ -229,7 +270,7 @@ def hub_of(root: Path, parent: int) -> tuple[int, str]:
                   "cannot ask the app where the conversation runs")
 
 
-def folders_of(conversation: str, root: Path, parent: int) -> list[Path]:
+def folders_of(conversation: str, root: Path, parent: int, timeout: float = HUB_TIMEOUT) -> list[Path]:
     """The folders the app's hub records the conversation in (`workspaceUris`), the ones the app hands
     its hooks as `workspacePaths` and connect.py, run in the conversation, stores its enrolment under.
     It is the one record this server can read: the app keeps no rollout, the server's directory and
@@ -244,7 +285,7 @@ def folders_of(conversation: str, root: Path, parent: int) -> list[Path]:
         data=json.dumps({"conversationId": conversation}).encode(), method="POST",
         headers={"Content-Type": "application/json", "x-codeium-csrf-token": token})
     try:
-        with _opener().open(req, timeout=HUB_TIMEOUT) as r:
+        with _opener().open(req, timeout=timeout) as r:
             answer = json.loads(r.read())
     except urllib.error.HTTPError as e:
         # The hub's message is the app's to word and is never said; its code is.
@@ -271,27 +312,42 @@ def _opener():
     return urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
-def tell_agent(ws: Path, session: str, thread: str, line: str) -> None:
-    """Put a refusal this server made in the agent's own log, beside the agent's refusals."""
-    from local_workspace import agent_request
+def tell_agent(ws: Path, session: str, thread: str, line: str, budget: Budget | None = None) -> None:
+    """Put a refusal this server made in the agent's own log, beside the agent's refusals. The line waits
+    on the call's own time where the call has more than a log line's own, and on that otherwise: a refusal
+    the call's bound caused is logged still, out of the call's margin."""
+    from local_workspace import Budget, agent_request
     try:
-        req = agent_request(ws, "/steering/module/log", {"session": session, "producer": thread, "line": line}, timeout=5)
+        try:
+            seconds = 5.0 if budget is None else budget.left("the agent's log")
+        except LocalReadTimeout:
+            seconds = 0.0             # the call's time is spent: the line's own wait is what it has
+        held = Budget(max(LOG_SECONDS, seconds), "the log line's wait would end first, so it is not posted")
+        req = agent_request(ws, "/steering/module/log", {"session": session, "producer": thread, "line": line},
+                            budget=held)
         if req is not None:
-            _opener().open(req, timeout=5).close()
+            _opener().open(req, timeout=min(5.0, held.left("the agent's log"))).close()
     except Exception:
         pass
 
 
-def ask_agent(ws: Path, session: str, token: str, thread: str) -> dict:
-    """The agent's answer to a read, or Refused with the agent's own reason."""
+def ask_agent(ws: Path, session: str, token: str, thread: str, budget: Budget | None = None) -> dict:
+    """The agent's answer to a read, or Refused with the agent's own reason. Under `budget` the agent's
+    port and key are looked up, and the read waits, for what the call has left: a read begun with none
+    is a Busy one, said as the read's own miss."""
     import urllib.error
     from local_workspace import agent_request
-    req = agent_request(ws, "/steering/codex/frames", {"session": session, "thread": thread}, timeout=5)
+    try:
+        req = agent_request(ws, "/steering/codex/frames", {"session": session, "thread": thread},
+                            timeout=budget.left("the agent's port") if budget is not None else 5, budget=budget)
+        wait = min(READ_TIMEOUT, budget.left("the agent's read")) if budget is not None else READ_TIMEOUT
+    except LocalReadTimeout:
+        raise Busy(f"the agent was not asked: {budget.why}") from None
     if req is None:
         raise Refused(f"no agent key is held for {ws}, so this server cannot reach its agent")
     req.add_header("X-Steering-Session", token)
     try:
-        with _opener().open(req, timeout=READ_TIMEOUT) as r:
+        with _opener().open(req, timeout=wait) as r:
             return json.loads(r.read())
     except urllib.error.HTTPError as e:
         try:
@@ -311,46 +367,55 @@ def render(answer: dict) -> str:
     return text
 
 
-def read(params: dict, home: Path | None = None) -> str:
+def read(params: dict, home: Path | None, budget: Budget) -> str:
     """The frames waiting for the thread or conversation the host names, read through its agent on
-    its enrolment."""
+    its enrolment, each read held to what the call (`budget`) has left."""
     caller = caller_of(params)
     seen: list[Path] = []
     session = ""
     try:
-        _, session, token = placed(caller, "frames", home, seen)
-        return render(ask_agent(seen[-1], session, token, caller.id))
+        _, session, token = placed(caller, "frames", home, seen, budget)
+        return render(ask_agent(seen[-1], session, token, caller.id, budget))
     except Refused as why:
         if seen:
-            tell_agent(seen[-1], session, caller.id, f"{caller.host} frames refused: {why}")
+            tell_agent(seen[-1], session, caller.id, f"{caller.host} frames refused: {why}", budget)
         raise
 
 
-def run(argv: list[str], stdin: str | None, cwd: Path) -> tuple[int, str, str]:
+def run(argv: list[str], stdin: str | None, cwd: Path, budget: Budget | None = None) -> tuple[int, str, str]:
     """One client, in the thread's own directory, where it finds the workspace itself. Each names the
     session it speaks as in full, so it starts without the variables that say a process is some
     harness's session, or which project it serves: an app started from a Claude session's shell passes
     that session's on to this server, and a client carrying them would take the conversation for the
-    shell's session, or look for its enrolment in the shell's project (#12730)."""
+    shell's session, or look for its enrolment in the shell's project (#12730).
+
+    It gets what the call (`budget`) has left, never a wait of its own: on a host slow enough a client's
+    chain of reads outlasts any call, and the call then says so inside its bound (#13123)."""
     import subprocess
     from machine_harness import IDENTITY_ENV
+    try:
+        seconds = budget.left(f"{Path(argv[1]).name}") if budget is not None else tool_seconds() - CALL_MARGIN_S
+    except LocalReadTimeout:
+        # In its own words: a client that was not run took no time, whatever the budget's read says.
+        raise Refused(f"{Path(argv[1]).name} was not run: {budget.why}") from None
     env = {k: v for k, v in os.environ.items() if k not in (*IDENTITY_ENV, "CLAUDE_PROJECT_DIR")}
     try:
         r = subprocess.run(argv, input=stdin or "", cwd=cwd, env=env, capture_output=True, text=True,
-                           timeout=CLIENT_TIMEOUT)
+                           timeout=seconds)
     except subprocess.TimeoutExpired:
-        raise Refused(f"{Path(argv[1]).name} did not answer within {CLIENT_TIMEOUT:.0f} s, and what it sent may "
+        raise Refused(f"{Path(argv[1]).name} did not answer within {seconds:.0f} s, and what it sent may "
                       "have landed: read the state it changes before calling again")
     except OSError as e:
         raise Refused(f"{Path(argv[1]).name} could not be run: {e}")
     return r.returncode, r.stdout, r.stderr
 
 
-def resending(argv: list[str], stdin: str | None, cwd: Path) -> tuple[int, str, str]:
-    """A send whose answer was lost goes once more under the id the client printed."""
-    r = run(argv, stdin, cwd)
+def resending(argv: list[str], stdin: str | None, cwd: Path, budget: Budget | None = None) -> tuple[int, str, str]:
+    """A send whose answer was lost goes once more under the id the client printed, each run out of what
+    the call has left."""
+    r = run(argv, stdin, cwd, budget)
     m = re.search(r"resend with --retry=([A-Za-z0-9-]+)\s*$", r[1])
-    return run([*argv, f"--retry={m.group(1)}"], stdin, cwd) if m else r
+    return run([*argv, f"--retry={m.group(1)}"], stdin, cwd, budget) if m else r
 
 
 def answered(r: tuple[int, str, str]) -> dict:
@@ -366,22 +431,28 @@ def tools_table() -> dict:
     return known
 
 
-def placed(caller: Caller, name: str, home: Path | None, seen: list[Path]) -> tuple[Path, str, str]:
+def placed(caller: Caller, name: str, home: Path | None, seen: list[Path],
+           budget: Budget | None = None) -> tuple[Path, str, str]:
     """The directory the caller's clients run in and its enrolled session and token; each workspace
-    looked in is put in seen, and a refusal reaches the agent of the last one."""
+    looked in is put in seen, and a refusal reaches the agent of the last one. Every lookup gets what
+    the call (`budget`) has left."""
     if caller.host == "codex":
         rollout = rollout_of(caller.id, home or codex_home())
         if subagent(rollout):
             raise Refused(f"{name} is the session's own, never a subagent's")
         project = project_of(rollout)
-        seen.append(workspace_of(project))
+        seen.append(workspace_of(project, budget))
         return project, *enrolment_of(seen[-1], caller.id)
     if caller.root and caller.root != caller.id:
         raise Refused(f"{name} is the session's own, never a subagent's")
     unplaced = []
-    for folder in folders_of(caller.id, agy_root(), os.getppid()):
+    try:
+        hub_wait = min(HUB_TIMEOUT, budget.left("the app's hub")) if budget is not None else HUB_TIMEOUT
+    except LocalReadTimeout:
+        raise Busy(f"the app's hub was not asked: {budget.why}") from None
+    for folder in folders_of(caller.id, agy_root(), os.getppid(), hub_wait):
         try:
-            seen.append(workspace_of(folder))
+            seen.append(workspace_of(folder, budget))
         except Busy:
             raise
         except Refused as why:
@@ -394,40 +465,40 @@ def placed(caller: Caller, name: str, home: Path | None, seen: list[Path]) -> tu
                   + "".join(f"; {u}" for u in unplaced) + "; run connect.py in this conversation first")
 
 
-def typed(name: str, args: dict, params: dict, home: Path | None = None) -> dict:
+def typed(name: str, args: dict, params: dict, home: Path | None, budget: Budget) -> dict:
     """A typed tool's call, made through its Python client on the calling thread's or conversation's
-    enrolment."""
+    enrolment. Every lookup and client gets what the call (`budget`) has left."""
     caller = caller_of(params)
     seen: list[Path] = []
     session = ""
     try:
-        project, session, _ = placed(caller, name, home, seen)
+        project, session, _ = placed(caller, name, home, seen, budget)
         table = tools_table()
         py = os.environ.get("STEERING_PYTHON") or sys.executable
         script = lambda client: str(ROOT / "steering" / "enroll" / client)  # noqa: E731
         if name == "checkpoint":
-            return checkpointed(tools.checkpoint_call(table, args), py, script("checkpoint.py"), session, project)
+            return checkpointed(tools.checkpoint_call(table, args), py, script("checkpoint.py"), session, project, budget)
         if name in table["seat"]:
             call = tools.seat_call(table, name, args)
             if "refused" in call:
                 raise Refused(call["refused"])
             speaker = ["--provider", caller.host, "--provider-session", caller.id]
             if call["client"] == "card":
-                return answered(run([py, script("card.py"), "--lease", *speaker, *call["argv"]], None, project))
+                return answered(run([py, script("card.py"), "--lease", *speaker, *call["argv"]], None, project, budget))
             verb = ["say"] if call["client"] == "say" else ["post", "/steering/brain/reply"]
-            return answered(resending([py, script("lease.py"), *speaker, *verb], call["stdin"], project))
+            return answered(resending([py, script("lease.py"), *speaker, *verb], call["stdin"], project, budget))
         call = tools.timer_call(table, name, args)
         if "refused" in call:
             raise Refused(call["refused"])
         argv = [py, script("timer.py"), session, *call["argv"]]
-        return answered(resending(argv, call["stdin"], project) if "stdin" in call else run(argv, None, project))
+        return answered(resending(argv, call["stdin"], project, budget) if "stdin" in call else run(argv, None, project, budget))
     except Refused as why:
         if seen:
-            tell_agent(seen[-1], session, caller.id, f"{caller.host} {name} refused: {why}")
+            tell_agent(seen[-1], session, caller.id, f"{caller.host} {name} refused: {why}", budget)
         raise
 
 
-def checkpointed(call: dict, py: str, script: str, session: str, project: Path) -> dict:
+def checkpointed(call: dict, py: str, script: str, session: str, project: Path, budget: Budget) -> dict:
     """checkpoint.py: the text on stdin, and the lessons through a file of their own."""
     if "refused" in call:
         raise Refused(call["refused"])
@@ -444,13 +515,15 @@ def checkpointed(call: dict, py: str, script: str, session: str, project: Path) 
         return answered(resending([py, script, session, call["boundary"],
                                    *(["--learned-file", learned] if learned else []),
                                    *(["--mirror", call["mirror"]] if "mirror" in call else []),
-                                   *(["--card", call["card"]] if "card" in call else [])], call["text"], project))
+                                   *(["--card", call["card"]] if "card" in call else [])], call["text"], project, budget))
     finally:
         if learned:
             Path(learned).unlink(missing_ok=True)
 
 
-def handle(method: str, params: dict) -> dict:
+def handle(method: str, params: dict, began: float | None = None) -> dict:
+    """One request. A tool call's bound is counted from `began`, the moment the request was read, which
+    a test may move; None is now."""
     if method == "initialize":
         return mcp_stdio.initialized(params, _version())
     if method == "ping":
@@ -460,15 +533,17 @@ def handle(method: str, params: dict) -> dict:
     if method == "tools/call":
         name = params.get("name")
         args = params.get("arguments") or {}
+        # The call's bound runs from the moment the request was read: each wait below is taken out of it.
+        budget = call_budget(time.monotonic() if began is None else began)
         try:
             if name == "frames":
-                return {"content": [{"type": "text", "text": read(params)}]}
+                return {"content": [{"type": "text", "text": read(params, None, budget)}]}
             known = table()
             if known is None or name != "checkpoint" and name not in known["seat"] and name not in known["timer"]:
                 return {"content": [{"type": "text", "text": f"no tool {name}"}], "isError": True}
             if not isinstance(args, dict):
                 raise Refused(f"{name}'s arguments are no object")
-            return typed(name, args, params)
+            return typed(name, args, params, None, budget)
         except Refused as why:
             print(f"2mw2lt {name}: refused: {why}", file=sys.stderr, flush=True)
             return {"content": [{"type": "text", "text": f"refused: {why}"}], "isError": True}

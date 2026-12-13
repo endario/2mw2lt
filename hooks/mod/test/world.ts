@@ -35,6 +35,8 @@ function ranged(text: string, e: { as?: string; offset?: number; length?: number
 export function world(on: On, { version = '2.1.290', rounds = [] as Round[], recording = '', keep = 'Keep verbatim: steering session s1; branch b; checkpoint https://github.com/example-org/example-repo/pull/1.\n',
                          agent = false, polls = [] as (Poll | Promise<Poll>)[], posts = [] as (number | Promise<number>)[], holdPolls = [] as (HoldPoll | Promise<HoldPoll>)[], deleteHangs = false, holdRoute = false, enrolled = true, submitRejects = false, submitDrops = false, storesSubmits = false, ackFails = false, readFails = false, usageFails = false, engineState = false,
                          proofEnv = {} as Record<string, string>, pyX = true,
+                         // Whether a run outlasting the timeout it was given is rejected, as the engine does (#13123).
+                         engineCuts = false,
                          // What the agent answers each debug line the module keeps in its log (#10658): a status, or `throw`.
                          moduleLogStatus = 202 as number | 'throw',
                          // Held before the first debug line is answered: a test lets it go to see the rest wait their turn.
@@ -89,6 +91,9 @@ export function world(on: On, { version = '2.1.290', rounds = [] as Round[], rec
     // Whether a process the module runs is aborted, as a call's is under `$.turn.abort` (#4823), and
     // how many were.
     runAborted: false,
+    // The timeout each process run was given, in order.
+    timeouts: [] as (number | undefined)[],
+    engineCuts,
     abortedRuns: 0,
     // The turns the module aborted, and the background tasks it stopped; a TaskStop the engine
     // refuses answers taskStopDeny.
@@ -97,6 +102,9 @@ export function world(on: On, { version = '2.1.290', rounds = [] as Round[], rec
     taskStopDeny: undefined as string | undefined,
     sessionLookupCode: 0,
     retainedName: '',
+    // What `hold.py --frame-path` answers: 0 with the recording's path, or its own code with its
+    // reason on stderr, as a busy host's unanswered workspace lookup exits (#13123).
+    framePath: { code: 0, stderr: '' } as { code: number; stderr: string },
     holdNextLookup: undefined as Promise<void> | undefined,
     readGate: undefined as Promise<void> | undefined,
     state: new Map<string, unknown>(),
@@ -238,7 +246,7 @@ export function world(on: On, { version = '2.1.290', rounds = [] as Round[], rec
     return { value: undefined }
   })
   on('tool.register', async ($, e) => { w.tools.push(e.name); return { value: { tool: `mcp__2mw2lt__${e.name}` } } })
-  on('process.run', async ($, e) => {
+  const runAnswer = async ($: unknown, e: { argv: string[]; init?: { cwd?: string; env?: Record<string, string>; stdin?: string; timeoutMs?: number } }) => {
     if (w.runAborted) {
       w.abortedRuns++
       throw new Error(`2mw2lt: $.process.run(${e.argv[0]}) aborted, the call interrupted`)
@@ -304,10 +312,24 @@ export function world(on: On, { version = '2.1.290', rounds = [] as Round[], rec
       w.holdNextLookup = undefined
       await gate
     }
+    const asked = e.argv.includes('--frame-path')
     const exitCode = e.argv.includes('--session-of') ? w.sessionLookupCode
+      : asked ? w.framePath.code
       : (e.argv.includes('--claim-path') && w.claimFails) || (e.argv.some(a => a.endsWith('/ack.py')) && w.ackFails)
         || (e.argv.includes('--read-say') && w.readFails) ? 1 : 0
-    return { value: { exitCode, stdout: out, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    return { value: { exitCode, stdout: out, stderr: asked ? w.framePath.stderr : '', isStdoutTruncated: false, isStderrTruncated: false } }
+  }
+  // What each run was given as its timeout, in order; with `engineCuts` a run still going at it is
+  // rejected as the engine's is.
+  on('process.run', async ($, e) => {
+    w.timeouts.push(e.init?.timeoutMs)
+    const answer = runAnswer($, e)
+    if (!w.engineCuts || e.init?.timeoutMs === undefined) return answer
+    // A millisecond ahead of a caller's own guard of the same length, as the engine's timer, started
+    // first, would be: the rejection is what a test sets this for. The kit reports a handler's
+    // rejection in its own words, so the reason here never reaches the module.
+    return Promise.race([answer, w.clock.sleep(e.init.timeoutMs - 1)
+      .then(() => Promise.reject(new Error(`the command was still running at its ${e.init?.timeoutMs}ms timeout`)))])
   })
   on('fs.exists', async ($, e) => ({ value: !w.gone.has(e.path) }))
   on('process.spawn', async function* ($, e) {

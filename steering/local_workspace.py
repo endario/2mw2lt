@@ -89,6 +89,39 @@ def hook_budget(registered: float = GUARD_HOOK_SECONDS, started: float | None = 
                   f"the hook's {registered:g}s timeout would end first, so run the command again", clock, started)
 
 
+# What a client's chain of local reads waits at most before it answers, on a host where every read is
+# slow but answers (#13123). The waits that are a frames client's own — the Claude module's, and the zcode
+# server's once it has replied — are sized from the chain, which client_read_chains_test.py counts from
+# the clients themselves: a shorter one cuts a healthy client, and the cut is then misreported. Inside a
+# call the host bounds — zcode's 30 s, Codex's 60 s — a client gets what the call has left, and one that
+# cannot finish in it is cut there and refused in words.
+# One workspace lookup is two reads: the file walk, then `git` where the files do not answer (`common_root`).
+LOOKUP_READS = 2
+# The part of a write's wait that is not a lookup: a resend starts only while the call is under door's
+# RESEND_BUDGET, and the attempt a last one starts then waits for its own answer (`session_routes`'s
+# WRITE_TIMEOUT). client_read_chains_test.py reads both back.
+RESEND_SECONDS = 40.0
+# The workspace lookups one attempt of `session_routes.post` makes before it sends, where STEERING_DOOR is
+# not in the environment: the door read for the machine credential, and again for the base.
+ATTEMPT_LOOKUPS = 2
+# The walk that names a Claude session, its process's forebears one read each (`runtime_id.ancestry`): as
+# many hops as the walk reads, and what one costs where libproc does not answer it (`runtime_id._ppid`,
+# a `ps`). Native where libproc answers, so the longest chain is the host without it, which the guard
+# counts and reads these back.
+ANCESTRY_HOPS = 17
+HOP_SECONDS = 1.0
+
+
+def client_seconds(lookups: int, walks: int = 0, hops: int = 0, write: bool = False) -> float:
+    """The wait that covers a client's chain before it answers: `lookups` workspace lookups, `walks` reads
+    of the process table (`zcode_binding`'s walk of a client's forebears, one a forebear: the client, the
+    server that ran it, the runtime), `hops` of the ancestry walk, and, where `write` is true, one write
+    with its resends — the last attempt's lookups besides, as its resends are budgeted from the call's
+    start. The one attempt a credential renewed mid-call costs is not counted."""
+    return (LOOKUP_READS * lookups * LOCAL_READ_SECONDS + walks * LOCAL_READ_SECONDS + hops * HOP_SECONDS
+            + (RESEND_SECONDS + ATTEMPT_LOOKUPS * LOOKUP_READS * LOCAL_READ_SECONDS if write else 0.0))
+
+
 def workspace_root(anchor: Path | None = None, timeout: float | None = None) -> Path:
     """The parent of the Git common directory reached from `anchor` (default: this file's
     directory). `STEERING_WORKSPACE` overrides it so a guard can point a real daemon at a
@@ -605,33 +638,37 @@ def legacy_key_file(port) -> Path:
     return Path.home() / ".config" / "2mw2lt" / "agents" / f"{_key_name(port)}.key"
 
 
-def agent_key(anchor, port) -> str | None:
+def agent_key(anchor, port, budget: Budget | None = None) -> str | None:
     try:
-        return agent_key_file(anchor, port).read_text().strip() or None
+        return agent_key_file(anchor, port, budget).read_text().strip() or None
     except OSError:
         return None
 
 
-def agent_auth(anchor, port) -> dict:
+def agent_auth(anchor, port, budget: Budget | None = None) -> dict:
     """What admits this session to its agent's loopback routes: a sandboxed launch's bearer, which
     its cage holds in place of the agent's key it is denied (#10265), else the agent's key, empty
     where none is held. The agent holds a launch's bearer to that launch's own session, and keeps
-    it in a file read here at each request (bearer_file, #11546)."""
+    it in a file read here at each request (bearer_file, #11546). `budget` holds the key file's
+    lookup to what is left of a caller's own (`agent_request`)."""
     import bearer_file
     bearer = bearer_file.bearer()
     if bearer:
         return {"Authorization": f"Bearer {bearer}"}
-    return {KEY_HEADER: agent_key(anchor, port) or ""}
+    return {KEY_HEADER: agent_key(anchor, port, budget) or ""}
 
 
-def agent_request(anchor: Path, path: str, body: dict | None, timeout: float | None = None):
+def agent_request(anchor: Path, path: str, body: dict | None, timeout: float | None = None,
+                  budget: Budget | None = None) -> urllib.request.Request | None:
     """A POST of `body` to `path`, or a GET when there is none, on the loopback of the agent
     serving this workspace, admitted by its key or the launch's bearer (`agent_auth`) and naming
-    the workspace; None when neither is held, so nothing can take it."""
+    the workspace; None when neither is held, so nothing can take it. The workspace lookups here
+    wait `timeout` each; under `budget`, what the budget has left (`Budget.left`, so one begun with
+    none left raises `LocalReadTimeout`)."""
     import json
     import urllib.request
-    port = agent_port(anchor, timeout=timeout)
-    auth = agent_auth(anchor, port)
+    port = agent_port(anchor, timeout if budget is None else budget.left("the agent's port"))
+    auth = agent_auth(anchor, port, budget)
     if not any(auth.values()):
         return None
     if body is None:
@@ -756,16 +793,18 @@ def _key_file_without_record(port) -> Path:
     return xdg if xdg.exists() else legacy_key_file(port)
 
 
-def agent_key_file(anchor: Path, port) -> Path:
+def agent_key_file(anchor: Path, port, budget: Budget | None = None) -> Path:
     """The key file the agent serving `anchor` on `port` says it wrote, from the workspace record
     beside the port; `_key_file_without_record` otherwise — no record, as for an agent older than
     it or one that named no workspace, or a port the record was not written for, as when
     `STEERING_AGENT_PORT` points a session at a legacy agent still serving the workspace (#2667).
     Not the session's own `key_file` alone: that follows the session's `XDG_CONFIG_HOME`, where
-    an agent of another environment wrote nothing (round-4 review)."""
+    an agent of another environment wrote nothing (round-4 review). `budget` holds the record's
+    lookup to what a caller has left (`agent_request`)."""
     try:
         # bound: a miss falls back to the key file without the record
-        lines = (workspace_root(anchor, timeout=LOCAL_READ_SECONDS) / ".env").read_text().splitlines()
+        lines = (workspace_root(anchor, timeout=LOCAL_READ_SECONDS if budget is None
+                                else budget.left("the agent's key file record")) / ".env").read_text().splitlines()
     except Exception:
         return _key_file_without_record(port)
     named = next((line.strip().split("=", 1)[1] for line in lines

@@ -2,15 +2,19 @@
 """`ack.py <session> <directive id>`: record receipt of a relayed directive."""
 from __future__ import annotations
 
+from contextlib import contextmanager
+import fcntl
 import hashlib
 import json
 import os
+import shutil
 import sys
 import uuid
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
+import atomic_file  # noqa: E402
 from local_workspace import required_workspace_root  # noqa: E402
 
 
@@ -22,6 +26,66 @@ def valid_token(value: object) -> bool:
 
 def token_path(ws: Path, session: str) -> Path:
     return ws / ".claude" / "steering-tokens" / hashlib.sha256(session.encode()).hexdigest()[:32]
+
+
+def record_dir(ws: Path, session: str) -> Path:
+    """The directory of one enrolment's alone holding a whole copy of its record, which a Linux cage
+    binds in place of the record so that a rewrite is read inside it (#13210); `store.Copied` in Go."""
+    p = token_path(ws, session)
+    return p.with_name(p.name + ".d")
+
+
+@contextmanager
+def _locked(ws: Path):
+    """The token store's lock, which every current writer of a record and its copy takes, in Go too."""
+    d = ws / ".claude" / "steering-tokens"; d.mkdir(parents=True, exist_ok=True)
+    fd = os.open(d / ".lock", os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def _copy(ws: Path, session: str, rec: dict, raw: str) -> None:
+    """Keep raw, rec's record, as its copy. A copy naming another provider session, or none, is another
+    enrolment's under the name: its directory goes, so a cage still binding it never reads this one."""
+    d = record_dir(ws, session)
+    try:
+        was = json.loads((d / "record").read_text())
+    except (OSError, ValueError):
+        was = None
+    if not (isinstance(was, dict) and was.get("session") == session and was.get("provider_session")
+            and was.get("provider_session") == rec.get("provider_session")):
+        try:
+            shutil.rmtree(d)
+        except FileNotFoundError:
+            pass
+        d.mkdir(mode=0o700)
+    atomic_file.write_atomic(d / "record", raw, 0o600)
+
+
+def remove(ws: Path, session: str, token: str | None = None) -> bool:
+    """Forget the session's record and its copy; given `token`, only while the record still holds it,
+    so an enrolment stored since stays. False where it stays. A part already gone is no failure;
+    anything else raises, as unlink does."""
+    p = token_path(ws, session)
+    with _locked(ws):
+        if token is not None:
+            try:
+                held = json.loads(p.read_text())
+            except FileNotFoundError:
+                held = None
+            except ValueError:
+                return False
+            if isinstance(held, dict) and held.get("token") != token:
+                return False
+        p.unlink(missing_ok=True)
+        try:
+            shutil.rmtree(record_dir(ws, session))
+        except FileNotFoundError:
+            pass
+    return True
 
 
 def store(ws: Path, session: str, token: str, provider_session: str | None = None,
@@ -49,9 +113,11 @@ def store(ws: Path, session: str, token: str, provider_session: str | None = Non
             rec["thread"] = previous["thread"]
     if authority:
         rec["authority"], rec["epoch"] = authority, epoch
-    fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as f:
-        f.write(json.dumps(rec))
+    raw = json.dumps(rec)
+    with _locked(ws):
+        # Replaced whole, so a reader finds the old record or the new one and never a part.
+        atomic_file.write_atomic(p, raw, 0o600)
+        _copy(ws, session, rec, raw)
     return p
 
 

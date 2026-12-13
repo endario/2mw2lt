@@ -80,9 +80,16 @@ PROXY_ENV = ("HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy
 # Spelled in parts: the public plugin's guard refuses a home-directory path written whole.
 KIT = Path("/Users") / "Shared" / "2mw2lt-ci"
 KIT_JOB = Path("/Library/LaunchDaemons/com.2mw2lt.ci-host.plist")
+KIT_USER = "_2mw2lt_cihost"
+KIT_HOME = Path("/Users") / KIT_USER
 KIT_OWNER = 0
 STAGES = Path("/var/db")
 BINARY_LIMIT = 200 << 20
+# ci-setup's exit for a --plan that refuses (cisetup.PlanRefused): a binary that predates --plan refuses
+# the flag with 1, so it is told apart.
+PLAN_REFUSED = 3
+# A hang guard for the kit's removal, whose own deadline is 5 minutes (cisetup removeMain).
+REMOVE = 900
 # The Lima ci-setup pins (a guard holds these to cisetup.go's): --host carries it from the machine running
 # this, since root on the Mac has no proxy and the download has timed out on a slow link.
 LIMA_URL = "https://github.com/lima-vm/lima/releases/download/v2.3.0/lima-2.3.0-Darwin-arm64.tar.gz"
@@ -365,6 +372,8 @@ def write_new(path, data, mode):
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)
     with os.fdopen(fd, "wb") as f:
         f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
     os.chmod(path, mode)
 
 
@@ -633,12 +642,17 @@ def door_release(stage, account):
     return staged(stage, binary, version), binary, version
 
 
-def ci_setup(binary, args, step):
-    """The staged binary's ci-setup, as root; HTTPS_PROXY passes through for its Lima download."""
+def setup_env():
+    """The environment root runs a staged ci-setup in; HTTPS_PROXY passes through for its Lima download."""
     env = {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": "/var/root"}
     env.update({name: os.environ[name] for name in PROXY_ENV if name in os.environ})
+    return env
+
+
+def ci_setup(binary, args, step):
+    """The staged binary's ci-setup, as root."""
     try:
-        result = subprocess.run([str(binary), "ci-setup", *args], env=env, cwd=str(binary.parent), timeout=CI_SETUP)
+        result = subprocess.run([str(binary), "ci-setup", *args], env=setup_env(), cwd=str(binary.parent), timeout=CI_SETUP)
     except subprocess.TimeoutExpired:
         raise Refused(f"{step} had not finished after {CI_SETUP} s and was ended; running this again resumes") from None
     if result.returncode:
@@ -666,6 +680,114 @@ def lay_kit(account, lima=None):
     if said != version:
         raise Refused(f"ci-setup ended and {KIT}/bin/version reads {said[:64]!r}, not the release's {version}; inspect it")
     say("ci kit", f"the CI kit stands at {KIT}, release {version}, until CI is turned on at the console")
+
+
+# --- The kit's removal (documentation/ci/runner-one-click/hand-back.md §4) ---------------------------
+
+def remover_dir():
+    """Where the current release's remover is kept, root's alone, from before the platform is asked until
+    the kit's removal succeeds: a rerun after the take-back has no credential left to fetch it with."""
+    return STAGES / "com.2mw2lt.ci-remove"
+
+
+def kit_stands():
+    """Whether any part of the kit stands: a removal stopped partway removes its job and directories before
+    its service user, so the user's record or home is the kit too."""
+    return (os.path.lexists(KIT_JOB) or os.path.lexists(KIT) or os.path.lexists(KIT_HOME)
+            or read_user(KIT_USER) is not None)
+
+
+def staged_remover():
+    """The kept remover's path, or None when none is kept; checked as root_bytes checks a kit file, in a
+    directory root alone can enter."""
+    where = remover_dir()
+    try:
+        st = os.lstat(where)
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISDIR(st.st_mode) or st.st_uid != KIT_OWNER or stat.S_IMODE(st.st_mode) != 0o700:
+        raise Refused(f"remover-stage-unsafe: {where} is not a directory root alone can enter (owner {st.st_uid}, mode "
+                      f"{stat.filemode(st.st_mode)}), so nothing in it is run as root; inspect it")
+    return None if root_bytes(where / "2mw2lt", BINARY_LIMIT) is None else where / "2mw2lt"
+
+
+def stage_remover(account):
+    """Keep the current release's remover before the platform is asked, while the machine's credential
+    stands: fetched from the package the platform's door states, never the kit's own binary, which is the
+    release that laid it and may predate the removal's checks. Nothing is fetched with no kit standing, and
+    a remover kept by an earlier run is checked and used again."""
+    if not kit_stands():
+        return None
+    found = staged_remover()
+    if found is not None:
+        plan_removal(found)
+        return found
+    # Planned in the fetch's own stage, so a binary that predates the checks is never kept for a rerun.
+    with kit_stage() as stage:
+        fetched, binary, version = door_release(stage, account)
+        plan_removal(fetched)
+    where = remover_dir()
+    where.mkdir(mode=0o700, exist_ok=True)
+    os.chmod(where, 0o700)
+    part = where / "2mw2lt.part"
+    part.unlink(missing_ok=True)
+    write_new(part, binary, 0o755)
+    os.replace(part, where / "2mw2lt")
+    held = os.open(where, os.O_RDONLY)
+    try:
+        os.fsync(held)
+    finally:
+        os.close(held)
+    say("ci kit", f"kept release {version}'s remover in {where} for the kit's removal")
+    return staged_remover()
+
+
+def plan_removal(binary):
+    """The remover's plan, said; one that does not know --plan predates the removal's checks and is refused."""
+    try:
+        result = subprocess.run([str(binary), "ci-setup", "--remove", "--plan", ACCOUNT], env=setup_env(),
+                                cwd=str(binary.parent), capture_output=True, text=True, timeout=STAGE)
+    except subprocess.TimeoutExpired:
+        raise Refused(f"remover-plan-unanswered: the remover's plan had not answered after {STAGE} s") from None
+    if result.returncode == PLAN_REFUSED:
+        raise Refused(f"remover-plan-refused: the remover refused to plan the kit's removal: {result.stderr.strip()}")
+    if result.returncode == 1:
+        raise Refused("remover-predates-checks: the release's ci-setup refused --remove --plan (exit 1), "
+                      "so it predates the checks the kit's removal needs and is not run")
+    if result.returncode:
+        raise Refused(f"remover-plan-failed: the remover's plan ended with exit {result.returncode}: "
+                      f"{result.stderr.strip()[:400] or 'it said nothing'}")
+    for line in result.stdout.splitlines():
+        say("ci kit", line.removeprefix("ci-setup --remove --plan: "))
+
+
+def remove_kit():
+    """Run the kept remover for the leaving login once the user is gone, and answer what it said; the
+    remover goes only once it succeeds, so a refused or partial removal is run again by a rerun."""
+    if not kit_stands():
+        shutil.rmtree(remover_dir(), ignore_errors=True)
+        return None
+    binary = staged_remover()
+    if binary is None:
+        raise Refused(f"remover-unstaged: the CI kit at {KIT} stands and no verified remover is kept for it, and with the "
+                      f"machine handed back none can be fetched; remove it by hand with sudo 2mw2lt ci-setup --remove {ACCOUNT}, "
+                      "from a current agent release")
+    try:
+        result = subprocess.run([str(binary), "ci-setup", "--remove", ACCOUNT], env=setup_env(), cwd=str(binary.parent),
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=REMOVE)
+    except subprocess.TimeoutExpired:
+        raise Refused(f"remover-unfinished: the kit's removal had not finished after {REMOVE} s and was ended; "
+                      "running this again resumes it") from None
+    said = [line for line in result.stdout.splitlines() if line.strip()]
+    for line in said:
+        say("ci kit", line)
+    if result.returncode:
+        refusals = [line for line in said if line.startswith("ci-setup --remove refused:")]
+        why = (refusals or said or ["it said nothing"])[-1]
+        raise Refused(f"remover-refused: the kit's removal refused (exit {result.returncode}): {why}; "
+                      "running this again runs it again")
+    shutil.rmtree(remover_dir())
+    return said[-1].removeprefix("ci-setup --remove: ").rstrip(".") if said else "the CI kit's removal said nothing"
 
 
 def kept_images(account, agent):
@@ -796,7 +918,7 @@ def hand_back():
         forget_taken_back()
         if HOME.exists() or HOME.is_symlink():
             raise Refused(f"{HOME} exists without the {ACCOUNT} account, so this did not make it; inspect it")
-        kit = kit_stays()
+        kit = remove_kit()
         say("handed back", f"{ACCOUNT} is not on this Mac, and {kit}" if kit else f"{ACCOUNT} is not on this Mac")
         return 0
     outcome = "and it was never admitted"
@@ -815,7 +937,9 @@ def hand_back():
             outcome = "and its admission is revoked"
         elif agent is not None:
             # The platform retires the machine's sessions and revokes its admission once none runs;
-            # until it has, nothing below is touched.
+            # until it has, nothing below is touched. The kit's remover is kept first, while the
+            # machine's credential can still fetch it.
+            stage_remover(record)
             say("platform", "asking the platform to take this machine back")
             as_service(record, [str(agent), "hand-back"], "the platform's take-back")
             record_taken_back(record["uid"])
@@ -835,18 +959,9 @@ def hand_back():
     if group_id() is not None:
         native(["/usr/bin/dscl", ".", "-delete", "/Groups/" + ACCOUNT])
     forget_taken_back()
-    kit = kit_stays()
+    kit = remove_kit()
     say("handed back", f"{ACCOUNT}, its home and its boot job are gone, {outcome}" + (f"; {kit}" if kit else ""))
     return 0
-
-
-def kit_stays():
-    """What hand-back says of the CI kit, which it leaves for ci-setup's own removal, or None when none stands."""
-    if not (os.path.lexists(KIT_JOB) or os.path.lexists(KIT)):
-        return None
-    binary = KIT / "bin/2mw2lt"
-    remover = f"sudo {binary} ci-setup --remove" if binary.is_file() else "sudo 2mw2lt ci-setup --remove, from an agent release,"
-    return f"the CI kit at {KIT} stays, and {remover} removes it"
 
 
 def carried_lima(given=None):

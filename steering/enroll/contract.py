@@ -129,6 +129,23 @@ MachineAccountAddReceipt = typing.TypedDict("MachineAccountAddReceipt", {
     "result": "MachineAccountAddAnswer",
 })
 
+# AccountClaim is a member saying an account is theirs: the account, and the host of their own machine that
+# holds it, as claim_host names it on the accounts read. It lets no team spend the account.
+AccountClaim = typing.TypedDict("AccountClaim", {
+    "vendor": "str",
+    "account_id": "str",
+    "host": "str",
+})
+
+# AccountClaimed is its answer: the account as the team resolves it, its owner, and whether it serves the
+# team, which the claim left as it was.
+AccountClaimed = typing.TypedDict("AccountClaimed", {
+    "vendor": "str",
+    "account_id": "str",
+    "owner": "str",
+    "serves": "bool",
+})
+
 # AccountMatrix is GET /accounts/matrix: what each host the team's machines run on may spend, for
 # every account the team knows (documentation/accounts/machine-account-matrix-design.md, #8609).
 # Cells are keyed as the accounts read keys its rows: vendor and account id.
@@ -198,6 +215,42 @@ MatrixCandidate = typing.TypedDict("MatrixCandidate", {
 MatrixForbidden = typing.TypedDict("MatrixForbidden", {
     "by": "str",
     "until": "str | None",
+})
+
+# AccountPlacements is GET /accounts/placements: the accounts the desk lists to this member, by id.
+AccountPlacements = typing.TypedDict("AccountPlacements", {
+    "accounts": "list[PlacedAccount] | None",
+})
+
+# PlacedAccount is one account by the id the desk lists it under, the team's number for it and the
+# reader's own label; Number is nil until the team numbers it, Label where the reader gave none.
+PlacedAccount = typing.TypedDict("PlacedAccount", {
+    "vendor": "str",
+    "account_id": "str",
+    "aliases": "list[str] | None",
+    "number": "int | None",
+    "label": "str | None",
+    "owns": "bool",
+    "manages": "bool",
+    "owner_login": "str | None",
+    "owned": "bool",
+    "serves": "bool",
+    "claim_host": "typing.NotRequired[str | None]",
+    "verdict": "AccountVerdict",
+    "placements": "list[AccountPlacement] | None",
+    "elsewhere": "int",
+    "present": "list[str] | None",
+})
+
+# AccountPlacement is one slot of a machine login holding the account: the host as the fleet names it, the
+# harness and its directory's label, and how and when the account came to be there.
+AccountPlacement = typing.TypedDict("AccountPlacement", {
+    "id": "str",
+    "host": "str",
+    "harness": "str",
+    "slot": "str",
+    "placed": "str",
+    "placed_at": "str",
 })
 
 # AccountPolicy is a completed read of one native source's self-exclusions, and of what its accounts
@@ -440,6 +493,7 @@ ListedAccountUsage = typing.TypedDict("ListedAccountUsage", {
     "sessions": "list[str] | None",
     "owner": "str | None",
     "serves": "bool",
+    "claim_host": "typing.NotRequired[str | None]",
     "serves_for": "list[str] | None",
     "serves_models": "list[str] | None",
     "provider_models": "list[str] | None",
@@ -5757,12 +5811,17 @@ MachineTakeBack = typing.TypedDict("MachineTakeBack", {
 })
 
 # MachineTakenBack is what a take-back did: the placement it moved, leaving while the machine's work
-# here drains and left once its credentials here are revoked, and how much work it waits on.
+# here drains and left once its credentials here are revoked, and how much work it waits on. CIJobs
+# is the part of that work that is the leaving logins' CI runners still holding room. CIReset is what
+# the take-back does to the host's Lent for CI, no other team holding the host: CIResetDone for a left
+# that ended it, a replay's left saying nothing, and CIResetEnds for a leaving machine whose left will.
 MachineTakenBack = typing.TypedDict("MachineTakenBack", {
     "machine": "str",
     "placement": "str",
     "state": "str",
     "sessions": "int",
+    "ci_jobs": "int",
+    "ci_reset": "str",
     "replayed": "bool",
 })
 
@@ -10183,10 +10242,13 @@ LadderBody = typing.TypedDict("LadderBody", {
     "why": "str",
 })
 
+# Base, where given, is the platform version the team's rating of the selector must still be laid
+# over: the rating is refused once the team has rated the selector since.
 LadderRatingBody = typing.TypedDict("LadderRatingBody", {
     "selector": "str",
     "rarity": "str",
     "model": "typing.NotRequired[str]",
+    "base": "typing.NotRequired[int | None]",
 })
 
 # LadderRead is the ladder the team's floors are judged by now: the platform's, or the team's own
@@ -10201,12 +10263,21 @@ LadderRead = typing.TypedDict("LadderRead", {
 })
 
 # LadderRowDTO is one selector, its rung, the model a launch dispatches for it, and whether the team
-# rated it.
+# rated it; for a team's row, the platform's own rating of the selector, absent where the platform rates
+# it not (#13229).
 LadderRowDTO = typing.TypedDict("LadderRowDTO", {
     "selector": "str",
     "rarity": "str",
     "model": "typing.NotRequired[str]",
     "team": "bool",
+    "platform": "typing.NotRequired[LadderPlatformDTO | None]",
+})
+
+# LadderPlatformDTO is the platform's rating of a selector a team's own row holds: its rung and the
+# model a launch would dispatch for it.
+LadderPlatformDTO = typing.TypedDict("LadderPlatformDTO", {
+    "rarity": "str",
+    "model": "typing.NotRequired[str]",
 })
 
 # LadderAnswer answers a rating, with the ladder as it stands once the rating is read back.
@@ -10530,6 +10601,7 @@ ROUTES = frozenset({
     "POST /{team}/{workspace}/api/v1/accounts/add",
     "POST /{team}/{workspace}/api/v1/accounts/burn",
     "POST /{team}/{workspace}/api/v1/accounts/carry",
+    "POST /{team}/{workspace}/api/v1/accounts/claim",
     "POST /{team}/{workspace}/api/v1/accounts/co-owners",
     "DELETE /{team}/{workspace}/api/v1/accounts/co-owners/{id}",
     "POST /{team}/{workspace}/api/v1/accounts/concurrency",
@@ -10541,6 +10613,7 @@ ROUTES = frozenset({
     "POST /{team}/{workspace}/api/v1/accounts/move/answer",
     "POST /{team}/{workspace}/api/v1/accounts/number",
     "POST /{team}/{workspace}/api/v1/accounts/offer",
+    "GET /{team}/{workspace}/api/v1/accounts/placements",
     "POST /{team}/{workspace}/api/v1/accounts/remove",
     "POST /{team}/{workspace}/api/v1/accounts/reset",
     "POST /{team}/{workspace}/api/v1/accounts/restore",

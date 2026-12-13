@@ -5,7 +5,9 @@ machine's credential.
 """
 from __future__ import annotations
 
+import contextlib
 import email.utils
+import fcntl
 import hashlib
 import http.client
 import json
@@ -42,6 +44,9 @@ INVALID_TOKEN = frozenset({"session-token-locator-read", "session-credential-end
 # refusal is reported rather than held, whatever wait Go asked for.
 RETRY_LIMIT = 30.0
 RETRY_ATTEMPTS = 5
+# How long one attempt of a write waits for its answer. With the resends before it, this is what a client's
+# chain ends with (local_workspace.client_seconds), which client_read_chains_test.py reads back.
+WRITE_TIMEOUT = 10.0
 # What the gateway answers when the silo behind it does not (`door.py` answers the same shape):
 # the request itself is not refused, the wire is down, so it is resent like a lost answer. A 503
 # that carries a `Retry-After` — one this client can read or not — is Go pacing the request, not
@@ -168,7 +173,7 @@ def _refused(e: urllib.error.HTTPError, problem: dict) -> "Refused":
                    title if isinstance(title, str) else "", relay)
 
 
-def post(path: str, body: dict, key: str, carrier: str, token: str, timeout: float = 10.0,
+def post(path: str, body: dict, key: str, carrier: str, token: str, timeout: float = WRITE_TIMEOUT,
          resend: bool = True, method: str = "POST") -> dict:
     """One write under `key`, sent again under the same key while Go asks it to wait, and again
     when the wire loses the answer — no answer, a reset, a gateway speaking for a silo that is
@@ -217,7 +222,7 @@ def post(path: str, body: dict, key: str, carrier: str, token: str, timeout: flo
             raise Unsent(f"{_base()}{path}: no answer ({e})") from None
 
 
-def write(path: str, body: dict, key: str, carrier: str, token: str, timeout: float = 10.0) -> dict:
+def write(path: str, body: dict, key: str, carrier: str, token: str, timeout: float = WRITE_TIMEOUT) -> dict:
     """`post` for a write one invocation sends under its own key. `post` itself resends a lost
     answer under that key within its budget, so the write needs no loop of its own. Not for a
     write that is a fresh request each time, or that has a deadline or a recovery of its own."""
@@ -271,9 +276,10 @@ def observe(provider: str, psession: str, runtime: str) -> None:
          MACHINE_CARRIER, _machine_token())
 
 
-def pending(ws: Path, session: str) -> bool:
-    """Whether an enrolment of `session` was sent and not settled."""
-    return _pending_path(ws, session).exists()
+def pending(ws: Path, session: str, provider: str | None = None, psession: str | None = None) -> bool:
+    """Whether an enrolment of `session` was sent and not settled: this conversation's own, when named."""
+    path = _pending_path(ws, session)
+    return path.exists() if provider is None else _own_request(path, provider, psession) is not None
 
 
 def pending_name(ws: Path, psession: str) -> str | None:
@@ -300,24 +306,76 @@ def _pending_path(ws: Path, session: str) -> Path:
     return p.with_name(p.name + ".enrolling")
 
 
-def enrol(ws: Path, session: str, provider: str, psession: str, runtime: str) -> dict:
-    """Enrol `session` and store its credential. The request is written before it is sent, and an
-    unsettled one is sent again as written, whatever process of that conversation asks: Go answers a key it has seen
-    with the credential it issued, and refuses the key with any other body."""
-    pending = _pending_path(ws, session)
+def _own_request(pending: Path, provider: str, psession: str) -> dict | None:
+    """The unsettled request at `pending` when it is this conversation's.
+
+    A request minted for another conversation under this name is not this one's to send: a
+    rehome's target writes one, and the source, resumed after the move was abandoned, would
+    otherwise enrol as the target. A conversation is its harness and its provider session."""
     try:
         request = json.loads(pending.read_text())
-        # A request minted for another conversation under this name is not this one's to send: a
-        # rehome's target writes one, and the source, resumed after the move was abandoned, would
-        # otherwise enrol as the target. A conversation is its harness and its provider session.
         asked = request.get("body") or {}
         if asked.get("provider_session") != psession or (asked.get("harness") or asked.get("provider")) != provider:
-            raise ValueError("another conversation's request")
+            return None
     except (OSError, ValueError, AttributeError):
+        return None
+    return request
+
+
+@contextlib.contextmanager
+def _enrolling(pending: Path):
+    """One enrolment of a name at a time on this machine, held from the first look at its request to
+    the last write: a lock on a file beside the request, which is itself replaced and removed."""
+    fd = os.open(pending.with_name(pending.name + ".lock"), os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            # The holder may be retrying its send for half a minute; the wait is said, once.
+            print(f"waiting for this machine's other enrolment of {pending.name.removesuffix('.enrolling')[:8]}…",
+                  file=sys.stderr, flush=True)
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+_READ_HERE = object()
+
+
+def enrol(ws: Path, session: str, provider: str, psession: str, runtime: str, seen=_READ_HERE) -> dict:
+    """Enrol `session` and store its credential. The request is written before it is sent, and an
+    unsettled one is sent again as written, whatever process of that conversation asks: Go answers a key it has seen
+    with the credential it issued, and refuses the key with any other body.
+
+    `seen` is the stored token the caller decided to enrol on, None for none or for one it passed over
+    to recover an unsettled request: a credential of this conversation stored since is another
+    process's enrolment, taken instead of making a second. Read here when not given, as a caller
+    here would: none while this conversation's request is unsettled, the stored token otherwise."""
+    import ack  # noqa: E402
+    pending = _pending_path(ws, session)
+    pending.parent.mkdir(parents=True, exist_ok=True)
+    if seen is _READ_HERE:
+        # This conversation's unsettled request is what a caller here recovers, deciding on no credential.
+        seen = None if _own_request(pending, provider, psession) else (ack.records(ws).get(session) or {}).get("token")
+    before = seen
+    with _enrolling(pending):
+        # This conversation's unsettled request is sent again; with none, a credential of this
+        # conversation stored since the caller decided is another process's enrolment, and this one's too.
+        request = _own_request(pending, provider, psession)
+        now = ack.records(ws).get(session) or {}
+        if (request is None and now.get("token") != before and now.get("authority") == "coordination"
+                and now.get("provider_session") == psession and now.get("provider") == provider):
+            return {"credential": now["token"], "epoch": now.get("epoch")}
+        return _enrol(ws, session, pending, request, provider, psession, runtime)
+
+
+def _enrol(ws: Path, session: str, pending: Path, request: dict | None, provider: str, psession: str,
+           runtime: str) -> dict:
+    import ack  # noqa: E402
+    if request is None:
         request = {"key": uuid.uuid4().hex,
                    "body": {"name": session, **_incarnation(provider, psession, runtime)}}
-        pending.parent.mkdir(parents=True, exist_ok=True)
-        # Whole: another process of the conversation that read it torn would mint a second key.
         atomic_file.write_atomic(pending, json.dumps(request), 0o600)
     body = request["body"]
     if "provider" in body:   # written before #6550; Go hashes the decoded request, so its key still answers
@@ -330,7 +388,6 @@ def enrol(ws: Path, session: str, provider: str, psession: str, runtime: str) ->
             # new one, from the process that asks then.
             pending.unlink(missing_ok=True)
         raise
-    import ack  # noqa: E402
     # The harness the enrollment asked for is recorded with it: a Stop gate reads it to know
     # whether this harness's turn can be refused at all (doc 203 D6). The key was `provider`
     # before #6550 and is `harness` since, so an unsettled request written either way records
