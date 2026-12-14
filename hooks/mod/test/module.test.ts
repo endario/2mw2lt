@@ -2713,6 +2713,8 @@ test('a workspace naming an agent is held as polls: the first admits, and a waki
     // The configuration the engine moved its home to, and the session's project: where the agent
     // reads its registry of live sessions, and what a hand-over's targeting names.
     'X-Steering-Config-Dir': encodeURIComponent('/u/owner/.claude'), 'X-Steering-Project': encodeURIComponent(ROOT),
+    // The process it runs in, so the agent reads that process's own registry row (#13468).
+    'X-Steering-Pid': '4242',
     'X-Steering-Frames-Delivery': '2', 'X-Steering-Frames-Through': '0', 'X-Steering-Frames-Pending': '[]' })
   const claim = JSON.parse(w.writes.filter(x => x.path === CLAIM_PATH).at(-1)!.text)
   expect(claim.hold.state).toBe('holding')
@@ -2800,6 +2802,20 @@ test('a poll refused for good stops the loop and tells the session; a curable on
   expect(claim.hold.state).toBe('stopped')
   await w.clock.advance(120_000)
   expect(framesFetches(w).length).toBe(2)                // the loop stopped
+})
+
+// A second process on a conversation another runs is about to be ended (#13468): the person there
+// must read why, in that transcript, and never through a turn, which would write the conversation.
+test('a refused hold\'s notice is drawn once in the transcript, and its lifting once the hold is admitted', async ($, on) => {
+  const notice = 'This conversation is open in a VS Code tab, and only one process may write it: this one ends in a moment unless that one has stopped. Carry on there.'
+  const elsewhere = { refused: "hold-conversation-elsewhere: s1's conversation runs in a VS Code tab", retry: true, notice }
+  const w = world(on, { agent: true, holdRoute: true, holdPolls: [poll(403, elsewhere), poll(403, elsewhere), admitted()] })
+  await begin($)
+  await w.clock.settle()
+  await w.clock.advance(3_000)
+  expect(framesFetches(w).length).toBeGreaterThanOrEqual(3) // both refusals, then the admission
+  expect(w.shown).toEqual([notice, 'This one carries the conversation now.'])
+  expect(w.submits).toEqual([])
 })
 
 test('an agent serving another workspace is a refusal for good, as hold.py reads a 404 naming what it serves', async ($, on) => {

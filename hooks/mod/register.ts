@@ -624,7 +624,20 @@ let watching = false
 let busyNow: boolean | undefined
 let watched = ''                     // the session the channel follows: what its events are sent as
 let sending: Promise<void> = Promise.resolve()
-let agent: { base: string; key: string; workspace: string; bearer?: string } | undefined
+let agent: { base: string; key: string; workspace: string; bearer?: string; pid?: string } | undefined
+
+// The harness process this module runs in, read once as the parent of a child it runs: the module
+// spawns its children directly, as hold.py's plugin_pid relies on too. The hold names it, so the agent
+// resolves this process's own registry row rather than another process's on the same conversation
+// (#13468). '' when it cannot be read, so the hold names none, and it is read again for the next.
+let ownPid: string | undefined
+async function harnessPid($: EngineInterface): Promise<string> {
+  if (ownPid) return ownPid
+  const r = await $.process.run(['/bin/sh', '-c', 'echo $PPID'], { cwd: (await here($)).cwd }).catch(() => undefined)
+  const said = r && r.exitCode === 0 ? String(r.stdout).trim() : ''
+  if (/^[1-9][0-9]*$/.test(said)) ownPid = said
+  return ownPid ?? ''
+}
 let following = 0
 let surfaceSaid = ''
 // The command list the agent was last told, as sent: told again when it changes. Owed once a poll
@@ -683,7 +696,7 @@ async function agentOf($: EngineInterface, workspace: string) {
     // The hold's poll rides this agent too (#7838), so it carries what its frames route asks
     // beyond the key: the harness's configuration directory, under which the agent reads the
     // session's own registry, and the project this session runs in, which a hand-over names.
-    if (key) return { base: `http://127.0.0.1:${port}`, key, workspace, config: await config(), cwd: await $.session.root() }
+    if (key) return { base: `http://127.0.0.1:${port}`, key, workspace, config: await config(), cwd: await $.session.root(), pid: await harnessPid($) }
   }
   return undefined
 }
@@ -1195,6 +1208,9 @@ let teammate: boolean | undefined
 // The hold the agent admitted to this module's polls, to let go of when the module stops holding.
 let holdId = ''
 let holdName = ''
+// The agent's notice this module last drew for a refused hold, so a refusal repeated each retry is
+// drawn once (#13468).
+let noticed = ''
 // Where the agent records the frames it hands this module, which the `frames` tool reads: named
 // by the agent with the hold, else asked of hold.py for each read.
 let framesPath = ''
@@ -1228,6 +1244,9 @@ const YIELD_WAIT_MAX = 15_000
 // The poll's own codes, where the child's are hold.py's: a hold the agent could not serve just
 // then is held again as a child that exited is.
 const POLL_UNSERVED = 2
+// Drawn when a hold refused with a notice is admitted after all. It claims nothing of the other
+// process, which the admission does not say was ended.
+const NOTICE_LIFTED = 'This one carries the conversation now.'
 
 // Say the word now, through hold.py's own client, and not only with the next read's: before a
 // recovery re-arm, and after one has ever been made. An older word already keeps what came after
@@ -1303,6 +1322,7 @@ const holdHeaders = (a: NonNullable<typeof agent>, ps: string) => ({
   'X-Steering-Provider': 'claude', 'X-Steering-Provider-Session': ps, 'X-Steering-Wake': 'plugin',
   ...(a.config ? { 'X-Steering-Config-Dir': encodeURIComponent(a.config) } : {}),
   ...(a.cwd ? { 'X-Steering-Project': encodeURIComponent(a.cwd) } : {}),
+  ...(a.pid ? { 'X-Steering-Pid': a.pid } : {}),
 })
 
 // Let the agent go of a hold this module no longer polls: at the session's end, a disconnect, or a
@@ -1409,11 +1429,13 @@ async function holdPolled($: EngineInterface, ps: string, session: string, gen: 
   while (gen === generation) {
     const { value: pending = [] } = await $.state.get(PENDING)
     const { value: bulletins = [] } = await $.state.get(BULLETINS)
+    // A pid the agent was cached without is read again, so one failed read does not stand.
+    if (!a.bearer && !a.pid) a.pid = await harnessPid($)
     const r = await $.http.fetch(framesRoute(a, admitted ?? session, held),
       { headers: { ...holdHeaders(a, ps), 'X-Steering-Frames-Delivery': '2', 'X-Steering-Frames-Through': String(through),
         'X-Steering-Frames-Pending': JSON.stringify([...new Set([...pending, ...bulletins])]),
         ...(yielding.on && !held ? { 'X-Steering-Hold-Yield': '1' } : {}) } })
-    let body: { held?: Record<string, unknown>; frames?: Line[]; refused?: unknown; retry?: unknown; remedy?: unknown; serves?: unknown } = {}
+    let body: { held?: Record<string, unknown>; frames?: Line[]; refused?: unknown; retry?: unknown; remedy?: unknown; serves?: unknown; notice?: unknown } = {}
     try { body = JSON.parse(r.text) } catch { /* not the agent's answer */ }
     if (gen !== generation) {
       // Superseded while the poll was out: what it answered stays in the agent's recording, and
@@ -1443,6 +1465,12 @@ async function holdPolled($: EngineInterface, ps: string, session: string, gen: 
       body.retry = false
     }
     if (r.status !== 200) {
+      // A refusal the person must see where they are, such as a second process on a conversation
+      // that is about to be ended (#13468): a transcript line, never sent to the model.
+      if (typeof body.notice === 'string' && body.notice !== noticed) {
+        noticed = body.notice
+        $.ui.log(body.notice)
+      }
       // An agent serving other workspaces than this session's is the enrolment's diagnosis, not a
       // moment's (#1073), as hold.py reads it; the door's refusals come decided by the agent.
       const elsewhere = r.status === 404 && Array.isArray(body.serves) && body.serves.length > 0
@@ -1455,6 +1483,10 @@ async function holdPolled($: EngineInterface, ps: string, session: string, gen: 
       return { code: POLL_UNSERVED, woke: arm.woke, said: `the agent answered ${r.status}: ${r.text.slice(0, STDERR_TAIL)}`, refused: arm.refused, session: admitted }
     }
     if (body.held) {
+      if (noticed) {
+        noticed = ''
+        $.ui.log(NOTICE_LIFTED)
+      }
       held = String(body.held.hold_id ?? '')
       through = 0
       yielding.on = false

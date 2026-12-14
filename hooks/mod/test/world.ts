@@ -78,6 +78,7 @@ export function world(on: On, { version = '2.1.290', rounds = [] as Round[], rec
     asUser: [] as boolean[],
     appends: [] as string[],
     logs: [] as string[],
+    shown: [] as string[],               // the lines drawn in the transcript, not the debug log's
     statuses: [] as (string | undefined)[],
     psession: 'ps-1',
     claimFails: false,
@@ -291,6 +292,10 @@ export function world(on: On, { version = '2.1.290', rounds = [] as Round[], rec
     }
     // py()'s executability probe of the interpreter STEERING_PYTHON names (#10540): a dead
     // answer makes the python children fall back to python3.
+    // harnessPid's read of the process the module runs in, the parent of a child it runs (#13468).
+    if (e.argv[0] === '/bin/sh' && e.argv[1] === '-c' && e.argv[2] === 'echo $PPID') {
+      return { value: { exitCode: 0, stdout: '4242\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    }
     if (e.argv[0] === '/bin/sh' && e.argv[1] === '-c' && e.argv[2] === 'test -x "$1"') {
       return { value: { exitCode: pyX ? 0 : 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
     }
@@ -399,6 +404,7 @@ export function world(on: On, { version = '2.1.290', rounds = [] as Round[], rec
   })
   on('ui.log', async ($, e) => {
     w.logs.push(e.text)
+    if (e.to === 'transcript') w.shown.push(e.text)
     const appended = /^2mw2lt: appends "(.*)"$/s.exec(e.text)
     if (appended) w.appends.push(appended[1] ?? '')
     return { value: undefined }
