@@ -333,7 +333,19 @@ PlacedAccount = typing.TypedDict("PlacedAccount", {
     "elsewhere": "int",
     "present": "list[str] | None",
     "copies": "list[AccountCopy] | None",
+    "requests": "list[AccountCopyRequest] | None",
     "copyable": "bool",
+})
+
+# AccountCopyRequest is one ask for copies to one or several machines, while a copy of it has still to settle.
+AccountCopyRequest = typing.TypedDict("AccountCopyRequest", {
+    "id": "str",
+    "kind": "str",
+    "asked_at": "str",
+    "cancelled_at": "typing.NotRequired[str | None]",
+    "settled": "int",
+    "total": "int",
+    "copies": "list[AccountCopy] | None",
 })
 
 # AccountCopy is one copy of an account's key between two machines (documentation/accounts/plans/account-management/slice-4-across-machines.md).
@@ -526,7 +538,7 @@ MachineAccountSigninCodeBody = typing.TypedDict("MachineAccountSigninCodeBody", 
 
 # MachineAccountSigninCodeAnswer is the machine's answer to the code: Status "placed" with the file's
 # label, the account it names and how many of that account's other files it replaced, or a refusal code
-# with its non-secret Cause (D5).
+# with its non-secret Cause (D5) and Check, the agent log's own name for what refused it.
 MachineAccountSigninCodeAnswer = typing.TypedDict("MachineAccountSigninCodeAnswer", {
     "status": "str",
     "label": "typing.NotRequired[str]",
@@ -534,6 +546,7 @@ MachineAccountSigninCodeAnswer = typing.TypedDict("MachineAccountSigninCodeAnswe
     "organization_uuid": "typing.NotRequired[str]",
     "replaced": "typing.NotRequired[int]",
     "cause": "typing.NotRequired[str]",
+    "check": "typing.NotRequired[str]",
 })
 
 # MachineAccountSigninCodeReceipt is the machine's answer to its code action, as the answer route takes it.
@@ -1809,6 +1822,23 @@ StreamPolicy = typing.TypedDict("StreamPolicy", {
     "host": "typing.NotRequired[PolicyPart | None]",
     "prices": "typing.NotRequired[PricesPart | None]",
     "registry": "typing.NotRequired[RegistryPart | None]",
+    "closed": "typing.NotRequired[ClosedPart | None]",
+})
+
+# ClosedPart is each slot of the machine's login a person closed in its team, written to an agent whose stream accepts
+# `closed` (documentation/accounts/plans/account-management/slice-2-withdraw.md W8). A slot is named by its harness and
+# label, and the credentials it closes by every name they are read by, a key's hash and an account's id, there now or not.
+# Version is the hex sha256 of the slots as sent. Slots is empty, never absent, where nothing is closed.
+ClosedPart = typing.TypedDict("ClosedPart", {
+    "version": "str",
+    "slots": "list[ClosedSlot] | None",
+})
+
+# ClosedSlot is one closed slot of a ClosedPart.
+ClosedSlot = typing.TypedDict("ClosedSlot", {
+    "harness": "str",
+    "slot": "str",
+    "names": "list[str] | None",
 })
 
 # RegistryPart is the routes the registry holds, in its order, the grammar they are written in, and
@@ -1850,6 +1880,12 @@ PolicyReceipt = typing.TypedDict("PolicyReceipt", {
     "version": "str",
     "refused": "list[PolicyRefusal] | None",
     "host": "typing.NotRequired[PartReceipt | None]",
+    "closed": "typing.NotRequired[ClosedReceipt | None]",
+})
+
+# ClosedReceipt is the version of the closed part an agent applied.
+ClosedReceipt = typing.TypedDict("ClosedReceipt", {
+    "version": "str",
 })
 
 # PartReceipt is the agent's answer to one part of a policy frame. Refused names each key the agent
@@ -2101,6 +2137,7 @@ MachineAction = typing.TypedDict("MachineAction", {
     "target_harness": "typing.NotRequired[str]",
     "carry": "typing.NotRequired[str]",
     "context": "typing.NotRequired[str]",
+    "deadline_at": "typing.NotRequired[str]",
     "until": "typing.NotRequired[str]",
     "text": "typing.NotRequired[str]",
     "mode": "typing.NotRequired[str]",
@@ -2174,6 +2211,7 @@ StreamWake = typing.TypedDict("StreamWake", {
     "target_harness": "typing.NotRequired[str]",
     "carry": "typing.NotRequired[str]",
     "context": "typing.NotRequired[str]",
+    "deadline_at": "typing.NotRequired[str]",
     "until": "typing.NotRequired[str]",
     "text": "typing.NotRequired[str]",
     "mode": "typing.NotRequired[str]",
@@ -2255,6 +2293,7 @@ StreamControl = typing.TypedDict("StreamControl", {
     "target_harness": "typing.NotRequired[str]",
     "carry": "typing.NotRequired[str]",
     "context": "typing.NotRequired[str]",
+    "deadline_at": "typing.NotRequired[str]",
     "until": "typing.NotRequired[str]",
     "text": "typing.NotRequired[str]",
     "mode": "typing.NotRequired[str]",
@@ -2311,6 +2350,7 @@ StreamRehome = typing.TypedDict("StreamRehome", {
     "target_harness": "typing.NotRequired[str]",
     "carry": "typing.NotRequired[str]",
     "context": "typing.NotRequired[str]",
+    "deadline_at": "typing.NotRequired[str]",
     "until": "typing.NotRequired[str]",
     "text": "typing.NotRequired[str]",
     "mode": "typing.NotRequired[str]",
@@ -2367,6 +2407,7 @@ StreamPark = typing.TypedDict("StreamPark", {
     "target_harness": "typing.NotRequired[str]",
     "carry": "typing.NotRequired[str]",
     "context": "typing.NotRequired[str]",
+    "deadline_at": "typing.NotRequired[str]",
     "until": "typing.NotRequired[str]",
     "text": "typing.NotRequired[str]",
     "mode": "typing.NotRequired[str]",
@@ -2423,6 +2464,7 @@ StreamPrompt = typing.TypedDict("StreamPrompt", {
     "target_harness": "typing.NotRequired[str]",
     "carry": "typing.NotRequired[str]",
     "context": "typing.NotRequired[str]",
+    "deadline_at": "typing.NotRequired[str]",
     "until": "typing.NotRequired[str]",
     "text": "typing.NotRequired[str]",
     "mode": "typing.NotRequired[str]",
@@ -2479,6 +2521,7 @@ StreamAnswer = typing.TypedDict("StreamAnswer", {
     "target_harness": "typing.NotRequired[str]",
     "carry": "typing.NotRequired[str]",
     "context": "typing.NotRequired[str]",
+    "deadline_at": "typing.NotRequired[str]",
     "until": "typing.NotRequired[str]",
     "text": "typing.NotRequired[str]",
     "mode": "typing.NotRequired[str]",
@@ -2535,6 +2578,7 @@ StreamInterrupt = typing.TypedDict("StreamInterrupt", {
     "target_harness": "typing.NotRequired[str]",
     "carry": "typing.NotRequired[str]",
     "context": "typing.NotRequired[str]",
+    "deadline_at": "typing.NotRequired[str]",
     "until": "typing.NotRequired[str]",
     "text": "typing.NotRequired[str]",
     "mode": "typing.NotRequired[str]",
@@ -3648,6 +3692,7 @@ StreamCIRunner = typing.TypedDict("StreamCIRunner", {
     "class": "str",
     "name": "str",
     "vm": "typing.NotRequired[CIVMSize | None]",
+    "layer": "typing.NotRequired[CILayer | None]",
     "deadline_at": "str",
 })
 
@@ -3656,6 +3701,59 @@ CIVMSize = typing.TypedDict("CIVMSize", {
     "cpus": "int",
     "memory_gib": "int",
     "disk_gib": "int",
+})
+
+# CILayer is the Linux layer a runner boots (documentation/ci/team-mac-runners/linux-layer.md §3.3):
+# the layer its placement chose, the workspace's promoted one or else the one before it, whichever the
+# host reported ready, snapshotted onto the runner's row so the offer never reads the setting again.
+# Artifact is the GitHub Actions artifact the layer is, Digest the sha256 GitHub states for its zip,
+# and Base the OCI manifest digest of the job image it was built on. Absent for a workspace with no
+# promoted layer, whose runner boots the base. It carries no secret.
+CILayer = typing.TypedDict("CILayer", {
+    "artifact": "int",
+    "digest": "str",
+    "base": "str",
+})
+
+# StreamCILayers tells the machine the layers it keeps (linux-layer.md §3.4): for each workspace whose
+# Linux CI it lends to, the promoted layer and the one before it. ci-host fetches a promoted layer it
+# lacks, keeps a previous one it already holds, and deletes any layer the frame does not name once no
+# VM boots from it. Each frame is the whole set, sent when the agent holds and whenever a promotion or
+# the host's lending changes it. A host fetching a promoted layer and holding no previous one ready is
+# placed no runner for that workspace (ci-layer-fetching on its reading), so no registration is made
+# and refused. It goes only to an agent that holds with accepts=ci-layers, since an older one would
+# hand an unknown kind on to its sessions. It carries no secret: the link to a zip is pulled on
+# POST …/agent/ci/layer.
+StreamCILayers = typing.TypedDict("StreamCILayers", {
+    "kind": "str",
+    "id": "str",
+    "layers": "list[CIHostLayer] | None",
+})
+
+# CIHostLayer is one layer a machine keeps: a workspace's promoted layer, or the one before it.
+CIHostLayer = typing.TypedDict("CIHostLayer", {
+    "artifact": "int",
+    "digest": "str",
+    "base": "str",
+    "promoted": "typing.NotRequired[bool]",
+})
+
+# CILayerLinkRequest is the agent's pull of a link to a promoted layer's zip, on its uplink, for ci-host
+# to fetch or resume with: the artifact and digest a ci-layers frame named. The door answers it only for
+# a layer promoted in a workspace whose Linux CI the machine lends to.
+CILayerLinkRequest = typing.TypedDict("CILayerLinkRequest", {
+    "uplink": "str",
+    "artifact": "int",
+    "digest": "str",
+})
+
+# CILayerLink is the link a layer pull hands: the artifact and digest it was minted for, which are the
+# pull's, and a URL GitHub signed for minutes. The URL is a bearer capability, handled as the JIT config
+# is: answered with no-store, never logged, never in an error or retry text, on either side.
+CILayerLink = typing.TypedDict("CILayerLink", {
+    "artifact": "int",
+    "digest": "str",
+    "url": "str",
 })
 
 # StreamCIStop stops one runner that has no job: it expired, or a fence drains the machine. A busy
@@ -5643,7 +5741,8 @@ MachineAccountReceiveAnswer = typing.TypedDict("MachineAccountReceiveAnswer", {
     "status": "str",
 })
 
-# AccountMove is an account's owner asking for a copy of it on a machine. The door picks the source.
+# AccountMove is an account's owner asking for a copy of it on a machine. The door picks the source. One naming its login
+# is a request of one, read and cancelled as an AccountCopyAsk's.
 AccountMove = typing.TypedDict("AccountMove", {
     "vendor": "str",
     "account_id": "str",
@@ -5651,6 +5750,50 @@ AccountMove = typing.TypedDict("AccountMove", {
     "os_login": "typing.NotRequired[str]",
     "fingerprint": "typing.NotRequired[str]",
     "trusts": "typing.NotRequired[bool]",
+})
+
+# AccountCopyAsk is an account's owner asking for a copy of it on several machine logins at once. Each is judged alone,
+# as an AccountMove naming it is, and becomes a copy of its own; together they are one request.
+AccountCopyAsk = typing.TypedDict("AccountCopyAsk", {
+    "vendor": "str",
+    "account_id": "str",
+    "destinations": "list[AccountCopyFor] | None",
+})
+
+# AccountCopyFor is one login an AccountCopyAsk names, its fields an AccountMove's.
+AccountCopyFor = typing.TypedDict("AccountCopyFor", {
+    "host": "str",
+    "os_login": "str",
+    "fingerprint": "typing.NotRequired[str]",
+    "trusts": "typing.NotRequired[bool]",
+})
+
+# AccountCopiesAsked is a request for several copies: its id, and each login as it was asked, in the ask's order.
+# At least one was taken; a request none of whose logins can take a copy is refused whole.
+AccountCopiesAsked = typing.TypedDict("AccountCopiesAsked", {
+    "request": "str",
+    "destinations": "list[AccountCopyTaken] | None",
+})
+
+# AccountCopyTaken is one login of a request: the copy to it, its id and state as an AccountMoved's, or why there is none.
+AccountCopyTaken = typing.TypedDict("AccountCopyTaken", {
+    "os_login": "str",
+    "id": "typing.NotRequired[str | None]",
+    "state": "typing.NotRequired[str | None]",
+    "refused": "typing.NotRequired[AccountRefused | None]",
+})
+
+# AccountCopyCancel is who asked for a request cancelling it.
+AccountCopyCancel = typing.TypedDict("AccountCopyCancel", {
+    "request": "str",
+})
+
+# AccountCopiesCancelled is what a cancel left of a request: the copies it ended, and those whose machine had already
+# been offered the key, which run to their own end.
+AccountCopiesCancelled = typing.TypedDict("AccountCopiesCancelled", {
+    "request": "str",
+    "cancelled": "list[str] | None",
+    "running": "list[str] | None",
 })
 
 # AccountMoved is a copy that was asked for: its id, how it stands, the two machines, and the target's key
@@ -5878,6 +6021,7 @@ FleetMachine = typing.TypedDict("FleetMachine", {
     "state": "MachineState",
     "registration_states": "typing.NotRequired[dict[str, MachineState]]",
     "mine": "bool",
+    "signs_in_claude": "typing.NotRequired[bool]",
     "pool_box": "typing.NotRequired[bool]",
     "pool_write_unproven": "typing.NotRequired[bool]",
     "linked_at": "str | None",
@@ -6890,6 +7034,11 @@ WorkspaceRetireAnswer = typing.TypedDict("WorkspaceRetireAnswer", {
     "retired": "str",
 })
 
+# TeamRetireBody is the owner's word for a team's retirement: the team's address, typed.
+TeamRetireBody = typing.TypedDict("TeamRetireBody", {
+    "confirm": "str",
+})
+
 # TeamRetireAnswer names the team retired, by its id; Already when an earlier request retired it.
 TeamRetireAnswer = typing.TypedDict("TeamRetireAnswer", {
     "retired": "str",
@@ -7265,7 +7414,17 @@ PoolBoxRemoval = typing.TypedDict("PoolBoxRemoval", {
     "removed": "bool",
 })
 
-# Problem is every refusal's body (RFC 9457), on every route. Code names the check that refused,
+# AgentRefusal is the body an agent route's own handler refuses with, as application/json: the
+# incumbent's shape, which the machine's agent reads. A refusal before the handler (admission,
+# routing) is still the Problem.
+AgentRefusal = typing.TypedDict("AgentRefusal", {
+    "refused": "str",
+    "title": "typing.NotRequired[str]",
+    "detail": "typing.NotRequired[str]",
+    "request": "typing.NotRequired[str]",
+})
+
+# Problem is a refusal's body (RFC 9457). Code names the check that refused,
 # never a value; Title is a human sentence and never carries a secret or token.
 Problem = typing.TypedDict("Problem", {
     "type": "str",
@@ -7276,6 +7435,7 @@ Problem = typing.TypedDict("Problem", {
     "detail": "typing.NotRequired[str]",
     "remedy": "typing.Literal[\"reconnect\", \"fix-input\", \"resend\", \"wait\", \"update-plugin\", \"none\"]",
     "standing": "typing.NotRequired[AccountSpend | None]",
+    "destinations": "typing.NotRequired[list[AccountCopyTaken] | None]",
     "wait_seconds": "typing.NotRequired[int]",
     "request": "typing.NotRequired[str]",
 })
@@ -10788,6 +10948,7 @@ ROUTES = frozenset({
     "GET /{team}/{workspace}/api/v1/accounts/move",
     "POST /{team}/{workspace}/api/v1/accounts/move",
     "POST /{team}/{workspace}/api/v1/accounts/move/answer",
+    "POST /{team}/{workspace}/api/v1/accounts/move/cancel",
     "POST /{team}/{workspace}/api/v1/accounts/number",
     "POST /{team}/{workspace}/api/v1/accounts/offer",
     "POST /{team}/{workspace}/api/v1/accounts/placement",
@@ -11063,6 +11224,7 @@ ROUTES = frozenset({
     "POST /{team}/{workspace}/steering/agent/attachment",
     "POST /{team}/{workspace}/steering/agent/census",
     "GET /{team}/{workspace}/steering/agent/checkpoint/{session}",
+    "POST /{team}/{workspace}/steering/agent/ci/layer",
     "POST /{team}/{workspace}/steering/agent/ci/runner",
     "POST /{team}/{workspace}/steering/agent/ci/runner/refused",
     "POST /{team}/{workspace}/steering/agent/command",
@@ -11182,7 +11344,7 @@ QUERY = {
     "GET /{team}/{workspace}/api/v1/timers": {"limit": None, "next": None, "history": frozenset({"true"})},
     "GET /{team}/{workspace}/api/v1/timers/{timer}/firings": {"limit": None, "next": None},
     "GET /{team}/{workspace}/api/v1/work/regroups": {"state": frozenset({"pending"}), "limit": None},
-    "GET /{team}/{workspace}/steering/agent/stream": {"accepts": frozenset({"policy", "watch", "unwatch", "history", "keepalive", "ci", "gate-stop", "restart"})},
+    "GET /{team}/{workspace}/steering/agent/stream": {"accepts": frozenset({"policy", "closed", "watch", "unwatch", "history", "keepalive", "ci", "ci-layers", "gate-stop", "restart"})},
     "GET /{team}/{workspace}/steering/authorities": {"held": frozenset({"no"})},
 }
 

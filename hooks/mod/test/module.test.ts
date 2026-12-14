@@ -938,8 +938,18 @@ test('a hold refused for good starts one turn saying the refusal, the remedy and
   expect(w.submits.length).toBe(1)
 })
 
+// How many holds the two loops over the backoff's rungs take (this one and the one that reads each
+// wait it was shown, below). The first needs a wait past the first rung's second; the second needs
+// draws enough that one value cannot pass for many: eight over a second are all equal one run in 10^21.
+// Neither asserts the schedule or its cap, which the waits are drawn under: a hold past the eighth
+// would show nothing either checks.
+// A loop here is paid in real time. Each turn of the fake clock costs some — about 5 ms on a quiet
+// host, with nothing pending — and the kit ends every test at five seconds, a bound it lets no test
+// state. At thirty holds each of these took 1.1 s, and one crossed the bound on a loaded runner (#8409).
+const HOLDS = 8
+
 test('a contested stream keeps backing off however long each hold lasted, so two holders do not trade it every second', async ($, on) => {
-  const holds = Array.from({ length: 30 }, () => ({ lines: [], code: 3, holdMs: 61_000 }))
+  const holds = Array.from({ length: HOLDS }, () => ({ lines: [], code: 3, holdMs: 61_000 }))
   const w = world(on, { agent: true, rounds: [...holds, { lines: [], code: 0, hold: never }] })
   await begin($)
   await w.clock.settle()
@@ -954,7 +964,8 @@ test('a contested stream keeps backing off however long each hold lasted, so two
     await w.clock.settle()
   }
   expect(w.spawns.length).toBe(holds.length + 1)
-  // Each wait is drawn over a rung that doubles past the first; a reset to the first rung never waits past it.
+  // Each wait is drawn over a rung that doubles past the first; a reset to the first rung never waits
+  // past it. Seven draws above that rung all fall within a second one run in a hundred million.
   expect(waits.slice(1).some(ms => ms > 1000)).toBe(true)
 })
 
@@ -1774,7 +1785,7 @@ test('a refusal a retry can outlive is recorded as retrying, with the attempt, t
 
 test('a retry sleeps the wait it shows the person, and each wait is drawn anew, so holds that ended together do not return together', async ($, on) => {
   // A clean hold of over a minute resets the rung to its first step, 1 s, so each retry here is drawn over (0, 1 s].
-  const holds = Array.from({ length: 30 }, () => ({ lines: [], code: 0, holdMs: 61_000 }))
+  const holds = Array.from({ length: HOLDS }, () => ({ lines: [], code: 0, holdMs: 61_000 }))
   const w = world(on, { agent: true, rounds: [...holds, { lines: [], code: 0, hold: never }] })
   await begin($)
   await w.clock.settle()
@@ -1792,7 +1803,7 @@ test('a retry sleeps the wait it shows the person, and each wait is drawn anew, 
     await w.clock.advance(1)
     expect(w.spawns.length).toBe(i + 2)
   }
-  // A fixed wait hands every retry the same instant; thirty draws over a second are not one value.
+  // A fixed wait hands every retry the same instant; eight draws over a second are not one value.
   expect(new Set(waits).size).toBeGreaterThan(1)
 })
 

@@ -433,8 +433,7 @@ nothing says when `--machine` is the next step.
 ## Uninstall vs delete
 
 `install` and `uninstall` act on this machine; `create` and `delete` act on the platform: a
-workspace by its `<team>/<workspace>` address, or for `delete` a whole team by its `<team>` —
-never a path, an id, or a checkout's binding.
+workspace by its `<team>/<workspace>` address — never a path, an id, or a checkout's binding.
 
 Removing a machine is `uninstall`. `delete` is only for when the person explicitly asks to delete
 the workspace itself: it stops the workspace on every machine, and its name can never be reused.
@@ -447,12 +446,8 @@ re-run answers that it is retired already. What an install added on this machine
 ```
 
 A team's last workspace is refused (`last-workspace`): what ends it is retiring the team, which
-only its owner can do, and only when they explicitly ask. It ends every workspace, machine and
-member in the team at once, keeping its history; nothing undoes it.
-
-```bash
-"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/install.py" delete <team>
-```
+erases its records and is its owner's act in the desk alone — Team settings in the account menu,
+then Retire. `delete <team>` retires nothing; it names that place and exits non-zero.
 
 `create` makes the workspace on the platform at that address — the repository
 `<team>/<workspace>` in the team `<team>` — and joins no machine to it:
