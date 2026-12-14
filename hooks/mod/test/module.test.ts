@@ -2805,8 +2805,9 @@ test('a poll refused for good stops the loop and tells the session; a curable on
 })
 
 // A second process on a conversation another runs is about to be ended (#13468): the person there
-// must read why, in that transcript, and never through a turn, which would write the conversation.
-test('a refused hold\'s notice is drawn once in the transcript, and its lifting once the hold is admitted', async ($, on) => {
+// must read why, and neither a turn nor a transcript line may carry it, since each writes the
+// conversation's file: a line the older process wrote left a branch a later resume took, losing turns.
+test('a refused hold\'s notice is drawn once as a toast, never in the transcript, and its lifting once the hold is admitted', async ($, on) => {
   const notice = 'This conversation is open in a VS Code tab, and only one process may write it: this one ends in a moment unless that one has stopped. Carry on there.'
   const elsewhere = { refused: "hold-conversation-elsewhere: s1's conversation runs in a VS Code tab", retry: true, notice }
   const w = world(on, { agent: true, holdRoute: true, holdPolls: [poll(403, elsewhere), poll(403, elsewhere), admitted()] })
@@ -2814,8 +2815,83 @@ test('a refused hold\'s notice is drawn once in the transcript, and its lifting 
   await w.clock.settle()
   await w.clock.advance(3_000)
   expect(framesFetches(w).length).toBeGreaterThanOrEqual(3) // both refusals, then the admission
-  expect(w.shown).toEqual([notice, 'This one carries the conversation now.'])
+  expect(w.toasts.map(t => t.text)).toEqual([notice, 'This one carries the conversation now.'])
+  expect(w.shown).toEqual([])
   expect(w.submits).toEqual([])
+})
+
+// The older of two processes on one conversation is ended once the newest has resumed it (#13468): a
+// row it writes past that point is a branch the newest never reads, and a later resume can take it,
+// losing the newest's turns. So once the agent fences it off, it writes nothing, not even the pointer
+// its turn still owes when it ends.
+test('a process the agent fenced off its conversation writes nothing more to it, the pointer its turn still owes included', async ($, on) => {
+  const notice = 'This conversation was opened again in pid 2000, and only one process may write it: this one stops in a moment.'
+  const ending = { refused: "hold-conversation-ending: s1's conversation was opened again", retry: true, notice }
+  let arrive!: (p: HoldPoll) => void
+  const frame = new Promise<HoldPoll>(r => { arrive = r })
+  const w = world(on, { agent: true, holdRoute: true,
+    holdPolls: [admitted(), frame, framesOf({ id: null, kind: 'closed', wakes: true, why: 'fenced' }), poll(403, ending), poll(403, ending)] })
+  await begin($)
+  await w.clock.settle()
+  await $.turn.start({ text: 'busy', turnId: 't-1' } as never)
+  arrive(framesOf({ id: 'f1', kind: 'say', wakes: true }))
+  await w.clock.settle()
+  expect(w.appends).toEqual([POINTER])                   // into the running turn, while it held the stream
+  await w.clock.advance(3_000)
+  expect(w.toasts.map(t => t.text)).toContain(notice)
+  await $.turn.complete({ turnId: 't-1', text: 'done' } as never)   // its pointer went unread
+  await w.clock.advance(3_000)
+  expect(w.submits).toEqual([])
+  expect(w.appends).toEqual([POINTER])
+  expect(w.shown).toEqual([])
+})
+
+// The close alone fences: the end-of-turn pointer is held back before any refusal has come.
+test('a stream closed as fenced holds back the pointer its turn still owes, with no refusal yet', async ($, on) => {
+  let arrive!: (p: HoldPoll) => void
+  const frame = new Promise<HoldPoll>(r => { arrive = r })
+  const w = world(on, { agent: true, holdRoute: true,
+    holdPolls: [admitted(), frame, framesOf({ id: null, kind: 'closed', wakes: true, why: 'fenced' }), new Promise<HoldPoll>(() => {})] })
+  await begin($)
+  await w.clock.settle()
+  await $.turn.start({ text: 'busy', turnId: 't-1' } as never)
+  arrive(framesOf({ id: 'f1', kind: 'say', wakes: true }))
+  await w.clock.settle()
+  expect(w.appends).toEqual([POINTER])
+  await w.clock.advance(3_000)
+  await $.turn.complete({ turnId: 't-1', text: 'done' } as never)
+  await w.clock.advance(3_000)
+  expect(w.submits).toEqual([])
+})
+
+// What the desk sends a fenced process is refused back to the desk, never written into the
+// conversation or run there.
+test('a fenced process refuses the desk\'s prompt and command rather than landing them', async ($, on) => {
+  const notice = 'This conversation was opened again in pid 2000, and only one process may write it: this one stops in a moment.'
+  const ending = { refused: "hold-conversation-ending: s1's conversation was opened again", retry: true, notice }
+  let second!: (p: unknown) => void
+  const w = world(on, { agent: true, holdRoute: true,
+    holdPolls: [admitted(), framesOf({ id: null, kind: 'closed', wakes: true, why: 'fenced' }), poll(403, ending), new Promise<HoldPoll>(() => {})],
+    polls: [{ watch: true, cursor: 'c1' }, new Promise(r => { second = r }) as never] })
+  const runs: string[] = []
+  on('command.run', (async (_$: unknown, run: { command: string }) => { runs.push(run.command); return { value: undefined } }) as never)
+  await begin($)
+  await w.clock.settle()
+  await w.clock.advance(3_000)
+  await $.turn.start({ text: 'busy', turnId: 't-1' } as never)
+  const from = 'console user alice, member of the team'
+  second({ watch: true, cursor: 'c1', commands: [
+    { kind: 'prompt', body: { id: 'prompt-1', text: `from: ${from}\n\nlist the files`, from } },
+    { kind: 'command', body: { id: 'cmd-1', name: 'compact', args: '', from } }] })
+  await w.clock.settle()
+  await w.clock.advance(50)
+  const posted = (route: string) => w.fetches.filter(f => f.method === 'POST' && f.url.endsWith(`/steering/surface/${route}`)).map(f => JSON.parse(f.body!))
+  expect(w.appends).toEqual([])
+  expect(w.submits).toEqual([])
+  expect(runs).toEqual([])
+  expect(posted('landed').map(l => l.id)).toEqual(['prompt-1'])
+  expect(posted('landed')[0].refused).toContain('another process writes this conversation')
+  expect(posted('ran').map(l => [l.id, l.refused])).toEqual([['cmd-1', 'another process writes this conversation']])
 })
 
 test('an agent serving another workspace is a refusal for good, as hold.py reads a 404 naming what it serves', async ($, on) => {

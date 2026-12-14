@@ -80,6 +80,7 @@ export function world(on: On, { version = '2.1.290', rounds = [] as Round[], rec
     logs: [] as string[],
     shown: [] as string[],               // the lines drawn in the transcript, not the debug log's
     statuses: [] as (string | undefined)[],
+    toasts: [] as { text: string }[],
     psession: 'ps-1',
     claimFails: false,
     compacts: [] as { trigger: string; instructions?: string }[],
@@ -400,6 +401,10 @@ export function world(on: On, { version = '2.1.290', rounds = [] as Round[], rec
   }) as never)
   on('ui.status', async ($, e) => {
     w.statuses.push(e.text)
+    return { value: undefined }
+  })
+  on('ui.toast', async ($, e) => {
+    w.toasts.push({ text: e.text })
     return { value: undefined }
   })
   on('ui.log', async ($, e) => {

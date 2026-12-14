@@ -140,6 +140,10 @@ async function append($: EngineInterface, text: string, act?: string): Promise<s
 }
 
 async function appendToSession($: EngineInterface, text: string, act?: string): Promise<string | undefined> {
+  if (fenced) {
+    debug($, `2mw2lt: withheld an append: ${FENCED}`)
+    return FENCED
+  }
   const refused = await proofRefusal($)
   if (refused) {
     debug($, `2mw2lt: model proof withheld an append: ${refused}`)
@@ -361,6 +365,10 @@ async function tell($: EngineInterface, text: string, appended?: () => Promise<v
 // labels the turn the plugin's. The submitted row is shown by the module's hook as it is stored,
 // before the submit resolves, under the act its words were submitted with.
 async function submit($: EngineInterface, text: string, act?: string): Promise<surface.Landing> {
+  if (fenced) {
+    debug($, `2mw2lt: withheld a prompt: ${FENCED}`)
+    return { refused: FENCED }
+  }
   const refused = await proofRefusal($)
   if (refused) {
     debug($, `2mw2lt: model proof withheld a prompt: ${refused}`)
@@ -576,7 +584,7 @@ async function runCommand($: EngineInterface, session: string, body: unknown) {
     else debug($, `2mw2lt: the agent's command was not taken, and names no id to say so under: ${r.refused}`)
     return
   }
-  const refused = await proofRefusal($)
+  const refused = fenced ? FENCED : await proofRefusal($)
   if (refused) {
     await reportCommand($, session, r.id, { refused })
     return
@@ -1209,8 +1217,20 @@ let teammate: boolean | undefined
 let holdId = ''
 let holdName = ''
 // The agent's notice this module last drew for a refused hold, so a refusal repeated each retry is
-// drawn once (#13468).
+// drawn once, and lifted once a hold is admitted (#13468).
 let noticed = ''
+// A fence notice is a toast, never a transcript line: that is an entry in the conversation's file, and
+// one written by a process that is not the conversation's last writer leaves a branch a later resume
+// can take, losing turns (#13468's live run). Not on the bar either, where it waits behind Claude
+// Code's own notices, as a session just started has.
+// Set while the agent holds this process off a conversation another process now writes (#13468):
+// the stream closed as fenced, or a hold refused with a fence's notice, until a hold is admitted.
+// The module then writes nothing to the conversation: append and submit withhold, and a desk
+// command is refused.
+let fenced = false
+const FENCED = 'another process writes this conversation'
+// The longest a toast stays.
+const NOTICE_HELD_MS = 60_000
 // Where the agent records the frames it hands this module, which the `frames` tool reads: named
 // by the agent with the hold, else asked of hold.py for each read.
 let framesPath = ''
@@ -1345,6 +1365,11 @@ async function releaseHold($: EngineInterface, a: NonNullable<typeof agent>, ses
 // the session coordination admitted where a `held` line names another, else nothing.
 async function onLine($: EngineInterface, l: Line, ps: string, session: string, arm: { woke: boolean; refused?: Line }): Promise<string | undefined> {
   if (l.kind === 'held') {
+    fenced = false
+    if (noticed) {
+      noticed = ''
+      $.ui.toast(NOTICE_LIFTED)
+    }
     hold = { state: 'holding', hold: l.hold ?? null, since: (await $.clock.now()) / 1000 }
     await claim($, true, ps).catch(() => undefined)
     // A hold replacement can follow a pointer submission that never became a turn: the
@@ -1466,10 +1491,11 @@ async function holdPolled($: EngineInterface, ps: string, session: string, gen: 
     }
     if (r.status !== 200) {
       // A refusal the person must see where they are, such as a second process on a conversation
-      // that is about to be ended (#13468): a transcript line, never sent to the model.
-      if (typeof body.notice === 'string' && body.notice !== noticed) {
+      // that is about to be ended (#13468).
+      if (typeof body.notice === 'string') {
+        fenced = true
+        if (body.notice !== noticed) $.ui.toast(body.notice, { timeoutMs: NOTICE_HELD_MS })
         noticed = body.notice
-        $.ui.log(body.notice)
       }
       // An agent serving other workspaces than this session's is the enrolment's diagnosis, not a
       // moment's (#1073), as hold.py reads it; the door's refusals come decided by the agent.
@@ -1483,10 +1509,6 @@ async function holdPolled($: EngineInterface, ps: string, session: string, gen: 
       return { code: POLL_UNSERVED, woke: arm.woke, said: `the agent answered ${r.status}: ${r.text.slice(0, STDERR_TAIL)}`, refused: arm.refused, session: admitted }
     }
     if (body.held) {
-      if (noticed) {
-        noticed = ''
-        $.ui.log(NOTICE_LIFTED)
-      }
       held = String(body.held.hold_id ?? '')
       through = 0
       yielding.on = false
@@ -1501,6 +1523,7 @@ async function holdPolled($: EngineInterface, ps: string, session: string, gen: 
       if (typeof l.seq === 'number' && Number.isSafeInteger(l.seq) && l.seq > through) through = l.seq
       if (l.kind === 'closed') {
         holdId = ''
+        if (l.why === 'fenced') fenced = true
         if (l.why === 'revoked' && l.superseded === true) yielding.on = true
         return { code: l.why === 'revoked' ? 3 : 0, woke: arm.woke, said: `the stream closed: ${l.why ?? ''}${yielding.on ? ', superseded by another hold of this session' : ''}`, refused: arm.refused, session: admitted }
       }
@@ -1591,6 +1614,7 @@ async function holdLoop($: EngineInterface, session: string, gen: number) {
       await claim($, true, ps).catch(() => undefined)
       // The stopped claim alone reaches nobody: a turn of its own says the refusal, so the session
       // reconnects or exits (#6308). This loop is not re-armed, so the turn comes once.
+      fenced = false
       await tell($, refusalTurn(refused.why, refused.remedy))
       return
     }
