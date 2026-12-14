@@ -460,7 +460,7 @@ AccountReportAnswer = typing.TypedDict("AccountReportAnswer", {
 
 # AccountSignin is a member asking to sign a machine of theirs in to a Claude account
 # (documentation/accounts/console-signin-design.md D1, D2): the host, named as the accounts matrix names
-# it, and the account the person picked, or none for a new one.
+# it, and the account the person picked. One that names none is refused signin-account-unnamed.
 AccountSignin = typing.TypedDict("AccountSignin", {
     "host": "str",
     "account": "typing.NotRequired[str | None]",
@@ -475,7 +475,7 @@ AccountSigninStarted = typing.TypedDict("AccountSigninStarted", {
 
 # AccountSigninItem is one sign-in request as its requester reads it. State is "requested" until the
 # machine answers a link, "linked" while it waits for the code, "coded" once the code is relayed, "placed"
-# once the machine wrote the token, "failed" when a check refused it (Cause names which), and "expired"
+# once the machine is signed in, "failed" when a check refused it (Cause names which), and "expired"
 # past the deadline. PublicKey (base64) and Fingerprint are the machine's key, which the browser seals
 # the code to under Machine, the machine's subject id.
 AccountSigninItem = typing.TypedDict("AccountSigninItem", {
@@ -536,15 +536,14 @@ MachineAccountSigninCodeBody = typing.TypedDict("MachineAccountSigninCodeBody", 
     "sealed": "str",
 })
 
-# MachineAccountSigninCodeAnswer is the machine's answer to the code: Status "placed" with the file's
-# label, the account it names and how many of that account's other files it replaced, or a refusal code
+# MachineAccountSigninCodeAnswer is the machine's answer to the code: Status "placed" with the home's
+# label and the account signed in to, or a refusal code
 # with its non-secret Cause (D5) and Check, the agent log's own name for what refused it.
 MachineAccountSigninCodeAnswer = typing.TypedDict("MachineAccountSigninCodeAnswer", {
     "status": "str",
     "label": "typing.NotRequired[str]",
     "account_uuid": "typing.NotRequired[str]",
     "organization_uuid": "typing.NotRequired[str]",
-    "replaced": "typing.NotRequired[int]",
     "cause": "typing.NotRequired[str]",
     "check": "typing.NotRequired[str]",
 })
@@ -5913,6 +5912,7 @@ FleetCensus = typing.TypedDict("FleetCensus", {
     "rehomes": "typing.NotRequired[list[str] | None]",
     "places_by_repository": "typing.NotRequired[bool]",
     "serves_folders": "typing.NotRequired[bool]",
+    "signs_in_claude": "typing.NotRequired[bool | None]",
     "expires_at": "str",
     "historical": "bool",
 })
@@ -5941,6 +5941,7 @@ FleetSource = typing.TypedDict("FleetSource", {
     "registry": "typing.NotRequired[FleetRegistry | None]",
     "sandbox": "typing.NotRequired[MachineSandbox | None]",
     "disposing": "typing.NotRequired[list[str] | None]",
+    "takes_token_file": "typing.NotRequired[bool]",
 })
 
 # FleetRegistry is the registry a machine routes by, and whether it is the registry this coordination
@@ -6013,8 +6014,6 @@ FleetMachine = typing.TypedDict("FleetMachine", {
     "identity_scope": "str",
     "registrations": "list[str] | None",
     "sources": "list[FleetSource] | None",
-    "sandbox": "typing.NotRequired[MachineSandbox | None]",
-    "sandbox_disposing": "typing.NotRequired[list[str] | None]",
     "host": "str",
     "name": "str | None",
     "reported_name": "typing.NotRequired[str | None]",
@@ -10769,6 +10768,7 @@ WorkerCensus = typing.TypedDict("WorkerCensus", {
     "rehomes": "typing.NotRequired[list[str] | None]",
     "places_by_repository": "typing.NotRequired[bool]",
     "serves_folders": "typing.NotRequired[bool]",
+    "signs_in_claude": "typing.NotRequired[bool | None]",
 })
 
 # CensusRuntime is one process a version-2 census names.

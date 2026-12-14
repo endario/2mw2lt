@@ -365,7 +365,7 @@ def _go_out_of_band(rec: dict, line: str) -> tuple[int, str, bool]:
         return 2, refusal.use("out-of-band", f"{m['item']} is not a Needs You row's id"), False
     try:
         said = session_routes.seat_need(rec["session"], rec["token"], "out-of-band", need,
-                                        words=" ".join(words.split()), channel=" ".join(channel.split()))
+                                        words=words.strip(), channel=" ".join(channel.split()))
     except session_routes.NotSeated as why:
         return 1, GO_NOT_SEATED.format(why=why), False
     except session_routes.Unsent as e:

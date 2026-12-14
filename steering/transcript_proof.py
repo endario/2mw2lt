@@ -10,6 +10,13 @@ import machine_harness as harness
 
 UNOBSERVED = "-"
 _NOT_ACCOUNT = re.compile(r"[^a-z0-9._-]+")
+# The file a home holds while a console sign-in to it is not yet proven (the agent's workers.SigninMarker).
+SIGNIN_MARKER = ".2mw2lt-signin.json"
+
+
+def pending_signin(home: Path) -> bool:
+    """Whether a console sign-in to `home` is not yet proven (workers.PendingSignin)."""
+    return os.path.lexists(home / SIGNIN_MARKER)
 
 
 def harness_roots() -> list[tuple[str, Path]]:
@@ -23,7 +30,8 @@ def harness_roots() -> list[tuple[str, Path]]:
             if not e:
                 continue
             prov, _, path = e.partition("=") if "=" in e else ("claude", "=", e)
-            out.append((prov, Path(path)))
+            if not pending_signin(_config_of(Path(path), prov)):
+                out.append((prov, Path(path)))
         return out
     # A second account lives at `.claude-<name>` beside the default (doc 08), and its sessions
     # enrol like any other. `STEERING_HARNESS_ROOTS` is the override for a root outside $HOME.
@@ -34,7 +42,7 @@ def harness_roots() -> list[tuple[str, Path]]:
             continue
         for d in sorted(home.glob(h.config + "*")):
             root = d / h.transcript_root
-            if root.is_dir():
+            if root.is_dir() and not pending_signin(d):
                 out.append((h.provider, root))
     return out
 
@@ -58,17 +66,20 @@ def account_of(config_dir: Path, provider: str = "claude") -> str:
     return _NOT_ACCOUNT.sub("-", lowered).strip("-")[:64] or "default"
 
 
-def account_of_root(root: Path, provider: str = "claude") -> str:
-    """The account a harness root belongs to, which is the configuration directory the root
-    sits under. How far up that is depends on the harness: a root of `cli/rollout` is two
-    components down, and climbing one would make the account `cli` for every session of it —
-    a permanent ledger identity, derived wrong."""
+def _config_of(root: Path, provider: str) -> Path:
+    """The configuration directory a harness root sits under. How far up that is depends on the
+    harness: a root of `cli/rollout` is two components down, and climbing one would make the account
+    `cli` for every session of it — a permanent ledger identity, derived wrong."""
     h = harness.of(provider)
     depth = len(Path(h.transcript_root).parts) if h is not None and h.transcript_root else 1
-    root = Path(root)
     for _ in range(depth):
         root = root.parent
-    return account_of(root, provider)
+    return root
+
+
+def account_of_root(root: Path, provider: str = "claude") -> str:
+    """The account a harness root belongs to, named by its configuration directory."""
+    return account_of(_config_of(Path(root), provider), provider)
 
 
 def provider_session_of(provider: str, rel: Path) -> str | None:

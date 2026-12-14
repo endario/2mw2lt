@@ -1963,7 +1963,7 @@ action of yours is bound to a login of it (`machine-removal-epoch-bound`, `-offe
 team's owner registered every login of the host (`machine-removal-host-not-owned`).
 
 A machine keeps the sandbox of an ended session whose work it could not prove published, and says
-each one with why in `/machines` (`sandbox.held`). Once nothing in it is wanted, ask for it to be
+each one with why on its login's source in `/machines` (`sources[].sandbox.held`). Once nothing in it is wanted, ask for it to be
 disposed of, on the owner's behalf. Disposal deletes the work in the image for good, so publish what
 is worth keeping first:
 
@@ -1975,7 +1975,7 @@ is worth keeping first:
 It is refused for a launch no machine of the workspace names as held (`sandbox-disposal-not-held`).
 The machine takes the request on its next census and keeps its own refusals: one it refuses stays
 listed, with `disposal refused:` and why beside the reason, and is tried again each census.
-`sandbox_disposing` names the ones asked and still held.
+Each login's `disposing` on the machine's fleet source names the ones asked and still held.
 
 Enter a review or CI box into the pool, or take one out, on the owner's behalf. Entering
 reads the box's InstaBox key from stdin: pipe it from where it is kept, and never put it in an
