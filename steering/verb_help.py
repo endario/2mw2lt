@@ -277,6 +277,9 @@ TOOLS = {
         {"topic": None, "usage": "[--as <harness/account>] [--doing <text>] [--provider <provider>] [--provider-session <id>] [--pid <pid>] [session]", "example": "rotate --current"},
         {"topic": "--launch", "usage": "--launch <session>", "example": "rotate --launch amber"},
     ]},
+    "move": {"forms": [
+        {"topic": None, "usage": _SPEAKER_USAGE + " <session> background|foreground [--retry=<id>]", "example": "move violet background"},
+    ]},
     "say": {"verb": "say", "forms": [
         {"topic": None, "usage": "[--ask | --inform] [--to <peer>] " + _SPEAKER_USAGE + " <session> <text|-> [--retry=<id>]", "example": "say --to amber violet please-review"},
         {"topic": "--ask", "usage": "--ask " + _SPEAKER_USAGE + " <session> <text|-> [--retry=<id>]", "example": "say --ask violet which branch do I take"},

@@ -1173,6 +1173,148 @@ async function runCheckpoint($: EngineInterface, args: Record<string, unknown>):
   }
 }
 
+// The command that moves this session by its own word (#12348, design addendum 2026-12-15, and the owner's
+// rulings of 2026-12-15): `rehome [background|foreground] [<account>] [machine <name>] [model <m>] [effort <e>]`.
+// `background` goes into a 2mw2lt pane on this machine, `foreground` out of one and back to its own home,
+// for the person to resume in a VS Code tab; with neither it keeps the surface it is on. Neither is Claude
+// Code's own background sessions, and every answer says so first. `background` and `foreground` alone are
+// `rehome background` and `rehome foreground`, answered by the same handler. Each is the module's own
+// command, so typing one opens no turn and the model cannot run it as it runs a skill. A name another
+// command holds refuses that registration alone: each is registered in its own call, and the others serve.
+const REHOME_SAYS = 'Move this conversation: background to a 2mw2lt pane, foreground back to a VS Code tab.'
+const BACKGROUND_SAYS = "Move this conversation to a 2mw2lt pane on this machine (not Claude Code's background sessions)."
+const FOREGROUND_SAYS = 'Bring this conversation back from its 2mw2lt pane, to resume in a VS Code tab.'
+// The first line of each verb's answer: what moving does, or that nothing moved.
+const MOVES = {
+  background: { moving: "Moving this conversation to a 2mw2lt pane (not Claude Code's background sessions).", unmoved: 'Not moved to a 2mw2lt pane' },
+  foreground: { moving: 'Bringing this conversation back from its 2mw2lt pane to a VS Code tab.', unmoved: 'Not brought back from its 2mw2lt pane' },
+} as const
+type Move = keyof typeof MOVES
+// The names this process registered. A module's command carries no plugin prefix, and a name Claude Code
+// holds (its own /background, measured on 2.1.346) is refused while a hook matched on it still hears it:
+// a verb answers only where its name registered, and passes every other run on, so the engine's own
+// command runs untouched.
+// A name the session already lists from any other source is never registered over, since registering
+// again replaces a spec: another plugin's command and a built-in keep theirs. This plugin's own, as a reload
+// finds it, is registered again. A list that cannot be read registers nothing.
+const registered = new Set<string>()
+type Listed = { name: string; source: string; plugin?: string }
+async function registerVerb($: EngineInterface, name: string, listed: Listed[] | Error, registering: () => Promise<unknown>) {
+  registered.delete(name)
+  const held = listed instanceof Error ? undefined : listed.find(c => c.name === name && !(c.source === 'plugin' && c.plugin === '2mw2lt'))
+  let refused = listed instanceof Error ? `the session's command list could not be read (${String(listed)})`
+    : held ? `/${name} is already ${held.source === 'builtin' ? "Claude Code's own" : held.plugin ? `the ${held.plugin} plugin's` : `a ${held.source} command`}`
+    : ''
+  if (!refused) {
+    try {
+      await registering()
+      registered.add(name)
+      return
+    } catch (err) {
+      refused = String(err)
+    }
+  }
+  const instead = name !== 'rehome' && registered.has('rehome') ? `; /rehome ${name} still moves it` : ''
+  const why = `2mw2lt's ${name} was not registered: ${refused}${instead}`
+  debug($, `2mw2lt: ${why}`)
+  // A built-in the engine ships under the name (its own /background, on 2.1.346), or a list the engine
+  // cannot give, would meet the person at every start: the log has it.
+  if (held?.source === 'builtin' || listed instanceof Error) return
+  try { await $.ui.toast(why) } catch { /* the agent's log has it */ }
+}
+
+// Whether a run of name is this module's to answer: registered here, and listed now as 2mw2lt's alone. A
+// later registration of the same name by another plugin replaces the spec, so the list is read again at
+// every run; one that cannot be read passes the run on.
+async function ours($: EngineInterface, name: string): Promise<boolean> {
+  if (!registered.has(name)) return false
+  const listed: Listed[] | Error = await $.command.list().then(list => list as Listed[], (err: unknown) => err instanceof Error ? err : new Error(String(err)))
+  if (listed instanceof Error) {
+    debug($, `2mw2lt: /${name} was passed on: the session's command list could not be read (${String(listed)})`)
+    return false
+  }
+  const named = listed.filter(c => c.name === name)
+  return named.length > 0 && named.every(c => c.source === 'plugin' && c.plugin === '2mw2lt')
+}
+
+// What a `rehome` answers, given what followed its name. Only the person's own Enter moves the session: a
+// run another plugin, the bridge, the SDK or anything the engine cannot attest asked for sends nothing.
+// Slice 1 sends the surface moves alone: an account, machine, model or effort term, or no surface, sends
+// nothing yet.
+// move.py's exit when the door's answer was lost, so the act may have been registered.
+const UNSENT = 3
+const NOT_YET = 'not yet: account, machine, model and effort terms come in the next slice; nothing was sent.'
+async function rehomeBy($: EngineInterface, args: string, origin: { kind: string }): Promise<string> {
+  const words = args.split(/\s+/).filter(Boolean)
+  const form = words[0] === 'background' || words[0] === 'foreground' ? words.shift() as Move : undefined
+  const unmoved = form ? MOVES[form].unmoved : 'Not moved'
+  if (origin.kind !== 'composer') {
+    debug($, `2mw2lt: rehome ${args} from ${origin.kind} was refused: only a person's Enter moves the session`)
+    return `${unmoved}: this command moves the session only when typed in it; nothing was sent.`
+  }
+  if (!form || words.length) return `${unmoved}: ${NOT_YET}`
+  const { moving } = MOVES[form]
+  const session = await sessionOf($)
+  if (!session) return `${unmoved}: this session is not connected to steering; run /2mw2lt:connect first.`
+  // The hand-over is read while this process still runs: once the door has the act, the machine may
+  // stop it at any moment, and a pane stopped with no instruction leaves the person nothing to resume by.
+  let handover = ''
+  if (form === 'foreground') {
+    const read = await readHandover($, session)
+    if ('refused' in read) return `${unmoved}: ${read.refused}.`
+    handover = read.words
+  }
+  let r: { exitCode: number; stdout: string; stderr: string }
+  try {
+    r = await resending($, [await py($), script($, 'move.py'), '--provider', 'claude', '--provider-session', await $.session.id(),
+      session, form], undefined, CLIENT_MS)
+  } catch (err) {
+    debug($, `2mw2lt: move.py ${form} did not finish: ${String(err)}`)
+    return `${unmoved}, or not yet: move.py did not finish (${String(err)}), so the move may or may not have been asked for.`
+  }
+  // move.py prints the door's answer or refusal on stdout, and its id alone on stderr.
+  const said = r.stdout.trim() || r.stderr.trim() || `move.py exited ${r.exitCode} and said nothing`
+  if (r.exitCode === UNSENT) {
+    // The door's answer was lost on the resend too: the act may stand, and the machine may still move it.
+    debug($, `2mw2lt: move.py ${form} could not tell whether the door took the act: ${said}`)
+    return `Not known whether it moves: the door's answer was lost, so the move may have been asked for.\n${said}`
+  }
+  if (r.exitCode !== 0) {
+    debug($, `2mw2lt: move.py ${form} exited ${r.exitCode}: ${said}`)
+    return `${unmoved}:\n${said}`
+  }
+  // The door has taken the act, and no more: whether the move lands is the machine's to say, on the desk.
+  return form === 'foreground' ? `${moving}\n${handover}\n\n${said}`
+    : `${moving}\nThe move was asked for; the desk shows how it goes.\n\n${said}`
+}
+
+// The hand-over `foreground` answers, the agent's for the session as it runs (machine/internal/agent/handover.go):
+// the folder, the conversation's title and id, and the command that opens the right VS Code, or why this
+// machine has no `code` command to name.
+type Handover = { folder?: unknown; title?: unknown; id?: unknown; command?: unknown; unavailable?: unknown }
+function handoverWords(over: Handover): string | undefined {
+  if (typeof over.id !== 'string' || !over.id || typeof over.folder !== 'string' || !over.folder) return undefined
+  const named = typeof over.title === 'string' && over.title ? `"${over.title}" (${over.id})` : over.id
+  const open = typeof over.command === 'string' && over.command ? over.command
+    : `VS Code on ${over.folder}${typeof over.unavailable === 'string' && over.unavailable ? ` (no code command here: ${over.unavailable})` : ''}`
+  return `Resume ${named} in VS Code:\n  Folder: ${over.folder}\n  Open: ${open}\n  Then pick it from Claude Code's session list.`
+}
+
+async function readHandover($: EngineInterface, session: string): Promise<{ words: string } | { refused: string }> {
+  const workspace = workspaceOf()
+  if (!agent && workspace) agent = await agentOf($, workspace)
+  const at = agent
+  if (!at) return { refused: 'No agent serves this workspace, so the hand-over could not be read' }
+  try {
+    const r = await $.http.fetch(`${at.base}/steering/surface/handover?session=${encodeURIComponent(session)}`, { headers: agentHeaders(at) })
+    if (!r.ok) return { refused: `The hand-over could not be read: the agent answered ${r.status}: ${r.text.slice(0, 200)}` }
+    const words = handoverWords(JSON.parse(r.text) as Handover)
+    return words ? { words } : { refused: `The agent's hand-over names no conversation or folder: ${r.text.slice(0, 200)}` }
+  } catch (err) {
+    return { refused: `The hand-over could not be read: ${String(err)}` }
+  }
+}
+
 async function sessionOf($: EngineInterface, session?: string): Promise<string | null> {
   const r = await runOwn($, [await py($), script($, 'hold.py'), '--session-of', await $.session.id(), ...(session ? [session] : [])],
     undefined, PATH_MS)
@@ -1803,11 +1945,22 @@ export const register: Register = on => {
     for (const name of Object.keys(TIMER_TOOLS)) {
       await $.tool.register({ name, description: TIMER_TOOLS[name]!.description, inputSchema: timerSchema(name) })
     }
+    const listed: Listed[] | Error = await $.command.list().then(list => list as Listed[], (err: unknown) => err instanceof Error ? err : new Error(String(err)))
+    await registerVerb($, 'rehome', listed, () => $.command.register({ name: 'rehome', description: REHOME_SAYS, argumentHint: 'background|foreground' }))
+    await registerVerb($, 'background', listed, () => $.command.register({ name: 'background', description: BACKGROUND_SAYS }))
+    await registerVerb($, 'foreground', listed, () => $.command.register({ name: 'foreground', description: FOREGROUND_SAYS }))
     await publishModelProof($)
     const session = await sessionOf($)       // a resume or reload of a session already connected
     if (session) await start($, session)
     return started
   })
+
+  on('command.run', { command: 'rehome' }, async ($, e, next) =>
+    await ours($, 'rehome') ? { text: await rehomeBy($, e.args, e.origin) } : next(e))
+  on('command.run', { command: 'background' }, async ($, e, next) =>
+    await ours($, 'background') ? { text: await rehomeBy($, `background ${e.args}`, e.origin) } : next(e))
+  on('command.run', { command: 'foreground' }, async ($, e, next) =>
+    await ours($, 'foreground') ? { text: await rehomeBy($, `foreground ${e.args}`, e.origin) } : next(e))
 
   on('tool.describe', { tool: TOOL }, async ($, e, next) => ({ ...(await next(e)), isDeferred: false }))
   on('tool.describe', { tool: CHECKPOINT_CALL }, async ($, e, next) => ({ ...(await next(e)), isDeferred: false }))

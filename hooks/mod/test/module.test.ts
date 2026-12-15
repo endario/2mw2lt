@@ -2810,7 +2810,7 @@ test('a poll refused for good stops the loop and tells the session; a curable on
 test('a refused hold\'s notice is drawn once as a toast, never in the transcript, and its lifting once the hold is admitted', async ($, on) => {
   const notice = 'This conversation is open in a VS Code tab, and only one process may write it: this one ends in a moment unless that one has stopped. Carry on there.'
   const elsewhere = { refused: "hold-conversation-elsewhere: s1's conversation runs in a VS Code tab", retry: true, notice }
-  const w = world(on, { agent: true, holdRoute: true, holdPolls: [poll(403, elsewhere), poll(403, elsewhere), admitted()] })
+  const w = world(on, { agent: true, commandList: true, holdRoute: true, holdPolls: [poll(403, elsewhere), poll(403, elsewhere), admitted()] })
   await begin($)
   await w.clock.settle()
   await w.clock.advance(3_000)

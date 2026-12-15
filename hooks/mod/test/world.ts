@@ -16,6 +16,9 @@ export const FRAME_PATH = '/ws/.claude/steering-frames/s1.ndjson'
 export const CLAIM_PATH = '/ws/.claude/steering-holders/ps-1.json'
 export const ROOT = '/ws/checkout'
 export const line = (id: string | null, kind: string, wakes: boolean) => JSON.stringify({ id, kind, wakes }) + '\n'
+// What the agent's hand-over route answers for a session by default (#12348), as rehome.EditorHandover
+// builds it.
+export const HANDOVER = { folder: '/ws/checkout', title: 'the throwaway', id: 'ps-1', command: 'CLAUDE_CONFIG_DIR=/u/owner/.claude-2 code /ws/checkout' }
 // The machine agent the workspace records, and what its surface poll answers, in turn; a poll past
 // the last answer is held, as the agent holds one with nothing to say. An answer may itself be held.
 export const AGENT = { port: '9991', keyFile: '/keys/9991.key', key: 'agent-key' }
@@ -36,6 +39,8 @@ function ranged(text: string, e: { as?: string; offset?: number; length?: number
 export function world(on: On, { version = '2.1.290', rounds = [] as Round[], recording = '', keep = 'Keep verbatim: steering session s1; branch b; checkpoint https://github.com/example-org/example-repo/pull/1.\n',
                          agent = false, polls = [] as (Poll | Promise<Poll>)[], posts = [] as (number | Promise<number>)[], holdPolls = [] as (HoldPoll | Promise<HoldPoll>)[], deleteHangs = false, holdRoute = false, enrolled = true, submitRejects = false, submitDrops = false, storesSubmits = false, ackFails = false, readFails = false, usageFails = false, engineState = false,
                          proofEnv = {} as Record<string, string>, pyX = true,
+                         // Whether the world answers the session's command list, the module's own commands in it.
+                         commandList = false,
                          // Whether a run outlasting the timeout it was given is rejected, as the engine does (#13123).
                          engineCuts = false,
                          // What the agent answers each debug line the module keeps in its log (#10658): a status, or `throw`.
@@ -146,6 +151,16 @@ export function world(on: On, { version = '2.1.290', rounds = [] as Round[], rec
     checkpointOut: [] as { code: number; stdout: string; stderr: string }[],
     // What timer.py answers each run, in turn; past the last, it answers an empty object.
     timerOut: [] as { code: number; stdout: string; stderr: string }[],
+    // What move.py answers each run, in turn; past the last, the door offered the move.
+    moveOut: [] as { code: number; stdout: string; stderr: string }[],
+    // What the agent's hand-over route answers (#12348).
+    handover: { status: 200, text: JSON.stringify(HANDOVER) },
+    // The commands the module registered, in order, and the names the engine refuses it.
+    commands: [] as string[],
+    refusedCommands: new Set<string>(),
+    // What the session's command list holds beside the module's own: another plugin's command or a
+    // built-in the module must not register over.
+    listed: [] as { name: string; description: string; source: string; plugin?: string }[],
     check: { decision: 'allow' } as { decision: 'allow' | 'ask' | 'deny'; reason?: string },
     polls,
     // What the agent answers each events post, in turn (202 past the last); a promise holds it.
@@ -231,6 +246,12 @@ export function world(on: On, { version = '2.1.290', rounds = [] as Round[], rec
       const status = w.moduleLogStatus
       return { value: { status, ok: status >= 200 && status < 300, headers: {}, text: status < 300 ? '{"ok":true}' : '{"refused":"no"}' } }
     }
+    // The hand-over `foreground` reads before it moves the session (#12348), answered at once.
+    if (method === 'GET' && e.url.includes('/steering/surface/handover')) {
+      w.actions.push(`fetch:handover${e.url.slice(e.url.indexOf('?'))}`)
+      const r = w.handover
+      return { value: { status: r.status, ok: r.status >= 200 && r.status < 300, headers: {}, text: r.text } }
+    }
     if (method === 'POST') {
       const status = await (w.posts.shift() ?? 202)
       return { value: { status, ok: status >= 200 && status < 300, headers: {}, text: status < 300 ? '{}' : '{"refused":"no"}' } }
@@ -263,6 +284,13 @@ export function world(on: On, { version = '2.1.290', rounds = [] as Round[], rec
     return { value: undefined }
   })
   on('tool.register', async ($, e) => { w.tools.push(e.name); return { value: { tool: `mcp__2mw2lt__${e.name}` } } })
+  if (commandList) on('command.list', async () => ({ value: [...w.listed, ...w.commands.map(name => ({ name, description: '', source: 'plugin', plugin: '2mw2lt' }))] }) as never)
+  // A name another command holds refuses that registration, as the engine's does.
+  on('command.register', async ($, e) => {
+    if (w.refusedCommands.has(e.name)) throw new Error(`/${e.name} is another command's name`)
+    w.commands.push(e.name)
+    return { value: { command: e.name } } as never
+  })
   const runAnswer = async ($: unknown, e: { argv: string[]; init?: { cwd?: string; env?: Record<string, string>; stdin?: string; timeoutMs?: number } }) => {
     if (w.runAborted) {
       w.abortedRuns++
@@ -306,6 +334,10 @@ export function world(on: On, { version = '2.1.290', rounds = [] as Round[], rec
     if (String(e.argv[1]).endsWith('/timer.py')) {
       w.stdins.push(e.init?.stdin)
       const out = w.timerOut.shift() ?? { code: 0, stdout: '{}\n', stderr: '' }
+      return { value: { exitCode: out.code, stdout: out.stdout, stderr: out.stderr, isStdoutTruncated: false, isStderrTruncated: false } }
+    }
+    if (String(e.argv[1]).endsWith('/move.py')) {
+      const out = w.moveOut.shift() ?? { code: 0, stdout: 'moving s1 to a 2mw2lt pane: act-1, offered\n', stderr: 'id 0123456789abcdef0123456789abcdef\n' }
       return { value: { exitCode: out.code, stdout: out.stdout, stderr: out.stderr, isStdoutTruncated: false, isStderrTruncated: false } }
     }
     if (String(e.argv[1]).endsWith('/checkpoint.py')) {

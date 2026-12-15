@@ -95,7 +95,7 @@ test('a line the agent answers 500 is dropped, and the session goes on', async (
 // as it stands then. The session holds no stream here, so only its debug lines ask for the agent,
 // and no other path's reading can stand in for this one.
 test('after a refused credential the next line is sent on the agent as it is read again', async ($, on) => {
-  const w = world(on, { agent: true, enrolled: false, moduleLogStatus: 401, rounds: [{ lines: [], code: 0, hold: never }] })
+  const w = world(on, { agent: true, commandList: true, enrolled: false, moduleLogStatus: 401, rounds: [{ lines: [], code: 0, hold: never }] })
   let release!: () => void
   w.moduleLogGate = new Promise<void>(resolve => { release = resolve })
   await begin($)
