@@ -67,7 +67,33 @@ def process_start(pid: int, timeout: float = 1.0) -> str | None:
 
 def _lstart(pid: int) -> str | None:
     b = birth(pid)
-    return time.strftime("%a %b %e %H:%M:%S %Y", time.localtime(b[0])) if b else None
+    sec = b[0] if b else _proc_start(pid)
+    return time.strftime("%a %b %e %H:%M:%S %Y", time.localtime(sec)) if sec is not None else None
+
+
+def _proc_stat(pid: int) -> list[str] | None:
+    """The fields of `/proc/<pid>/stat` after the command name, so the parent is [1] and the start in
+    ticks since boot [19]; None where there is no such process or no `/proc`."""
+    try:
+        # The command name, field 2, may hold spaces and parentheses; the fields after it do not.
+        fields = Path(f"/proc/{int(pid)}/stat").read_text(errors="replace").rpartition(")")[2].split()
+    except (OSError, ValueError):
+        return None
+    return fields if len(fields) > 19 else None
+
+
+def _proc_start(pid: int) -> int | None:
+    """`pid`'s start in whole Unix seconds as Linux's `ps` computes it (`/proc/stat`'s btime plus the
+    ticks since boot), for where `ps` does not answer in its bound."""
+    ticks = boot_ticks(pid)
+    if ticks is None:
+        return None
+    try:
+        boot = next(line.split()[1] for line in Path("/proc/stat").read_text().splitlines()
+                    if line.startswith("btime "))
+        return int(boot) + int(ticks) // os.sysconf("SC_CLK_TCK")
+    except (OSError, ValueError, StopIteration):
+        return None
 
 
 _PROC_PIDTBSDINFO = 3
@@ -84,11 +110,19 @@ class _ProcBsdInfo(ctypes.Structure):
                 ("pbi_start_tvsec", ctypes.c_uint64), ("pbi_start_tvusec", ctypes.c_uint64)]
 
 
+def _libproc() -> ctypes.CDLL:
+    """macOS's libproc, never looked for elsewhere: on Linux `find_library` runs a toolchain to find
+    nothing (#13512)."""
+    if sys.platform != "darwin":
+        raise OSError("no libproc off macOS")
+    return ctypes.CDLL(ctypes.util.find_library("proc"))
+
+
 def birth(pid: int) -> tuple[int, int] | None:
     """The kernel's birth instant of `pid` as (sec, usec) from one proc_pidinfo call, or None
     when there is no such process or the platform has no libproc."""
     try:
-        lib = ctypes.CDLL(ctypes.util.find_library("proc"))
+        lib = _libproc()
         info = _ProcBsdInfo()
         n = lib.proc_pidinfo(int(pid), _PROC_PIDTBSDINFO, 0, ctypes.byref(info), ctypes.sizeof(info))
     except Exception:
@@ -111,11 +145,15 @@ def parent_of(pid: int) -> int | None:
     """The parent of `pid`, or None when there is no such process. Unforgeable by the child:
     only the kernel sets it, and only a fork by the parent itself produces it.
 
-    `birth`'s call carries it where libproc is; `ps` answers where it is not, as `started_at`
-    does — the guards below run on Linux, where the native path returns nothing at all.
+    `/proc` answers where it is, with no `ps` whose bound a loaded host outruns, which ended the
+    ancestry walk short (#13514); `birth`'s call carries it where libproc is, and `ps` answers
+    where neither does.
     """
+    fields = _proc_stat(pid)
+    if fields:
+        return int(fields[1])
     try:
-        lib = ctypes.CDLL(ctypes.util.find_library("proc"))
+        lib = _libproc()
         info = _ProcBsdInfo()
         n = lib.proc_pidinfo(int(pid), _PROC_PIDTBSDINFO, 0, ctypes.byref(info), ctypes.sizeof(info))
     except Exception:
@@ -141,12 +179,8 @@ def boot_ticks(pid: int) -> str | None:
     """`pid`'s start in clock ticks since boot, field 22 of `/proc/<pid>/stat`: the form Claude Code's
     session registry records `procStart` in on Linux, where macOS records `ps`'s `lstart` in UTC.
     None where there is no such process or no `/proc`."""
-    try:
-        # The command name, field 2, may hold spaces and parentheses; the fields after it do not.
-        fields = Path(f"/proc/{int(pid)}/stat").read_text().rpartition(")")[2].split()
-    except (OSError, ValueError):
-        return None
-    return fields[19] if len(fields) > 19 and fields[19].isdigit() else None
+    fields = _proc_stat(pid)
+    return fields[19] if fields and fields[19].isdigit() else None
 
 
 def started_epoch(pid: int) -> float | None:

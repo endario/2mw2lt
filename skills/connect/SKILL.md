@@ -167,7 +167,7 @@ product's, so no brief repeats them (#9153). Every session, however started, wor
 - announce on the first branch claim: `verb.py announce <session> as <account> on <branch> doing "<work>"`;
 - open the work's pull request as a draft and keep it draft through every gate round;
 - mark it ready only after the reviewer's `ship it`;
-- run only the tests your change touches, by name (`go test -run 'TestA|TestB' ./pkg/`, one test file, one guard), never a whole package, a shard or the suite where you sit; once per passed head, after ship it and never per round, dispatch with `ci.py run --shards … --chunks …` the named parts that hold the guards your changed paths read, and have that run pass before the pull request is marked ready or merged, keeping on with the work while it runs (a change no guard reads owes none; if the pool cannot take it now, say so and merge on your spot-runs);
+- run only the tests your change touches, by name (`go test -run 'TestA|TestB' ./pkg/`, one test file, one guard), never a whole package, a shard or the suite where you sit; once per passed head, after ship it and never per round, dispatch with `ci.py run --shards … --chunks …` the named parts that hold the guards your changed paths read, and have that run pass before the pull request is marked ready or merged, keeping on with the work while it runs (a change no guard reads owes none; if the pool cannot take it now, say so and merge on your spot-runs; where the repository has no pool, there is no dispatch: run its guards as its own instructions say, and ask the seat for one your machine cannot run with `verb.py blocked <session> on access "<the guards and the command that runs them>"`);
 - never deploy and never query production;
 - synthetic load (CPU hogs to reproduce a load-failing test) is made only by `load.py run --cpus <n> --seconds <s> -- <command>`: bounded, its pids recorded, killed by pid and verified gone when the command ends; never hogs of your own started in the background, and never killed by pattern;
 - push the repository direct when the plugin's public mirror refuses;
@@ -434,7 +434,11 @@ one guard; never a shard, the merge tier or the suite, which belong on the CI bo
 wide for that, and only the parts your change reads, you dispatch to the pool on your pushed head,
 named. **Pool dispatch is available only in a repository carrying this platform's steering
 workflow (`.github/scripts/steering-scope.sh`); elsewhere `ci.py run` refuses because that
-workflow is what defines the pool's parts.** The pool is the only place for a guard your OS cannot
+workflow is what defines the pool's parts.** In such a repository, run the guards as the repository's own
+instructions say; a guard your machine cannot run (one needing a container runtime or a database
+your sandbox lacks) is the seat's, asked after `ship it` on the record with `verb.py blocked <session>
+on access "<the guards and the command that runs them>"`, never by a say; while your own round, run or
+merge is in flight a block is held as that wait and files nothing, so file it again with `verb.py blocked` once it settles. The pool is the only place for a guard your OS cannot
 run: the native Mac shard (`--shards mac`) from Linux, the Linux machine tests (the conformance)
 from a Mac. The whole suite
 is the nightly's and a release's — `--all` and `all` are refused, and the nightly covers the rest.

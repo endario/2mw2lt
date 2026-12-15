@@ -3,10863 +3,10864 @@ coordination/api/openapi.json; do not edit. Regenerate: cd coordination && go ru
 import typing
 import urllib.parse
 
-# AccessDTO is GET /api/v1/access: the teams and collaborations a signed-in person may select. It
-# carries no membership role. A team's recovery epoch is the tenant's own, so it sits on the team.
-AccessDTO = typing.TypedDict("AccessDTO", {
-    "v": "int",
-    "teams": "list[TeamDTO] | None",
-    "collaborations": "list[CollaborationDTO] | None",
-    "subject_binding": "str",
-    "github_login": "str",
-    "github_id": "int",
-    "subject": "str | None",
-    "invitations": "list[InvitationDTO] | None",
-})
-
-TeamDTO = typing.TypedDict("TeamDTO", {
-    "id": "str",
-    "name": "str",
-    "recovery_epoch": "str",
-    "owner": "bool",
-    "workspaces": "list[WorkspaceDTO] | None",
-    "slug": "str",
-    "formerly": "typing.NotRequired[list[str] | None]",
-})
-
-# WorkspaceDTO's id is the workspace's uuid, the stable name a client keys it by (a binding, a key,
-# a registry file); repo is its name; address is `<team>/<workspace>`, how it is reached, which a
-# rename moves (go-workspace-address-design.md D2).
-WorkspaceDTO = typing.TypedDict("WorkspaceDTO", {
-    "id": "str",
-    "workspace_id": "str",
-    "team_id": "str",
-    "repo": "str",
-    "state": "str",
-    "address": "str",
-    "formerly": "typing.NotRequired[list[str] | None]",
-    "name": "typing.NotRequired[str]",
-    "repositories": "typing.NotRequired[list[WorkspaceRepositoryDTO] | None]",
-    "charter": "typing.NotRequired[str]",
-})
-
-# WorkspaceRepositoryDTO is one repository a workspace wants: the want's own id, which releases it;
-# the repository by name and by GitHub's id once known; and whether a live source reads it.
-WorkspaceRepositoryDTO = typing.TypedDict("WorkspaceRepositoryDTO", {
-    "id": "str",
-    "repository": "str",
-    "repository_id": "typing.NotRequired[int]",
-    "held": "bool",
-})
-
-CollaborationDTO = typing.TypedDict("CollaborationDTO", {
-    "collaborator": "str",
-    "workspace": "str",
-    "workspace_id": "str",
-    "address": "str",
-    "room_grants": "list[RoomGrantDTO] | None",
-    "board": "bool",
-})
-
-RoomGrantDTO = typing.TypedDict("RoomGrantDTO", {
-    "room": "str",
-    "rights": "str",
-    "expires_at": "str",
-})
-
-# InvitationDTO is an open invitation naming the caller's verified GitHub id, which they may redeem.
-InvitationDTO = typing.TypedDict("InvitationDTO", {
-    "id": "str",
-    "kind": "str",
-    "team_id": "str",
-    "team_name": "str",
-    "expires_at": "str",
-})
-
-# AccountAdd is a member asking to add a Claude account on a host they run a machine on, named as the
-# accounts matrix names its hosts.
-AccountAdd = typing.TypedDict("AccountAdd", {
-    "host": "str",
-})
-
-# AccountAdded is the request the ask opened: its id, the host, and the time after which the home it
-# makes is no longer the requester's alone.
-AccountAdded = typing.TypedDict("AccountAdded", {
-    "request": "str",
-    "host": "str",
-    "deadline": "str",
-})
-
-# AccountAddItem is one of the caller's add requests, as the desk reads it. State is "requested" while the
-# machine has not answered, "ready" once its home is made and waits for the sign-in, "unwired" when the home
-# could not be wired (Cause says why), "signed-in" once an account is read in the home, and "expired" past
-# the deadline. Launcher is the command that signs in, where the machine named a home.
-AccountAddItem = typing.TypedDict("AccountAddItem", {
-    "request": "str",
-    "host": "str",
-    "state": "str",
-    "launcher": "typing.NotRequired[str]",
-    "cause": "typing.NotRequired[str]",
-    "deadline": "str",
-})
-
-# AccountAdds is GET /accounts/add: the caller's requests of the last week, newest first.
-AccountAdds = typing.TypedDict("AccountAdds", {
-    "items": "list[AccountAddItem] | None",
-})
-
-# MachineAccountAddBody is what the door offers the machine: the request, and the deadline the home's
-# marker carries.
-MachineAccountAddBody = typing.TypedDict("MachineAccountAddBody", {
-    "request": "str",
-    "deadline": "str",
-})
-
-# MachineAccountAddAnswer is the machine's answer: the home it made and whether it wired it. Status
-# is "ready" or "unwired"; Cause says why only when unwired.
-MachineAccountAddAnswer = typing.TypedDict("MachineAccountAddAnswer", {
-    "status": "str",
-    "home": "str",
-    "cause": "typing.NotRequired[str]",
-})
-
-# MachineAccountAddReceipt is the machine's answer to its add action, as the answer route takes it.
-MachineAccountAddReceipt = typing.TypedDict("MachineAccountAddReceipt", {
-    "uplink": "str",
-    "id": "str",
-    "result": "MachineAccountAddAnswer",
-})
-
-# AccountClaim is a member saying an account is theirs: the account, and the host of their own machine that
-# holds it, as claim_host names it on the accounts read. It lets no team spend the account.
-AccountClaim = typing.TypedDict("AccountClaim", {
-    "vendor": "str",
-    "account_id": "str",
-    "host": "str",
-})
-
-# AccountClaimed is its answer: the account as the team resolves it, its owner, and whether it serves the
-# team, which the claim left as it was.
-AccountClaimed = typing.TypedDict("AccountClaimed", {
-    "vendor": "str",
-    "account_id": "str",
-    "owner": "str",
-    "serves": "bool",
-})
-
-# AccountKey is a member asking to add a key of vendor on a host they run a machine on, named as the
-# accounts matrix names its hosts.
-AccountKey = typing.TypedDict("AccountKey", {
-    "host": "str",
-    "vendor": "str",
-})
-
-# AccountKeyRemove is a member asking to delete the credential named Name, which the machine wrote, from the
-# login of one of their own placements.
-AccountKeyRemove = typing.TypedDict("AccountKeyRemove", {
-    "placement": "str",
-    "name": "str",
-})
-
-# AccountKeyRequested is the request the ask opened, the action the machine was offered, which the app hands
-# the key to the machine's door under, and the time the action stands to.
-AccountKeyRequested = typing.TypedDict("AccountKeyRequested", {
-    "request": "str",
-    "action": "str",
-    "deadline": "str",
-})
-
-# AccountKeyItem is one of the caller's key requests as the window reads it. Kind is "add" or "remove". State
-# is "requested" until the machine answers, "settled" once it did, Status saying what it did, and "expired"
-# past the deadline. Name is the credential's name, Code the vendor's code or status where the outcome
-# carries one, and Cause why a request ended without the machine's answer.
-AccountKeyItem = typing.TypedDict("AccountKeyItem", {
-    "request": "str",
-    "kind": "str",
-    "state": "str",
-    "status": "typing.NotRequired[str]",
-    "name": "typing.NotRequired[str]",
-    "code": "typing.NotRequired[str]",
-    "cause": "typing.NotRequired[str]",
-    "deadline": "str",
-})
-
-# MachineAccountKeyBody is what the door offers the machine to add a key: the request, the vendor and the
-# deadline, past which a key the app handed over is dropped.
-MachineAccountKeyBody = typing.TypedDict("MachineAccountKeyBody", {
-    "request": "str",
-    "vendor": "str",
-    "deadline": "str",
-})
-
-# MachineAccountKeyAnswer is the machine's answer to an add: its outcome, and where it holds the key the
-# credential's name and identity, the key's hash, with the vendor's own account id where it answered one.
-# Code is the vendor's code or status, or the installer's word, where the outcome has one.
-MachineAccountKeyAnswer = typing.TypedDict("MachineAccountKeyAnswer", {
-    "status": "str",
-    "name": "typing.NotRequired[str]",
-    "code": "typing.NotRequired[str]",
-    "account": "typing.NotRequired[str]",
-    "vendor_account": "typing.NotRequired[str]",
-})
-
-# MachineAccountKeyReceipt is the machine's answer to its add action, as the answer route takes it.
-MachineAccountKeyReceipt = typing.TypedDict("MachineAccountKeyReceipt", {
-    "uplink": "str",
-    "id": "str",
-    "result": "MachineAccountKeyAnswer",
-})
-
-# MachineAccountKeyRemoveBody is what the door offers the machine to delete a credential it wrote: the request,
-# the credential's name and the deadline.
-MachineAccountKeyRemoveBody = typing.TypedDict("MachineAccountKeyRemoveBody", {
-    "request": "str",
-    "name": "str",
-    "deadline": "str",
-})
-
-# MachineAccountKeyRemoveAnswer is the machine's answer to a deletion: its outcome alone (K3).
-MachineAccountKeyRemoveAnswer = typing.TypedDict("MachineAccountKeyRemoveAnswer", {
-    "status": "str",
-})
-
-# MachineAccountKeyRemoveReceipt is the machine's answer to its deletion action, as the answer route takes it.
-MachineAccountKeyRemoveReceipt = typing.TypedDict("MachineAccountKeyRemoveReceipt", {
-    "uplink": "str",
-    "id": "str",
-    "result": "MachineAccountKeyRemoveAnswer",
-})
-
-# AccountMatrix is GET /accounts/matrix: what each host the team's machines run on may spend, for
-# every account the team knows (documentation/accounts/machine-account-matrix-design.md, #8609).
-# Cells are keyed as the accounts read keys its rows: vendor and account id.
-AccountMatrix = typing.TypedDict("AccountMatrix", {
-    "purpose": "str",
-    "hosts": "list[MatrixHost] | None",
-    "cells": "list[MatrixCell] | None",
-})
-
-# MatrixHost is one host, the scope of its own routing.accounts_exclude. Census is how far its
-# counts can be trusted: "fresh", "stale" (older than the no-contact bound, or it names fewer
-# processes than it counted), or "absent".
-MatrixHost = typing.TypedDict("MatrixHost", {
-    "host": "str",
-    "name": "str | None",
-    "census": "str",
-    "census_detail": "typing.NotRequired[MatrixCensusDetail | None]",
-})
-
-# MatrixCensusDetail is the privacy-safe aggregate of a host's worker-login censuses. It names no
-# login, session, account or directory. TakenAt is the oldest version-2 capture.
-MatrixCensusDetail = typing.TypedDict("MatrixCensusDetail", {
-    "reports": "int",
-    "fresh": "int",
-    "stale": "int",
-    "absent": "int",
-    "taken_at": "typing.NotRequired[str | None]",
-    "total": "int",
-    "named": "int",
-    "processless": "int",
-    "gaps": "list[str] | None",
-    "truncated": "bool",
-    "incomplete": "bool",
-})
-
-# MatrixCell is one account on one host. Held is whether a reading of the account stands there.
-# Place folds its live candidates for the matrix's purpose: "missing", "allowed", "limited",
-# "forbidden" or "unavailable". Forbidden is the deprecated coarse fallback for an old console.
-# Running is the sessions running there now, a forbidden pair's included, and nil where it cannot
-# be known: a census that is not fresh, or an account held on the host whose processes no directory
-# label maps.
-MatrixCell = typing.TypedDict("MatrixCell", {
-    "vendor": "str",
-    "account_id": "str",
-    "host": "str",
-    "held": "bool",
-    "place": "str",
-    "candidates": "typing.NotRequired[list[MatrixCandidate] | None]",
-    "forbidden": "MatrixForbidden | None",
-    "running": "int | None",
-})
-
-# MatrixCandidate is one binding's standing decision, without the binding's identity. Offered is
-# whether it can take the selected purpose now; Narrowed says its permitted models are only part of
-# the applicable set. Rules, capabilities and offerings explain that answer independently of it.
-MatrixCandidate = typing.TypedDict("MatrixCandidate", {
-    "offered": "bool",
-    "narrowed": "bool",
-    "rules": "typing.NotRequired[list[AccountRule] | None]",
-    "capabilities": "typing.NotRequired[list[AccountCapability] | None]",
-    "offerings": "typing.NotRequired[list[AccountOffering] | None]",
-})
-
-# MatrixForbidden says which rule forbids a cell: By is "owner" (the owner stopped the account for
-# the team), or "host-vendor" or "host-account" (an entry of the host's routing.accounts_exclude).
-# Until is when a timed rule ends.
-MatrixForbidden = typing.TypedDict("MatrixForbidden", {
-    "by": "str",
-    "until": "str | None",
-})
-
-# AccountPlacements is GET /accounts/placements: the accounts the desk lists to this member, by id.
-AccountPlacements = typing.TypedDict("AccountPlacements", {
-    "accounts": "list[PlacedAccount] | None",
-    "hosts": "list[PlacementHost] | None",
-})
-
-# PlacementHost is a host a placement or a copy names, by that id, and the name the fleet shows.
-PlacementHost = typing.TypedDict("PlacementHost", {
-    "id": "str",
-    "name": "str",
-})
-
-# PlacedAccount is one account by the id the desk lists it under, the team's number for it and the
-# reader's own label; Number is nil until the team numbers it, Label where the reader gave none.
-PlacedAccount = typing.TypedDict("PlacedAccount", {
-    "vendor": "str",
-    "account_id": "str",
-    "aliases": "list[str] | None",
-    "number": "int | None",
-    "label": "str | None",
-    "owns": "bool",
-    "manages": "bool",
-    "owner_login": "str | None",
-    "owned": "bool",
-    "serves": "bool",
-    "stopped_by_login": "str | None",
-    "halted_at": "str | None",
-    "claim_host": "typing.NotRequired[str | None]",
-    "verdict": "AccountVerdict",
-    "placements": "list[AccountPlacement] | None",
-    "elsewhere": "int",
-    "present": "list[str] | None",
-    "copies": "list[AccountCopy] | None",
-    "requests": "list[AccountCopyRequest] | None",
-    "copyable": "bool",
-})
-
-# AccountCopyRequest is one ask for copies to one or several machines, while a copy of it has still to settle.
-AccountCopyRequest = typing.TypedDict("AccountCopyRequest", {
-    "id": "str",
-    "kind": "str",
-    "asked_at": "str",
-    "cancelled_at": "typing.NotRequired[str | None]",
-    "settled": "int",
-    "total": "int",
-    "copies": "list[AccountCopy] | None",
-})
-
-# AccountCopy is one copy of an account's key between two machines (documentation/accounts/plans/account-management/slice-4-across-machines.md).
-AccountCopy = typing.TypedDict("AccountCopy", {
-    "id": "str",
-    "host": "str",
-    "os_login": "str",
-    "from": "str",
-    "state": "str",
-    "check": "typing.NotRequired[str | None]",
-    "why": "typing.NotRequired[str | None]",
-    "asked_at": "str",
-    "until": "typing.NotRequired[str | None]",
-    "settled_at": "typing.NotRequired[str | None]",
-    "exposed": "bool",
-    "there": "bool",
-})
-
-# AccountPlacement is one slot of a machine login holding the account: the host as the fleet names it, the OS
-# login there, by an id that tells two logins of one host apart, the harness and its directory's label, and how
-# and when the account came to be there. A person's word closes the account on its login, not on the host.
-AccountPlacement = typing.TypedDict("AccountPlacement", {
-    "id": "str",
-    "host": "str",
-    "os_login": "str",
-    "harness": "str",
-    "slot": "str",
-    "placed": "str",
-    "placed_at": "str",
-    "from": "typing.NotRequired[str | None]",
-    "state": "str",
-    "state_at": "typing.NotRequired[str | None]",
-})
-
-# AccountPlacementWord is a person's word on an account where it is placed, the placement named as the
-# placements read names it.
-AccountPlacementWord = typing.TypedDict("AccountPlacementWord", {
-    "placement": "str",
-    "state": "str",
-})
-
-# AccountPlacementSaid is its answer: the word that stands there, and since when where it is not held.
-AccountPlacementSaid = typing.TypedDict("AccountPlacementSaid", {
-    "placement": "str",
-    "state": "str",
-    "state_at": "typing.NotRequired[str | None]",
-})
-
-# AccountDestinations is GET /accounts/move: where the reader may copy an account of theirs, and from where.
-AccountDestinations = typing.TypedDict("AccountDestinations", {
-    "source": "typing.NotRequired[PlacementHost | None]",
-    "why": "typing.NotRequired[str | None]",
-    "destinations": "list[AccountDestination] | None",
-})
-
-# AccountDestination is one machine login of the team's, named as a placement names it.
-AccountDestination = typing.TypedDict("AccountDestination", {
-    "host": "str",
-    "os_login": "str",
-    "name": "str",
-    "own": "bool",
-    "approval": "str",
-    "statement": "typing.NotRequired[str | None]",
-    "online": "bool",
-    "seen_at": "typing.NotRequired[str | None]",
-    "fingerprint": "typing.NotRequired[str | None]",
-    "confirmed": "bool",
-    "refused": "typing.NotRequired[AccountRefused | None]",
-})
-
-# AccountRefused is a refusal before it is met: its check, and why in words.
-AccountRefused = typing.TypedDict("AccountRefused", {
-    "check": "str",
-    "why": "str",
-})
-
-# AccountPolicy is a completed read of one native source's self-exclusions, and of what its accounts
-# are for (go-account-purposes-design.md): both are one snapshot, stamped once.
-AccountPolicy = typing.TypedDict("AccountPolicy", {
-    "off_at": "str",
-    "off": "dict[str, str | None] | None",
-    "uses": "typing.NotRequired[dict[str, list[str] | None]]",
-    "declared_uses": "typing.NotRequired[dict[str, list[str] | None]]",
-    "native_uses": "typing.NotRequired[dict[str, list[str] | None]]",
-})
-
-AccountReadingsBody = typing.TypedDict("AccountReadingsBody", {
-    "uplink": "str",
-    "readings": "list[typing.Any] | None",
-})
-
-AccountPolicyBody = typing.TypedDict("AccountPolicyBody", {
-    "uplink": "str",
-    "readings": "list[typing.Any] | None",
-    "off": "typing.NotRequired[dict[str, str | None]]",
-    "uses": "typing.NotRequired[dict[str, list[str] | None]]",
-    "declared_uses": "typing.NotRequired[dict[str, list[str] | None]]",
-    "native_uses": "typing.NotRequired[dict[str, list[str] | None]]",
-    "off_at": "str",
-})
-
-AccountReportResult = typing.TypedDict("AccountReportResult", {
-    "stored": "typing.NotRequired[bool | None]",
-    "why": "typing.NotRequired[str]",
-    "refused": "typing.NotRequired[str]",
-})
-
-AccountReportAnswer = typing.TypedDict("AccountReportAnswer", {
-    "results": "list[AccountReportResult] | None",
-    "policy": "typing.NotRequired[AccountReportResult | None]",
-})
-
-# AccountSignin is a member asking to sign a machine of theirs in to a Claude account
-# (documentation/accounts/console-signin-design.md D1, D2): the host, named as the accounts matrix names
-# it, and the account the person picked. One that names none is refused signin-account-unnamed.
-AccountSignin = typing.TypedDict("AccountSignin", {
-    "host": "str",
-    "account": "typing.NotRequired[str | None]",
-})
-
-# AccountSigninStarted is the request the ask opened: its id, the host, and the time it stands to.
-AccountSigninStarted = typing.TypedDict("AccountSigninStarted", {
-    "request": "str",
-    "host": "str",
-    "deadline": "str",
-})
-
-# AccountSigninItem is one sign-in request as its requester reads it. State is "requested" until the
-# machine answers a link, "linked" while it waits for the code, "coded" once the code is relayed, "placed"
-# once the machine is signed in, "failed" when a check refused it (Cause names which), and "expired"
-# past the deadline. PublicKey (base64) and Fingerprint are the machine's key, which the browser seals
-# the code to under Machine, the machine's subject id.
-AccountSigninItem = typing.TypedDict("AccountSigninItem", {
-    "request": "str",
-    "host": "str",
-    "state": "str",
-    "link": "typing.NotRequired[str]",
-    "public_key": "typing.NotRequired[str]",
-    "fingerprint": "typing.NotRequired[str]",
-    "machine": "str",
-    "account": "typing.NotRequired[str]",
-    "label": "typing.NotRequired[str]",
-    "cause": "typing.NotRequired[str]",
-    "deadline": "str",
-})
-
-# AccountSigninCode is the code the person pasted, sealed in their browser to the machine's key (D4).
-AccountSigninCode = typing.TypedDict("AccountSigninCode", {
-    "request": "str",
-    "sealed": "str",
-})
-
-# AccountSigninCoded is the request the code was relayed for, and its state.
-AccountSigninCoded = typing.TypedDict("AccountSigninCoded", {
-    "request": "str",
-    "state": "str",
-})
-
-# MachineAccountSigninBody is what the door offers the machine to start a sign-in (D3): the request, its
-# deadline, and the account the person picked, by its account and organization uuids, empty for a new one.
-MachineAccountSigninBody = typing.TypedDict("MachineAccountSigninBody", {
-    "request": "str",
-    "deadline": "str",
-    "account_uuid": "typing.NotRequired[str]",
-    "organization_uuid": "typing.NotRequired[str]",
-})
-
-# MachineAccountSigninAnswer is the machine's answer to a sign-in's start: Status "linked" with the link
-# the person opens, or a refusal code with its non-secret Cause.
-MachineAccountSigninAnswer = typing.TypedDict("MachineAccountSigninAnswer", {
-    "status": "str",
-    "link": "typing.NotRequired[str]",
-    "cause": "typing.NotRequired[str]",
-})
-
-# MachineAccountSigninReceipt is the machine's answer to its sign-in action, as the answer route takes it.
-MachineAccountSigninReceipt = typing.TypedDict("MachineAccountSigninReceipt", {
-    "uplink": "str",
-    "id": "str",
-    "result": "MachineAccountSigninAnswer",
-})
-
-# MachineAccountSigninCodeBody is what the door offers the machine with the person's code, sealed in the
-# browser to this machine's key under the request and machine it names (D4).
-MachineAccountSigninCodeBody = typing.TypedDict("MachineAccountSigninCodeBody", {
-    "request": "str",
-    "machine": "str",
-    "sealed": "str",
-})
-
-# MachineAccountSigninCodeAnswer is the machine's answer to the code: Status "placed" with the home's
-# label and the account signed in to, or a refusal code
-# with its non-secret Cause (D5) and Check, the agent log's own name for what refused it.
-MachineAccountSigninCodeAnswer = typing.TypedDict("MachineAccountSigninCodeAnswer", {
-    "status": "str",
-    "label": "typing.NotRequired[str]",
-    "account_uuid": "typing.NotRequired[str]",
-    "organization_uuid": "typing.NotRequired[str]",
-    "cause": "typing.NotRequired[str]",
-    "check": "typing.NotRequired[str]",
-})
-
-# MachineAccountSigninCodeReceipt is the machine's answer to its code action, as the answer route takes it.
-MachineAccountSigninCodeReceipt = typing.TypedDict("MachineAccountSigninCodeReceipt", {
-    "uplink": "str",
-    "id": "str",
-    "result": "MachineAccountSigninCodeAnswer",
-})
-
-# AccountRule is one standing rule that refuses a candidate's spend intent. Target is the native
-# account, vendor, purpose or model entry the rule matched; it never carries a person or credential.
-AccountRule = typing.TypedDict("AccountRule", {
-    "source": "str",
-    "kind": "str",
-    "target": "typing.NotRequired[str]",
-    "scope": "str",
-    "purpose": "typing.NotRequired[str]",
-    "model": "typing.NotRequired[str]",
-    "until": "typing.NotRequired[str | None]",
-    "observed_at": "typing.NotRequired[str | None]",
-    "state": "typing.NotRequired[str]",
-})
-
-# AccountCapability is an observation a candidate lacks for its spend intent, rather than a
-# configured ban. ObservedAt is the report's own time where the source carries one, and Cause why it
-# lacks it, as a code safe for whoever asked to read, where the source says.
-AccountCapability = typing.TypedDict("AccountCapability", {
-    "kind": "str",
-    "target": "str",
-    "observed_at": "typing.NotRequired[str | None]",
-    "cause": "typing.NotRequired[str]",
-})
-
-# AccountOffering is one model a candidate could or could not spend, with the rule or capability
-# that refused it. A permitted offering does not of itself erase another candidate-level refusal.
-AccountOffering = typing.TypedDict("AccountOffering", {
-    "model": "str",
-    "permitted": "bool",
-    "rule": "typing.NotRequired[AccountRule | None]",
-    "capability": "typing.NotRequired[AccountCapability | None]",
-})
-
-# SpendPrimary selects the one rule, capability or offering that principally refuses a spend.
-# A nil selector means the decision is offered; no browser-facing reason code duplicates the records.
-SpendPrimary = typing.TypedDict("SpendPrimary", {
-    "set": "str",
-    "index": "int",
-})
-
-# AccountSpend is the public, structured form of a candidate's standing decision.
-AccountSpend = typing.TypedDict("AccountSpend", {
-    "offered": "bool",
-    "narrowed": "bool",
-    "primary": "typing.NotRequired[SpendPrimary | None]",
-    "free_at": "typing.NotRequired[str | None]",
-    "rules": "typing.NotRequired[list[AccountRule] | None]",
-    "capabilities": "typing.NotRequired[list[AccountCapability] | None]",
-    "offerings": "typing.NotRequired[list[AccountOffering] | None]",
-})
-
-# AccountList is GET /accounts: the team's accounts, each folded across the machines that read it
-# with its published verdict (documentation/architecture/go-usage-frames-design.md §4), and the
-# directories a machine read whose credential names no account.
-AccountList = typing.TypedDict("AccountList", {
-    "items": "list[ListedAccountUsage] | None",
-    "vendor_models": "dict[str, list[AccountModel] | None] | None",
-    "ticks_required": "list[str] | None",
-    "cost_words": "list[ModelCostWord] | None",
-    "owns_team": "bool",
-    "team_owner": "str | None",
-    "unnamed": "list[UnnamedDirectory] | None",
-    "removed": "list[RemovedAccount] | None",
-    "offers": "OwnershipOffers | None",
-})
-
-# RemovedAccount is one account its owner removed: the team's number and the owner's label for it,
-# when, and how many live machines still read its key.
-RemovedAccount = typing.TypedDict("RemovedAccount", {
-    "vendor": "str",
-    "account_id": "str",
-    "number": "int | None",
-    "label": "str | None",
-    "removed_at": "str",
-    "machines": "int",
-})
-
-# AccountModel is one model a provider offers the team: its id as the accounts' vocabulary holds
-# it, the vendor whose model it is, and the rung the rarity ladder gives it, nil where the ladder
-# does not rate it (#7375).
-AccountModel = typing.TypedDict("AccountModel", {
-    "id": "str",
-    "maker": "str",
-    "rarity": "str | None",
-})
-
-# ListedAccountUsage is one account. Harness is the harness its folded reading came from, and
-# Provider the same under the name release N+1 drops (#6550). Reading is
-# that reading, and Machines the names of the machines whose readings of it stand, the folded one's
-# first. Number is the team's number for it, nil until numbered. Sessions are the names of the
-# workspace's sessions drawing on it. VendorAccount is the vendor's own id for it, the same through
-# every key and on every machine, nil until a reading of it names one.
-ListedAccountUsage = typing.TypedDict("ListedAccountUsage", {
-    "vendor": "str",
-    "account_id": "str",
-    "vendor_account": "str | None",
-    "number": "int | None",
-    "harness": "str",
-    "reading": "UsageReading",
-    "reading_divergence": "typing.NotRequired[str]",
-    "machines": "list[str] | None",
-    "verdict": "AccountVerdict",
-    "incentive": "AccountIncentive | None",
-    "incentives": "list[AccountIncentive] | None",
-    "sessions": "list[str] | None",
-    "owner": "str | None",
-    "serves": "bool",
-    "claim_host": "typing.NotRequired[str | None]",
-    "serves_for": "list[str] | None",
-    "serves_models": "list[str] | None",
-    "provider_models": "list[str] | None",
-    "fresh_models": "typing.NotRequired[list[str] | None]",
-    "routes": "list[str] | None",
-    "costs": "dict[str, ModelCostRead] | None",
-    "peak_windows": "typing.NotRequired[list[PeakWindowRead] | None]",
-    "peak_override": "typing.NotRequired[PeakOverrideRead | None]",
-    "resets_by": "str | None",
-    "burn_scope": "typing.NotRequired[str | None]",
-    "mode": "str",
-    "base_mode": "str",
-    "stopped_by_login": "str | None",
-    "stopped_at": "str | None",
-    "halted_at": "str | None",
-    "halted_as": "str | None",
-    "halted_by_login": "str | None",
-    "halted_channel": "str | None",
-    "halted_words": "str | None",
-    "owner_login": "str | None",
-    "unserved_elsewhere": "int",
-    "label": "str | None",
-    "team_owner_label": "str | None",
-    "manages": "bool",
-    "co_owners": "list[AccountCoOwner] | None",
-    "concurrency": "AccountConcurrencyUsage",
-    "shared": "AccountShared | None",
-    "transferred": "AccountHandedOver | None",
-})
-
-# AccountHandedOver is who handed the account to its owner, by GitHub login where Go holds one, and when.
-AccountHandedOver = typing.TypedDict("AccountHandedOver", {
-    "from_login": "str | None",
-    "at": "str",
-})
-
-# AccountCoOwner is one open share: the login it names, the subject's own once they signed in, and
-# whether they have.
-AccountCoOwner = typing.TypedDict("AccountCoOwner", {
-    "id": "str",
-    "login": "str",
-    "bound": "bool",
-    "granted_by_login": "str | None",
-})
-
-# AccountShared is the account's owner and the member who shared it with the reader.
-AccountShared = typing.TypedDict("AccountShared", {
-    "owner_login": "str | None",
-    "granted_by_login": "str | None",
-})
-
-# UsageReading is an account's reading as its machine sent it (doc 77 §2): a field the wire did not
-# carry in its expected type is nil. Plan and Credits are the vendor's, which nothing places by.
-UsageReading = typing.TypedDict("UsageReading", {
-    "taken_at": "str",
-    "live_until": "str",
-    "plan": "str | None",
-    "organization_type": "typing.NotRequired[str | None]",
-    "credits": "UsageCredits | None",
-    "limits": "list[UsageLimit] | None",
-    "budget": "typing.NotRequired[dict[str, typing.Any]]",
-})
-
-# UsageCredits is the spend past an account's windows, as its vendor states it.
-UsageCredits = typing.TypedDict("UsageCredits", {
-    "enabled": "bool",
-    "used": "float | None",
-    "limit": "float | None",
-    "currency": "str | None",
-})
-
-# UsageLimit is one limit of a reading. Used is a fraction and a floor; ResetsAt is as the wire
-# wrote it.
-UsageLimit = typing.TypedDict("UsageLimit", {
-    "name": "str",
-    "kind": "typing.NotRequired[str | None]",
-    "window_minutes": "float | None",
-    "used": "float | None",
-    "resets_at": "str | None",
-    "held": "bool | None",
-    "basis": "str | None",
-    "role": "str | None",
-    "scope": "str | None",
-    "projection": "UsageProjection | None",
-    "linear": "typing.NotRequired[UsageLinear | None]",
-    "waste": "typing.NotRequired[UsageWaste | None]",
-    "scopes": "typing.NotRequired[list[str] | None]",
-    "group": "typing.NotRequired[str | None]",
-})
-
-# UsageLinear is a window's linear projection at its reset, read where it is behind its pace (#10605)
-# or has no projection of its own (#11014).
-UsageLinear = typing.TypedDict("UsageLinear", {
-    "at_reset": "float",
-    "behind": "typing.NotRequired[bool]",
-})
-
-# UsageWaste is whether the remaining quota can burn at the best directly observed single-account
-# rate for this provider, plan and window. Its figures are quota fractions, Capability per second.
-UsageWaste = typing.TypedDict("UsageWaste", {
-    "state": "str",
-    "trigger": "typing.NotRequired[str]",
-    "reason": "typing.NotRequired[str]",
-    "burn_by": "typing.NotRequired[str | None]",
-    "manual_by": "typing.NotRequired[str]",
-    "required_peak": "typing.NotRequired[float | None]",
-    "waste_at_near_peak": "typing.NotRequired[float | None]",
-    "minimum_waste_at_true_peak": "typing.NotRequired[float | None]",
-    "capability": "typing.NotRequired[float | None]",
-    "unspent": "typing.NotRequired[float | None]",
-    "basis": "typing.NotRequired[UsageWasteBasis | None]",
-})
-
-# UsageWasteBasis is the direct evidence behind a capability: its valid positive intervals and span.
-UsageWasteBasis = typing.TypedDict("UsageWasteBasis", {
-    "kind": "str",
-    "observations": "int",
-    "first": "typing.NotRequired[str | None]",
-    "last": "typing.NotRequired[str | None]",
-})
-
-# UsageProjection is unlimited's forecast for a window: AtReset is where use is heading at the
-# reset, low and high, and RunOut the odds it runs out before then.
-UsageProjection = typing.TypedDict("UsageProjection", {
-    "at_reset": "list[float] | None",
-    "recent_at_reset": "float | None",
-    "exhausts_at": "str | None",
-    "run_out": "float | None",
-    "past_windows": "float | None",
-})
-
-# AccountRateChange is the next effective account-wide price, at an absolute UTC instant.
-AccountRateChange = typing.TypedDict("AccountRateChange", {
-    "at": "str",
-    "factor": "float",
-})
-
-AccountVerdict = typing.TypedDict("AccountVerdict", {
-    "rate": "typing.NotRequired[float]",
-    "next_rate": "typing.NotRequired[AccountRateChange | None]",
-    "state": "str",
-    "reason": "typing.NotRequired[str]",
-    "tier": "typing.NotRequired[int | None]",
-    "score": "typing.NotRequired[float | None]",
-    "rank": "typing.NotRequired[int | None]",
-    "window": "typing.NotRequired[str]",
-    "used": "typing.NotRequired[float | None]",
-    "at_reset": "typing.NotRequired[list[float] | None]",
-    "projection": "typing.NotRequired[str]",
-    "resets_at": "typing.NotRequired[str | None]",
-    "exhausts_at": "typing.NotRequired[str | None]",
-    "exhausts_by": "typing.NotRequired[str]",
-    "runway": "typing.NotRequired[float | None]",
-    "by": "typing.NotRequired[str]",
-    "until": "typing.NotRequired[str | None]",
-})
-
-# UsageTightest is an account's open window with the highest use.
-UsageTightest = typing.TypedDict("UsageTightest", {
-    "name": "str",
-    "used": "float",
-    "resets_at": "str | None",
-})
-
-# AccountIncentive is one live multiplier the owner's policy puts on an account, across the machines
-# that read it (doc 117 §4.1): above 1 the owner asks for spend on it, below 1 the opposite. Scope is
-# "account" where the rule names this account and "global" where it was set on a vendor or a model,
-# and Route is the offering it resolved for. The account's `incentive` is the strongest of its
-# `incentives`, strength being the distance from 1x either way
-# (documentation/architecture/go-account-incentives-design.md).
-AccountIncentive = typing.TypedDict("AccountIncentive", {
-    "multiplier": "float",
-    "until": "str",
-    "target": "str | None",
-    "scope": "str",
-    "route": "str",
-    "trigger": "typing.NotRequired[str]",
-})
-
-# UnnamedDirectory is a directory a machine read whose credential names no account.
-UnnamedDirectory = typing.TypedDict("UnnamedDirectory", {
-    "harness": "str",
-    "directory": "str",
-    "machine": "str",
-})
-
-# AccountServe is the body of POST /accounts/serve: whether the account serves the team, set by its
-# owner from inside the team (#5996). For keeps a serving account to these purposes
-# (AccountPurposes) and Models to these model ids (#7375); each is a nullable list left absent to
-# preserve what is stored, null to clear it, and a list to state it. A stopped account serves
-# nothing, so it takes no list, and a stop clears the team's purposes. Models are the account's one list
-# in every team it serves, stated by its true owner alone, and a stop leaves them standing.
-AccountServe = typing.TypedDict("AccountServe", {
-    "vendor": "str",
-    "account_id": "str",
-    "serves": "bool",
-    "for": "typing.NotRequired[list[str] | None]",
-    "models": "typing.NotRequired[list[str] | None]",
-})
-
-# AccountServed is its answer: the account as the team resolves it, whether it serves, its owner,
-# and the restrictions the team now stores, whether or not this write carried them.
-AccountServed = typing.TypedDict("AccountServed", {
-    "vendor": "str",
-    "account_id": "str",
-    "serves": "bool",
-    "for": "typing.NotRequired[list[str] | None]",
-    "models": "typing.NotRequired[list[str] | None]",
-    "owner": "str",
-    "dropped": "typing.NotRequired[list[str] | None]",
-})
-
-# ProviderModels is the body of POST /providers/models: the model ids a person keeps every account of a
-# provider they own to, in every team those accounts serve, stated by that person or, for its team's
-# owner, the seat's holder (#7522, doc 211 §3). Null clears it, so their accounts serve every model the
-# accounts' own words allow.
-ProviderModels = typing.TypedDict("ProviderModels", {
-    "vendor": "str",
-    "models": "list[str] | None",
-})
-
-# ProviderModelsStated is its answer: the provider and the models its accounts' owner now keeps it to.
-ProviderModelsStated = typing.TypedDict("ProviderModelsStated", {
-    "vendor": "str",
-    "models": "list[str] | None",
-    "dropped": "typing.NotRequired[list[str] | None]",
-})
-
-# AccountReset is the body of POST /accounts/reset: the time by which the account's windows reset,
-# sooner than its reading says, stated by its owner; null clears it (go-owner-account-word-design.md §3).
-AccountReset = typing.TypedDict("AccountReset", {
-    "vendor": "str",
-    "account_id": "str",
-    "resets_at": "str | None",
-})
-
-# AccountResetStated is its answer: the account as the team resolves it and the reset now stated.
-AccountResetStated = typing.TypedDict("AccountResetStated", {
-    "vendor": "str",
-    "account_id": "str",
-    "resets_at": "str | None",
-})
-
-# AccountBurn is the body of POST /accounts/burn: start a targeted manual burn, or stop it. Scope
-# is the reach a start carries; absent it keeps the account's last reach, first defaulting to workspace,
-# the narrowest reach every manager may choose. A stop always ends the reach its start captured.
-AccountBurn = typing.TypedDict("AccountBurn", {
-    "vendor": "str",
-    "account_id": "str",
-    "burn": "bool",
-    "scope": "typing.NotRequired[str | None]",
-})
-
-# AccountBurnStated answers with the captured end, null when the burn is stopped, and the reach the
-# burn carries or carried.
-AccountBurnStated = typing.TypedDict("AccountBurnStated", {
-    "vendor": "str",
-    "account_id": "str",
-    "burn_by": "str | None",
-    "scope": "str",
-})
-
-# AccountMode is the body of POST /accounts/mode: how the account is spent in the team. Scope is a
-# burn's reach, named only with Burn; absent, a burn keeps the account's last reach. The seat speaks
-# it on the owner's ask, and then states it as it states a halt (#12595): Words, the owner's words as
-# the seat received them, and Channel, where and when they were given. The owner's own word carries
-# neither.
-AccountMode = typing.TypedDict("AccountMode", {
-    "vendor": "str",
-    "account_id": "str",
-    "mode": "str",
-    "scope": "typing.NotRequired[str | None]",
-    "words": "typing.NotRequired[str]",
-    "channel": "typing.NotRequired[str]",
-})
-
-# AccountModeStated answers with the mode the account is spent by now and the base mode a burn
-# returns it to; BurnBy and Scope are the burn's while it is the mode.
-AccountModeStated = typing.TypedDict("AccountModeStated", {
-    "vendor": "str",
-    "account_id": "str",
-    "mode": "str",
-    "base_mode": "str",
-    "burn_by": "typing.NotRequired[str | None]",
-    "scope": "typing.NotRequired[str]",
-})
-
-# AccountConcurrencyUsage is an account's concurrency limit as it binds — the owner's stated cap,
-# or the stop-gap default of 3 while an owned account states none (ruling of 2026-10-17) — and the
-# places it holds. Null is an account no election owns, which no cap binds; Stated says whether
-# the limit is the owner's own word or the default standing beside it.
-AccountConcurrencyUsage = typing.TypedDict("AccountConcurrencyUsage", {
-    "limit": "int | None",
-    "stated": "bool",
-    "used": "int",
-    "runs": "int",
-    "moves_at": "str | None",
-})
-
-# AccountConcurrency is the body of POST /accounts/concurrency: how many sessions, gate runs and
-# launches the account may hold at once across the fleet, stated by one who manages it; null states
-# none (#6692).
-AccountConcurrency = typing.TypedDict("AccountConcurrency", {
-    "vendor": "str",
-    "account_id": "str",
-    "limit": "int | None",
-})
-
-# AccountConcurrencyStated is its answer: the account as the team resolves it and the limit now stated.
-AccountConcurrencyStated = typing.TypedDict("AccountConcurrencyStated", {
-    "vendor": "str",
-    "account_id": "str",
-    "limit": "int | None",
-})
-
-# AccountLabel is the body of POST /accounts/label: the caller's own name for an account, or null to
-# clear it. A label is the member's alone and per team; digits are the team's number, never a label.
-AccountLabel = typing.TypedDict("AccountLabel", {
-    "vendor": "str",
-    "account_id": "str",
-    "label": "str | None",
-})
-
-# AccountLabelled is its answer: the account as the team resolves it and the label now held.
-AccountLabelled = typing.TypedDict("AccountLabelled", {
-    "vendor": "str",
-    "account_id": "str",
-    "label": "str | None",
-})
-
-# AccountShare is the body of POST /accounts/co-owners: share the account with a GitHub account, by
-# its numeric id and the login the console resolved it to (#6236).
-AccountShare = typing.TypedDict("AccountShare", {
-    "vendor": "str",
-    "account_id": "str",
-    "github_id": "int",
-    "login": "str",
-})
-
-# AccountShareAnswer is a share as it stands: new or the open one already naming that id.
-AccountShareAnswer = typing.TypedDict("AccountShareAnswer", {
-    "id": "str",
-    "vendor": "str",
-    "account_id": "str",
-    "login": "str",
-    "bound": "bool",
-})
-
-# AccountUnshareAnswer is the answer to DELETE /accounts/co-owners/{id}.
-AccountUnshareAnswer = typing.TypedDict("AccountUnshareAnswer", {
-    "id": "str",
-    "revoked": "bool",
-})
-
-# AccountTransfer is the body of POST /accounts/transfer: the account's owner hands it to To, a live
-# member of the team named by subject id, which the console reads from the team's roster (#8362).
-AccountTransfer = typing.TypedDict("AccountTransfer", {
-    "vendor": "str",
-    "account_id": "str",
-    "to": "str",
-})
-
-# AccountTransferred is its answer: the account as the team resolves it and its owner now.
-AccountTransferred = typing.TypedDict("AccountTransferred", {
-    "vendor": "str",
-    "account_id": "str",
-    "to": "str",
-})
-
-# AccountCarry is the body of POST /accounts/carry: the owner of a legacy Claude account, a bare
-# accountUuid, names the person-in-org account `<accountUuid>_<organizationUuid>` it became (#9910).
-AccountCarry = typing.TypedDict("AccountCarry", {
-    "vendor": "str",
-    "account_id": "str",
-    "to": "str",
-})
-
-# AccountCarried is its answer: the legacy account as the team resolved it, and the account it is now.
-AccountCarried = typing.TypedDict("AccountCarried", {
-    "vendor": "str",
-    "account_id": "str",
-    "from": "str",
-    "to": "str",
-})
-
-# AccountRemoval is the body of POST /accounts/remove and POST /accounts/restore: the account's
-# owner removes it from 2mw2lt, or takes the removal back (#8361).
-AccountRemoval = typing.TypedDict("AccountRemoval", {
-    "vendor": "str",
-    "account_id": "str",
-})
-
-# AccountRemoved is their answer: the account as the team resolves it and whether it stands removed.
-AccountRemoved = typing.TypedDict("AccountRemoved", {
-    "vendor": "str",
-    "account_id": "str",
-    "removed": "bool",
-})
-
-# AccountHalt is the body of POST /accounts/halt and POST /accounts/resume: the account's owner stops
-# it in every team, or lifts the stop (p2-master-switch.md). The seat speaks it on the owner's ask, and
-# then states it: Words, the owner's words as the seat received them, and Channel, where and when they
-# were given. The owner's own word carries neither.
-AccountHalt = typing.TypedDict("AccountHalt", {
-    "vendor": "str",
-    "account_id": "str",
-    "words": "typing.NotRequired[str]",
-    "channel": "typing.NotRequired[str]",
-})
-
-# AccountHalted is their answer: the account as the team resolves it, whether it stands halted, and who
-# spoke the word, "owner" or "seat".
-AccountHalted = typing.TypedDict("AccountHalted", {
-    "vendor": "str",
-    "account_id": "str",
-    "halted": "bool",
-    "as": "str",
-})
-
-# AccountNumber is the body of POST /accounts/number: the account's owner renumbers it to a free
-# number within its team (#9910).
-AccountNumber = typing.TypedDict("AccountNumber", {
-    "vendor": "str",
-    "account_id": "str",
-    "number": "int",
-})
-
-# AccountNumbered is its answer: the account as the team resolves it and its number now.
-AccountNumbered = typing.TypedDict("AccountNumbered", {
-    "vendor": "str",
-    "account_id": "str",
-    "number": "int",
-})
-
-# AccountOffer is the body of POST /accounts/offer: the account's owner offers it to a GitHub
-# account by its numeric id and the login the console resolved it to (#8430).
-AccountOffer = typing.TypedDict("AccountOffer", {
-    "vendor": "str",
-    "account_id": "str",
-    "github_id": "int",
-    "login": "str",
-})
-
-# AccountOffered is its answer, the same whoever holds that id: the account as the team resolves it
-# and the login it is offered to. The offer itself is read back from the accounts read's offers.
-AccountOffered = typing.TypedDict("AccountOffered", {
-    "vendor": "str",
-    "account_id": "str",
-    "login": "str",
-})
-
-# ModelCostRead is what a route costs, as the desk reads it (10101-model-cost-class design D6): the
-# class free, offer or metered, the moment an offer ends, and whose word it is, "vendor" or "owner".
-# An account's Costs omit a model nobody has said, which the desk treats as metered.
-ModelCostRead = typing.TypedDict("ModelCostRead", {
-    "class": "str",
-    "until": "typing.NotRequired[str | None]",
-    "source": "str",
-})
-
-# ModelCostWord is a standing word of the owner's on a route: Account is "" for every account of the
-# vendor, Model is the id as the word names it, By is "owner" or "seat", and Why is the reason it
-# was given.
-ModelCostWord = typing.TypedDict("ModelCostWord", {
-    "id": "str",
-    "vendor": "str",
-    "account": "str",
-    "model": "str",
-    "class": "str",
-    "until": "typing.NotRequired[str | None]",
-    "why": "str",
-    "by": "str",
-    "at": "str",
-})
-
-# ActionBody asks a machine to act on a session's process: to wake it, set its level, end it,
-# resume it under another account, stop it and keep its enrolment, or interrupt its turn.
-ActionBody = typing.TypedDict("ActionBody", {
-    "kind": "str",
-    "to": "str",
-    "value": "typing.NotRequired[str]",
-    "reason": "str",
-    "interrupt_working": "typing.NotRequired[bool]",
-    "answer": "typing.NotRequired[SeatDialogAnswer | None]",
-    "turn": "typing.NotRequired[str]",
-    "seat_generation": "typing.NotRequired[int | None]",
-})
-
-# SeatDialogAnswer is the seat's answer to the dialog a Need of the session names (doc 212): it allows
-# the shell command it writes out, once, denies the call, ends the turn on it (esc), or answers a
-# question with labels chosen among its drawn options, one per question in the order asked. It never
-# allows always: its reason is the action's own.
-SeatDialogAnswer = typing.TypedDict("SeatDialogAnswer", {
-    "need": "str",
-    "choice": "str",
-    "labels": "typing.NotRequired[list[str] | None]",
-    "command": "typing.NotRequired[str]",
-})
-
-# ActionAnswer is the action recorded, and its state when answered.
-ActionAnswer = typing.TypedDict("ActionAnswer", {
-    "id": "str",
-    "kind": "str",
-    "state": "str",
-    "replayed": "bool",
-})
-
-# ActionRead is one action as whoever posted it, or the seat, reads it (`GET …/actions/{action}`):
-# how far it has gone, how it settled, and the machine's reason where it did not do what was asked.
-# Outcome is empty until it settles.
-ActionRead = typing.TypedDict("ActionRead", {
-    "id": "str",
-    "kind": "str",
-    "session": "str",
-    "state": "str",
-    "outcome": "typing.NotRequired[str]",
-    "reason": "typing.NotRequired[str]",
-    "deadline": "str",
-})
-
-# ActionCancel withdraws an action still only offered; the route's path names it.
-ActionCancel = typing.TypedDict("ActionCancel", {})
-
-# WakeReceipt is what a machine answers of a wake it was offered: the attempt, and its result as
-# the agent reports it, a state of sent, closed-refused or closed-uncertain with what it kept.
-WakeReceipt = typing.TypedDict("WakeReceipt", {
-    "uplink": "str",
-    "attempt": "str",
-    "result": "typing.Any",
-})
-
-# WakeReceiptAnswer is the state the wake took on that answer.
-WakeReceiptAnswer = typing.TypedDict("WakeReceiptAnswer", {
-    "attempt": "str",
-    "state": "str",
-    "replayed": "bool",
-})
-
-# ControlReceipt is what a machine answers of a control it was offered: the control, and its result
-# as the agent reports it, a state of typed, refused or uncertain with what it read.
-ControlReceipt = typing.TypedDict("ControlReceipt", {
-    "uplink": "str",
-    "id": "str",
-    "result": "typing.Any",
-})
-
-# ControlReceiptAnswer is the state the control took on that answer.
-ControlReceiptAnswer = typing.TypedDict("ControlReceiptAnswer", {
-    "id": "str",
-    "state": "str",
-    "replayed": "bool",
-})
-
-# RetireReceipt is what a machine answers of a retire it was offered: the retire, and whether it
-# retired the session, whether the session detached itself, how, or why it refused.
-RetireReceipt = typing.TypedDict("RetireReceipt", {
-    "uplink": "str",
-    "retire": "str",
-    "result": "typing.Any",
-})
-
-# RetireReceiptAnswer is the state the retire took on that answer.
-RetireReceiptAnswer = typing.TypedDict("RetireReceiptAnswer", {
-    "retire": "str",
-    "state": "str",
-    "replayed": "bool",
-})
-
-# RehomeReceipt is what a machine answers of a rehome it was offered: the rehome, and whether the
-# session resumed under its new account, how, or why it refused.
-RehomeReceipt = typing.TypedDict("RehomeReceipt", {
-    "uplink": "str",
-    "rehome": "str",
-    "result": "typing.Any",
-})
-
-# RehomeReceiptAnswer is the state the rehome took on that answer.
-RehomeReceiptAnswer = typing.TypedDict("RehomeReceiptAnswer", {
-    "rehome": "str",
-    "state": "str",
-    "replayed": "bool",
-})
-
-# PromptBody carries words that start or steer a turn, or a native harness command.
-PromptBody = typing.TypedDict("PromptBody", {
-    "text": "typing.NotRequired[str]",
-    "mode": "typing.NotRequired[str]",
-    "command": "typing.NotRequired[PromptCommand | None]",
-    "attachments": "typing.NotRequired[list[str] | None]",
-})
-
-# PromptCommand runs through the harness's command route, not its prompt input.
-PromptCommand = typing.TypedDict("PromptCommand", {
-    "name": "str",
-    "args": "str",
-})
-
-# PromptReceipt is what a machine answers of a prompt it was offered: the prompt, and where it
-# landed (a new turn, the running turn, queued), or why it refused.
-PromptReceipt = typing.TypedDict("PromptReceipt", {
-    "uplink": "str",
-    "prompt": "str",
-    "result": "typing.Any",
-})
-
-# PromptReceiptAnswer is the state the prompt took on that answer.
-PromptReceiptAnswer = typing.TypedDict("PromptReceiptAnswer", {
-    "prompt": "str",
-    "state": "str",
-    "replayed": "bool",
-})
-
-# ActRead is a desk act as its receipt stands (`GET …/sessions/{session}/acts/{act}`). State is the
-# row's own: pending, delivered or settled. Outcome is how the act ended, else empty: landed,
-# refused, interrupted, delivered, settled-already, uncertain (taken by its machine and never
-# answered) or not-reached (never taken, with Machine its machine's state). Landed is where a prompt landed
-# (new-turn, running-turn, queued) and Why the engine's reason for that; Refused is what stopped an
-# act the machine refused.
-ActRead = typing.TypedDict("ActRead", {
-    "attachments": "typing.NotRequired[list[Attachment] | None]",
-    "id": "str",
-    "kind": "str",
-    "state": "str",
-    "outcome": "str",
-    "landed": "typing.NotRequired[str]",
-    "why": "typing.NotRequired[str]",
-    "refused": "typing.NotRequired[str]",
-    "superseded": "typing.NotRequired[str]",
-    "result": "typing.NotRequired[str]",
-    "winner": "typing.NotRequired[str]",
-    "winner_why": "typing.NotRequired[str]",
-    "machine": "typing.NotRequired[MachineState | None]",
-    "deadline_at": "str",
-    "how": "typing.NotRequired[str]",
-    "cwd": "typing.NotRequired[str]",
-    "home": "typing.NotRequired[str]",
-    "command": "typing.NotRequired[str]",
-    "bound": "typing.NotRequired[bool]",
-    "answered": "typing.NotRequired[str]",
-    "steps": "typing.NotRequired[list[RehomeStep] | None]",
-    "undo": "typing.NotRequired[str]",
-})
-
-# RehomeStep is one step of a rehome as its machine took it: offer, compact, stop, copy, quarantine,
-# admit, launch or handover; its outcome (done, skipped or refused) and how long it took; and a line
-# of detail a diagnosis needs, never a credential or a transcript's words.
-RehomeStep = typing.TypedDict("RehomeStep", {
-    "step": "str",
-    "outcome": "str",
-    "ms": "int",
-    "detail": "typing.NotRequired[str]",
-})
-
-# AnswerBody is a desk answer to a dialog a session waits at: the dialog's Need, and the decision —
-# allow, deny (with the model's Message, and Interrupt to end the turn as the terminal's No does) or
-# answer, a question's Answers, question text to answer text. Always carries an allow whose hook
-# answers the dialog as the terminal's own option 2 does: "don't ask again" for the rule the ask's
-# suggestions name (#4823 unit 3.6). Call is the tool call whose dialog the person answered: the
-# Need follows the newest dialog, which can move to another call before the client has drawn it, so
-# an answer naming its call is refused where the Need's dialog names another. Older clients omit it.
-AnswerBody = typing.TypedDict("AnswerBody", {
-    "need": "str",
-    "call": "typing.NotRequired[str]",
-    "decision": "str",
-    "message": "typing.NotRequired[str]",
-    "interrupt": "typing.NotRequired[bool]",
-    "answers": "typing.NotRequired[dict[str, str]]",
-    "always": "typing.NotRequired[bool]",
-})
-
-# AnswerReceipt is what a machine answers of a desk answer it was offered: the answer, and the
-# attempt as the session's adapter reports it, delivered, settled already (naming who won) or
-# refused. It says nothing of who won a dialog it delivered to: that is AnswerSettlement's.
-AnswerReceipt = typing.TypedDict("AnswerReceipt", {
-    "uplink": "str",
-    "answer": "str",
-    "result": "typing.Any",
-})
-
-# AnswerReceiptAnswer is the state the answer took on that receipt.
-AnswerReceiptAnswer = typing.TypedDict("AnswerReceiptAnswer", {
-    "answer": "str",
-    "state": "str",
-    "replayed": "bool",
-})
-
-# AnswerSettlement is a machine's reading of how the dialog a desk answer it delivered settled, as
-# its harness showed it: who won (the person, the answer's own console user, or undetermined with
-# Why), when the hook event that settled it was observed, and the process it was read in, as the
-# answer's frame pinned it.
-AnswerSettlement = typing.TypedDict("AnswerSettlement", {
-    "answer": "str",
-    "winner": "str",
-    "why": "typing.NotRequired[str]",
-    "observed_at": "str",
-    "harness": "str",
-    "psession": "str",
-    "runtime": "str",
-})
-
-# AnswerSettlementAnswer is the dialog's settlement as it was recorded.
-AnswerSettlementAnswer = typing.TypedDict("AnswerSettlementAnswer", {
-    "answer": "str",
-    "status": "str",
-})
-
-# InterruptReceipt is what a machine answers of an interrupt it was offered: the interrupt, and
-# whether the session's turn stopped, or why it refused.
-InterruptReceipt = typing.TypedDict("InterruptReceipt", {
-    "uplink": "str",
-    "interrupt": "str",
-    "result": "typing.Any",
-})
-
-# InterruptStandsRequest asks, on the uplink that carried it, whether an interrupt may still be
-# applied by the seat's holding it was pressed against (#10725).
-InterruptStandsRequest = typing.TypedDict("InterruptStandsRequest", {
-    "uplink": "str",
-    "interrupt": "str",
-})
-
-# InterruptStandsAnswer is that holding's word: Stands, or Why it does not. Moved says the seat itself
-# has changed hands, been vacated or moved on a generation since the stop was pressed: only then is
-# the stop superseded, and any other Why is a stop no longer to be applied for another reason.
-InterruptStandsAnswer = typing.TypedDict("InterruptStandsAnswer", {
-    "interrupt": "str",
-    "stands": "bool",
-    "moved": "typing.NotRequired[bool]",
-    "why": "typing.NotRequired[str]",
-})
-
-# InterruptReceiptAnswer is the state the interrupt took on that answer.
-InterruptReceiptAnswer = typing.TypedDict("InterruptReceiptAnswer", {
-    "interrupt": "str",
-    "state": "str",
-    "replayed": "bool",
-})
-
-# ParkReceipt is what a machine answers of a park it was offered: the park, and whether the session's
-# process stopped with its transcript kept, or why it refused.
-ParkReceipt = typing.TypedDict("ParkReceipt", {
-    "uplink": "str",
-    "park": "str",
-    "result": "typing.Any",
-})
-
-# ParkReceiptAnswer is the state the park took on that answer.
-ParkReceiptAnswer = typing.TypedDict("ParkReceiptAnswer", {
-    "park": "str",
-    "state": "str",
-    "replayed": "bool",
-})
-
-# PendingActions is the seat's read of its workspace's actions still only offered, the ones a
-# new ask would supersede or a cancellation withdraws (#10512).
-PendingActions = typing.TypedDict("PendingActions", {
-    "actions": "list[PendingAction] | None",
-})
-
-# PendingAction is one offered action's name on the list: what was asked, of which session, and
-# until when.
-PendingAction = typing.TypedDict("PendingAction", {
-    "id": "str",
-    "kind": "str",
-    "session": "str",
-    "deadline": "str",
-})
-
-# SlashCommand is one command a session's harness reports, classed by its adapter (#8432,
-# decisions 3 and 4). Its fields keep the agent's order and none is omitted when empty: the list's
-# hash is taken over encoding/json's marshalling of it, so the agent and coordination marshal the
-# same bytes only while both structs agree field for field.
-SlashCommand = typing.TypedDict("SlashCommand", {
-    "name": "str",
-    "description": "str",
-    "hint": "str",
-    "source": "str",
-    "class": "str",
-})
-
-# AgentCommandsBody is the body of POST /steering/agent/commands: the commands a held session's
-# harness reports now, as its machine cut them to the route's bound. Hash is the SHA-256 hex of
-# Commands as encoding/json marshals them; Cut counts the entries the machine left out.
-AgentCommandsBody = typing.TypedDict("AgentCommandsBody", {
-    "session": "str",
-    "uplink": "str",
-    "hash": "str",
-    "commands": "list[SlashCommand] | None",
-    "cut": "int",
-})
-
-# AgentCommandsAnswer says whether the list was kept.
-AgentCommandsAnswer = typing.TypedDict("AgentCommandsAnswer", {
-    "recorded": "bool",
-})
-
-# CommandsRead is the epoch's latest list, with Stale when the reading names another hash.
-CommandsRead = typing.TypedDict("CommandsRead", {
-    "commands": "list[SlashCommand] | None",
-    "hash": "str",
-    "cut": "int",
-    "stale": "bool",
-})
-
-CommandReceipt = typing.TypedDict("CommandReceipt", {
-    "session": "typing.NotRequired[str]",
-    "uplink": "str",
-    "command": "str",
-    "result": "typing.Any",
-})
-
-CommandReceiptAnswer = typing.TypedDict("CommandReceiptAnswer", {
-    "command": "str",
-    "state": "str",
-    "replayed": "bool",
-})
-
-# AgentInjectionBody is the body of POST /steering/agent/injection: whether the machine may hand
-# the directive ulid names to a session that holds no stream. The attempt is the carry's own id: a
-# lost answer is asked again under it, and a second carry of the same directive names another.
-AgentInjectionBody = typing.TypedDict("AgentInjectionBody", {
-    "session": "str",
-    "ulid": "str",
-    "attempt": "str",
-    "provider_session": "str",
-})
-
-# AgentInjectionAnswer says whether the carry may go ahead; a 409 answers the same shape with ready
-# false and the check that refused it.
-AgentInjectionAnswer = typing.TypedDict("AgentInjectionAnswer", {
-    "session": "str",
-    "ulid": "str",
-    "ready": "bool",
-    "refused": "typing.NotRequired[str]",
-    "request": "typing.NotRequired[str]",
-})
-
-# AgentInjectedBody is the body of POST /steering/agent/injected: what the session's harness did
-# with a carried directive, and why when it was not queued. The outcome is queued, already (with
-# where an earlier hand-over stands as the reason: queued, prompted, carried or claimed), refused
-# (a definite no, nothing was handed over) or unresolved (the harness may have taken it, and the
-# machine keeps the claim rather than send it again).
-AgentInjectedBody = typing.TypedDict("AgentInjectedBody", {
-    "session": "str",
-    "ulid": "str",
-    "provider_session": "str",
-    "outcome": "str",
-    "reason": "typing.NotRequired[str]",
-})
-
-# AgentInjectedAnswer acknowledges the report with the delivery phase that stands after it:
-# Recorded is whether this report moved it, false for a repeat or a report of less evidence.
-AgentInjectedAnswer = typing.TypedDict("AgentInjectedAnswer", {
-    "session": "str",
-    "ulid": "str",
-    "phase": "str",
-    "recorded": "bool",
-})
-
-# DirectiveDelivery is the reading of a directive's hand-over to a session that holds no stream: the
-# phase its adapter's reports have reached (refused, unresolved, queued or consumed) and the reason
-# that report gave. A directive nothing has been reported on has none.
-DirectiveDelivery = typing.TypedDict("DirectiveDelivery", {
-    "directive": "str",
-    "phase": "str",
-    "reason": "typing.NotRequired[str]",
-    "at": "str",
-})
-
-# AgentUndeliveredBody is the body of POST /steering/agent/undelivered: the machine held no local
-# stream for a frame it was written under hold. ULID names a directive, ID a bulletin telling.
-AgentUndeliveredBody = typing.TypedDict("AgentUndeliveredBody", {
-    "session": "str",
-    "hold": "typing.NotRequired[str]",
-    "ulid": "typing.NotRequired[str]",
-    "id": "typing.NotRequired[str]",
-})
-
-# AgentUndeliveredAnswer says whether the frame was requeued — the directive that hold was handed,
-# or the bulletin telling whose mark the report rewound — each told again to the session's next
-# hold.
-AgentUndeliveredAnswer = typing.TypedDict("AgentUndeliveredAnswer", {
-    "session": "str",
-    "ulid": "str | None",
-    "requeued": "bool",
-})
-
-# AgentEndedBody asks which named sessions or discovered runtimes ended on this machine.
-# Runtime candidates require an ended epoch. Marked sessions also require the conversation to be
-# free of live enrolments across runtimes.
-AgentEndedBody = typing.TypedDict("AgentEndedBody", {
-    "uplink": "str",
-    "sessions": "typing.NotRequired[list[str] | None]",
-    "runtimes": "typing.NotRequired[list[str] | None]",
-    "marked_sessions": "typing.NotRequired[list[str] | None]",
-})
-
-# AgentEndedAnswer names ended epochs on the asking machine in this workspace.
-# A missing candidate grants no cleanup permission.
-AgentEndedAnswer = typing.TypedDict("AgentEndedAnswer", {
-    "ended": "list[EndedSession] | None",
-})
-
-# EndedSession is one ended enrolment: Why is its exit's kind, or how its epoch ended where it
-# left no exit; Runtime is the process it last ran in, which the machine ends only where its pane
-# still runs it.
-EndedSession = typing.TypedDict("EndedSession", {
-    "session": "str",
-    "at": "str",
-    "why": "str",
-    "runtime": "str",
-})
-
-# AgentHoldBody is the body of POST /steering/agent/hold: a session on this machine holds its stream
-# over the machine's uplink, on the session's own token, in the incarnation the machine observed.
-# Wake is how the stream declared its X-Steering-Wake — plugin, plugin-frames, event, service or
-# monitor — carried on the hold so the platform knows which sessions it must wake itself (#7356);
-# absent from a machine that predates it.
-AgentHoldBody = typing.TypedDict("AgentHoldBody", {
-    "session": "str",
-    "token": "str",
-    "runtime": "str",
-    "uplink": "str",
-    "wake": "typing.NotRequired[str]",
-})
-
-# AgentReachBody is the body of POST /steering/agent/reach: the machine's delivery to a session that
-# holds no stream, which presents no token, because the machine's observation is the proof.
-AgentReachBody = typing.TypedDict("AgentReachBody", {
-    "session": "str",
-    "provider_session": "str",
-    "uplink": "str",
-})
-
-# AgentHoldAnswer is what a hold or a reach answers: the session held, at its epoch, in the
-# incarnation it was admitted in, and the hold's id, which its release names.
-AgentHoldAnswer = typing.TypedDict("AgentHoldAnswer", {
-    "held": "str",
-    "epoch": "int",
-    "provider_session": "str",
-    "runtime": "str",
-    "hold_id": "str",
-})
-
-# AgentReleaseBody is the body of POST /steering/agent/release: one hold of the machine's, by its id.
-AgentReleaseBody = typing.TypedDict("AgentReleaseBody", {
-    "session": "str",
-    "hold_id": "str",
-})
-
-# AgentReleaseAnswer says the hold is gone, and whether it was still held when asked.
-AgentReleaseAnswer = typing.TypedDict("AgentReleaseAnswer", {
-    "released": "bool",
-    "was_held": "bool",
-})
-
-# AgentRenewBody is the body of POST /steering/agent/renew: the uplink whose stream the fresh
-# credential on the carrier extends.
-AgentRenewBody = typing.TypedDict("AgentRenewBody", {
-    "uplink": "str",
-    "gates": "typing.NotRequired[list[GateSign] | None]",
-})
-
-# GateSign is what a machine sees of one gate run it holds: the offer's action as Commission and its
-# run, the run's phase, and, in Unix seconds, when its judge started and when it last wrote under its
-# run root.
-GateSign = typing.TypedDict("GateSign", {
-    "commission": "str",
-    "run": "str",
-    "phase": "str",
-    "started_at": "typing.NotRequired[float | None]",
-    "harness": "typing.NotRequired[str]",
-    "last_sign_at": "typing.NotRequired[float | None]",
-})
-
-# AgentRenewAnswer is when the uplink's stream now ends, in Unix seconds.
-AgentRenewAnswer = typing.TypedDict("AgentRenewAnswer", {
-    "until": "float",
-})
-
-# AgentReadingBody is the body of POST /steering/agent/reading: what a held session's own record
-# says it last ran, as the machine read it.
-AgentReadingBody = typing.TypedDict("AgentReadingBody", {
-    "session": "str",
-    "uplink": "str",
-    "reading": "SessionReading",
-})
-
-# BackgroundProgress is one running background task's own clocks, and whether the session's main
-# thread waits on it. Ids and timestamps only: no prompt, command or output content crosses the wire.
-BackgroundProgress = typing.TypedDict("BackgroundProgress", {
-    "id": "str",
-    "kind": "str",
-    "active_at": "str",
-    "step_at": "str",
-    "blocked": "bool",
-    "in_tool": "typing.NotRequired[bool]",
-})
-
-# SessionReading is one reading of a session: the provider session it was read from, when, and the
-# model, effort, turn and context it names. Turn is open, ended or aborted. Directory is the label of
-# the config directory the machine found the session's transcript under, absent where it read none.
-# ActiveAt is when the machine last saw the harness write its record, a subagent's included, to the
-# minute; absent from an agent that does not say. Background is how many background tasks the
-# harness's own process started and has not recorded ending; absent from an agent that does not say.
-# Leased is a session its machine launched on the account its launch placed: it names no directory,
-# and forgets any an earlier reading of the epoch named, so the account it spends is the launch's.
-SessionReading = typing.TypedDict("SessionReading", {
-    "management": "typing.NotRequired[ManagementReading | None]",
-    "management_failure": "typing.NotRequired[ManagementFailure | None]",
-    "provider_session": "str",
-    "observed_at": "str",
-    "active_at": "typing.NotRequired[str]",
-    "step_at": "typing.NotRequired[str]",
-    "steps": "typing.NotRequired[bool]",
-    "overflow_at": "typing.NotRequired[str]",
-    "overflows": "typing.NotRequired[bool]",
-    "model": "str",
-    "vendor": "str",
-    "turn": "str",
-    "turn_id": "typing.NotRequired[str]",
-    "stop_reason": "str",
-    "effort": "str",
-    "context_window": "int | None",
-    "context_share": "int | None",
-    "tokens": "ReadingTokens",
-    "entrypoint": "str",
-    "directory": "typing.NotRequired[str]",
-    "leased": "typing.NotRequired[bool]",
-    "background": "typing.NotRequired[int | None]",
-    "background_progress": "typing.NotRequired[list[BackgroundProgress] | None]",
-    "pending_frames": "list[str] | None",
-    "flight": "typing.NotRequired[ReadingFlight | None]",
-    "capabilities": "typing.NotRequired[list[str] | None]",
-    "commands_hash": "typing.NotRequired[str]",
-    "files_max": "typing.NotRequired[int]",
-    "host": "typing.NotRequired[str]",
-    "app_closed": "typing.NotRequired[bool]",
-    "taken_at": "typing.NotRequired[str]",
-})
-
-# ReadingFlight is the step a reading says is in flight: the tool and when it began, or the model
-# holding the turn with no tool between. At is the instant the machine took the sight, the
-# ordering guard against the tool hooks' own writes.
-ReadingFlight = typing.TypedDict("ReadingFlight", {
-    "tool": "str",
-    "since": "typing.NotRequired[str]",
-    "at": "str",
-})
-
-# ReadingTokens is the tokens a reading counts: its call's whole input, and the parts of it read
-# from and written to the prompt cache.
-ReadingTokens = typing.TypedDict("ReadingTokens", {
-    "input": "int | None",
-    "cache_read": "typing.NotRequired[int | None]",
-    "cache_creation": "typing.NotRequired[int | None]",
-})
-
-# AgentReadingAnswer says whether the reading was recorded. CommandsWanted is that the reading's
-# commands_hash names no list kept for the session's current epoch, so the agent posts it again.
-AgentReadingAnswer = typing.TypedDict("AgentReadingAnswer", {
-    "recorded": "bool",
-    "commands_wanted": "typing.NotRequired[bool]",
-})
-
-# AgentLeavingBody is the body of POST /steering/agent/leaving: what this machine reports left
-# with no process. Runtimes name the process trees of a launch it ended after the launch's offer
-# had lapsed, whose enrolments the launch receipt of #5909 can no longer reach; Sessions name
-# this machine's launch records whose tmux session is gone. Either ends the standing enrolment
-# (#5903, #5917).
-AgentLeavingBody = typing.TypedDict("AgentLeavingBody", {
-    "uplink": "str",
-    "launch": "typing.NotRequired[str]",
-    "runtimes": "typing.NotRequired[list[str] | None]",
-    "sessions": "typing.NotRequired[list[str] | None]",
-})
-
-# AgentLeavingSubstance is the report without its transport identity: what the leaving command's
-# request key and payload hash are both taken from, as one unambiguous JSON (#8948). A report
-# re-sent on a later uplink generation carries the same substance, so it replays what the first
-# send recorded.
-AgentLeavingSubstance = typing.TypedDict("AgentLeavingSubstance", {
-    "launch": "typing.NotRequired[str]",
-    "runtimes": "typing.NotRequired[list[str] | None]",
-    "sessions": "typing.NotRequired[list[str] | None]",
-})
-
-# AgentLeavingAnswer is the sessions whose standing enrolment the report ended.
-AgentLeavingAnswer = typing.TypedDict("AgentLeavingAnswer", {
-    "left": "list[str] | None",
-})
-
-# AgentRoutesBody is what each account on a machine serves, as its vendor publishes it: sent on each
-# uplink and when it changes, and replacing what the machine said before.
-AgentRoutesBody = typing.TypedDict("AgentRoutesBody", {
-    "uplink": "str",
-    "accounts": "list[AccountRoutes] | None",
-})
-
-# AccountRoutes is one account's models, each by the vendor's own id, which its dispatch takes, and
-# the cost class its vendor's listing gives some of them (10101-model-cost-class design D2): a model
-# absent from Costs is one the vendor said nothing of.
-AccountRoutes = typing.TypedDict("AccountRoutes", {
-    "vendor": "str",
-    "account_id": "str",
-    "models": "list[str] | None",
-    "costs": "typing.NotRequired[dict[str, RouteCost]]",
-})
-
-# RouteCost is a vendor's class for one route: free, offer (which ends at Until) or metered, and
-# whether its vendor says the route may train on its prompts.
-RouteCost = typing.TypedDict("RouteCost", {
-    "class": "str",
-    "until": "typing.NotRequired[str | None]",
-    "training": "typing.NotRequired[bool]",
-})
-
-# StreamUplink opens a generation of the machine's uplink: every later call names its id.
-StreamUplink = typing.TypedDict("StreamUplink", {
-    "kind": "str",
-    "id": "str",
-})
-
-# StreamKeepalive is the stream's liveness beat as a frame. An agent that accepts it reads a
-# data frame rather than relying on an SSE comment, which intermediaries may strip from an
-# otherwise quiet stream; it carries nothing to act on.
-StreamKeepalive = typing.TypedDict("StreamKeepalive", {
-    "kind": "str",
-})
-
-# StreamRestart is the door's last word on a stream it ends because it is shutting down, to an agent
-# that asks for it (accepts=restart): draw the next reconnect from [0, SpreadMS) milliseconds.
-StreamRestart = typing.TypedDict("StreamRestart", {
-    "kind": "str",
-    "spread_ms": "int",
-})
-
-# StreamPolicy is the team's policy for the stream's machine (2395-machine-policy design, decision
-# 5): every machine key's effective value, and the version that names them, written when the stream
-# opens and again whenever the version moves. The agent answers it on POST …/agent/policy.
-#
-# Host is the host's own part (7637-settings design, decision 7): its pushed values, the same on
-# every team's stream to the host, with a version of its own. Until every agent reads it, the
-# team's part carries the host's pushed keys as well.
-#
-# Prices is the platform's model prices (#10507), the cards whose four rates are set (#10508), the
-# same on every stream owed a policy. The agent answers no receipt for it.
-#
-# Registry is the routes section of the platform's registry (#10142), sent once its route store has
-# been written; before that each agent keeps the gold it was built with.
-StreamPolicy = typing.TypedDict("StreamPolicy", {
-    "kind": "str",
-    "team": "str",
-    "version": "str",
-    "values": "dict[str, typing.Any] | None",
-    "host": "typing.NotRequired[PolicyPart | None]",
-    "prices": "typing.NotRequired[PricesPart | None]",
-    "registry": "typing.NotRequired[RegistryPart | None]",
-    "closed": "typing.NotRequired[ClosedPart | None]",
-})
-
-# ClosedPart is each slot of the machine's login a person closed in its team, written to an agent whose stream accepts
-# `closed` (documentation/accounts/plans/account-management/slice-2-withdraw.md W8). A slot is named by its harness and
-# label, and the credentials it closes by every name they are read by, a key's hash and an account's id, there now or not.
-# Version is the hex sha256 of the slots as sent. Slots is empty, never absent, where nothing is closed.
-ClosedPart = typing.TypedDict("ClosedPart", {
-    "version": "str",
-    "slots": "list[ClosedSlot] | None",
-})
-
-# ClosedSlot is one closed slot of a ClosedPart.
-ClosedSlot = typing.TypedDict("ClosedSlot", {
-    "harness": "str",
-    "slot": "str",
-    "names": "list[str] | None",
-})
-
-# RegistryPart is the routes the registry holds, in its order, the grammar they are written in, and
-# the hex sha256 of their canonical encoding: an agent refuses a schema newer than it reads, and keeps
-# the last part it took. Routes is empty, never absent, once every route has ended.
-RegistryPart = typing.TypedDict("RegistryPart", {
-    "schema": "int",
-    "version": "str",
-    "routes": "list[RegistryRoute] | None",
-})
-
-# PricesPart is the platform's model prices by canonical model id (CanonicalModel), and the version
-# that names them: the hex sha256 of the rows in model order, so it moves only when a price does, never
-# for a card's other fields.
-PricesPart = typing.TypedDict("PricesPart", {
-    "version": "str",
-    "values": "dict[str, ModelPrice] | None",
-})
-
-# ModelPrice is one model's rates, in USD per million tokens.
-ModelPrice = typing.TypedDict("ModelPrice", {
-    "input": "float",
-    "output": "float",
-    "cache_read": "float",
-    "cache_write": "float",
-})
-
-# PolicyPart is one part of a policy frame: its values and the version that names them.
-PolicyPart = typing.TypedDict("PolicyPart", {
-    "version": "str",
-    "values": "dict[str, typing.Any] | None",
-})
-
-# PolicyReceipt is the agent's answer to a policy frame: the version it holds now and each key of it
-# that it could not apply, with why. Host answers the frame's host part, nil from an agent that
-# does not read one.
-PolicyReceipt = typing.TypedDict("PolicyReceipt", {
-    "uplink": "str",
-    "version": "str",
-    "refused": "list[PolicyRefusal] | None",
-    "host": "typing.NotRequired[PartReceipt | None]",
-    "closed": "typing.NotRequired[ClosedReceipt | None]",
-})
-
-# ClosedReceipt is the version of the closed part an agent applied.
-ClosedReceipt = typing.TypedDict("ClosedReceipt", {
-    "version": "str",
-})
-
-# PartReceipt is the agent's answer to one part of a policy frame. Refused names each key the agent
-# applies whose value it could not, Unknown each key it does not apply and so ignored, and Shadowed
-# each key the agent's own file or environment still sets, which the part's value overrides.
-# ShadowedValues holds, for each shadowed key whose value it may carry, what the file states:
-# nil from an agent that reports none, never the proxy's (7637-settings phase-2g, decision 2).
-PartReceipt = typing.TypedDict("PartReceipt", {
-    "version": "str",
-    "refused": "list[PolicyRefusal] | None",
-    "unknown": "list[str] | None",
-    "shadowed": "list[str] | None",
-    "shadowed_values": "typing.NotRequired[dict[str, typing.Any]]",
-})
-
-PolicyRefusal = typing.TypedDict("PolicyRefusal", {
-    "key": "str",
-    "why": "str",
-})
-
-PolicyReceiptAnswer = typing.TypedDict("PolicyReceiptAnswer", {
-    "status": "str",
-})
-
-# StreamEnvelope is a directive written to a hold.
-StreamEnvelope = typing.TypedDict("StreamEnvelope", {
-    "kind": "str",
-    "ulid": "str",
-    "text": "str",
-    "runtime": "str",
-    "provider_session": "str",
-    "to": "str",
-    "hold": "str",
-    "id": "str",
-    "directive": "str",
-    "recipient_epoch": "int",
-    "seat_generation": "int | None",
-    "recovery_epoch": "str",
-    "lapses_at": "float",
-})
-
-# StreamSay is a session's say written to a hold, its id the say's own, which the agent's receipt
-# settles it by.
-StreamSay = typing.TypedDict("StreamSay", {
-    "kind": "str",
-    "id": "str",
-    "from": "str",
-    "text": "str",
-    "to": "str",
-    "hold": "str",
-    "class": "typing.NotRequired[str]",
-})
-
-# StreamRequestSay is a member's request written to the seat's holder as a say, its id the
-# request's. It carries no ulid, so nothing acknowledges it; the holder's answer settles it.
-StreamRequestSay = typing.TypedDict("StreamRequestSay", {
-    "kind": "str",
-    "id": "str",
-    "from": "str",
-    "text": "str",
-    "to": "str",
-    "hold": "str",
-    "class": "typing.NotRequired[str]",
-    "directive": "str",
-})
-
-# StreamSeat tells a hold its session holds the seat, at the generation its answers are fenced by.
-StreamSeat = typing.TypedDict("StreamSeat", {
-    "kind": "str",
-    "id": "str",
-    "to": "str",
-    "hold": "str",
-    "generation": "int",
-})
-
-# StreamUsage tells a hold its session's own account's published verdict (doc 117 §4): Account is
-# the team's number for it, nil with an unread verdict when the session names no account
-# ("no-account") or no machine has read the one it names ("no-reading"). A snapshot: the next hold
-# restates it.
-StreamUsage = typing.TypedDict("StreamUsage", {
-    "kind": "str",
-    "to": "str",
-    "hold": "str",
-    "account": "int | None",
-    "verdict": "AccountVerdict",
-    "tightest": "UsageTightest | None",
-    "incentive": "AccountIncentive | None",
-    "label": "str | None",
-    "team_owner_label": "str | None",
-})
-
-# StreamFleet tells the brain every published account of the team (doc 117 §4.1), each with
-# the workspace's sessions drawing on it. A snapshot, as StreamUsage is.
-StreamFleet = typing.TypedDict("StreamFleet", {
-    "kind": "str",
-    "to": "str",
-    "hold": "str",
-    "accounts": "list[FleetAccount] | None",
-})
-
-# FleetAccount is one account in a fleet frame. Harness is the harness its standing reading came
-# from; Sessions the names drawing on it.
-FleetAccount = typing.TypedDict("FleetAccount", {
-    "account": "int | None",
-    "harness": "str",
-    "vendor": "str",
-    "verdict": "AccountVerdict",
-    "tightest": "UsageTightest | None",
-    "incentive": "AccountIncentive | None",
-    "sessions": "list[str] | None",
-    "owner": "str | None",
-    "serves": "bool",
-    "serves_for": "list[str] | None",
-    "serves_models": "list[str] | None",
-    "labels": "list[FleetLabel] | None",
-    "team_owner_label": "str | None",
-    "mode": "str",
-})
-
-# FleetLabel is one member's name for an account, the member as Owner names one.
-FleetLabel = typing.TypedDict("FleetLabel", {
-    "member": "str",
-    "label": "str",
-})
-
-# StreamBulletin tells a hold what the workspace's bulletin says: a fresh snapshot when the session
-# reads as an audience it was not shown for, or the lines added, replaced or retracted since the
-# revision it was last shown (the bulletin design, §4). Information, never direction: the frame
-# wakes nobody, and Revision is the head the text was rendered at. ID is the telling's own, which
-# names it in an undelivered report: a frame the machine dropped after accepting is told again to
-# the session's next hold (#6590).
-StreamBulletin = typing.TypedDict("StreamBulletin", {
-    "kind": "str",
-    "id": "str",
-    "to": "str",
-    "hold": "str",
-    "revision": "int",
-    "text": "str",
-})
-
-# StreamRevoked ends a hold that no longer stands.
-StreamRevoked = typing.TypedDict("StreamRevoked", {
-    "kind": "str",
-    "to": "str",
-    "hold": "str",
-})
-
-# StreamLaunch is a launch offer: its id the offer's action, the harness it starts, and the vendor
-# and account the attempt was admitted on. DeadlineAt is when the offer lapses undelivered; the
-# agent refuses to start after it. Forge is whose GitHub credential the worker holds, `app` or
-# `login`, which the agent keeps for the worker's later publishes; absent until the workspace's
-# forge was chosen, or from a coordination that predates it, when the agent reads its own file.
-StreamLaunch = typing.TypedDict("StreamLaunch", {
-    "kind": "str",
-    "id": "str",
-    "harness": "str",
-    "vendor": "typing.NotRequired[str]",
-    "account_id": "typing.NotRequired[str]",
-    "model": "typing.NotRequired[str]",
-    "thinking": "typing.NotRequired[str]",
-    "effort": "typing.NotRequired[str]",
-    "window": "typing.NotRequired[bool]",
-    "prove_model": "typing.NotRequired[list[str] | None]",
-    "forge": "typing.NotRequired[str]",
-    "card": "typing.NotRequired[str]",
-    "deadline_at": "typing.NotRequired[str]",
-    "repo": "typing.NotRequired[str]",
-    "repo_id": "typing.NotRequired[int]",
-    "default_branch": "typing.NotRequired[str]",
-    "served": "typing.NotRequired[bool]",
-    "siblings": "typing.NotRequired[list[LaunchSibling] | None]",
-    "unread_siblings": "typing.NotRequired[list[str] | None]",
-    "route": "typing.NotRequired[RegistryRoute | None]",
-})
-
-# StreamGateRun is a gate run offered to this machine, to be judged by Judge. DeadlineAt is when
-# the door stops accepting its answer; preparation signs roll it while the machine prepares, and the
-# judge's start moves it to the judge's own limit and answer grace. A door that predates it sends none.
-StreamGateRun = typing.TypedDict("StreamGateRun", {
-    "kind": "str",
-    "id": "str",
-    "run": "str",
-    "judge": "str",
-    "provider": "str",
-    "model": "str",
-    "effort": "str",
-    "deeper": "bool",
-    "account": "str",
-    "brief": "GateBrief",
-    "timeout": "int",
-    "deadline_at": "typing.NotRequired[str]",
-})
-
-# StreamGateStop asks the machine to stop the gate run it holds under ID and Run, whose commission
-# was cancelled. The run's own report then settles its offer. A machine holding no such run ignores
-# it, and the door repeats it on every stream until the offer settles.
-StreamGateStop = typing.TypedDict("StreamGateStop", {
-    "kind": "str",
-    "id": "str",
-    "run": "str",
-})
-
-# StreamModelRun is a model call offered to this machine (doc 91 §2): run Text on Model, through
-# Harness, on Account, within Timeout seconds, and answer it under ID.
-StreamModelRun = typing.TypedDict("StreamModelRun", {
-    "kind": "str",
-    "id": "str",
-    "harness": "str",
-    "model": "str",
-    "timeout": "int",
-    "text": "str",
-    "account": "str",
-})
-
-# MachineAction is what a wake or a control types into a session on this machine: the session and
-# its incarnation, where it runs, and why. Role is brain when the session holds the seat; Stuck says
-# a directive it has not acknowledged is waiting. A control adds its Value, and an effort control
-# its Effort beside it.
-MachineAction = typing.TypedDict("MachineAction", {
-    "session": "str",
-    "epoch": "int",
-    "provider_session": "str",
-    "psession": "str",
-    "runtime": "str",
-    "harness": "str",
-    "node": "str",
-    "os_user": "str",
-    "reason": "str",
-    "pid": "int",
-    "cwd": "str",
-    "entrypoint": "str",
-    "tmux_socket": "typing.NotRequired[str]",
-    "tmux_pane": "typing.NotRequired[str]",
-    "user_data_dir": "typing.NotRequired[str]",
-    "app_pid": "typing.NotRequired[int]",
-    "nonce": "typing.NotRequired[str]",
-    "role": "typing.NotRequired[str]",
-    "stuck": "typing.NotRequired[bool]",
-    "value": "typing.NotRequired[str]",
-    "effort": "typing.NotRequired[str]",
-    "account": "typing.NotRequired[str]",
-    "vendor": "typing.NotRequired[str]",
-    "model": "typing.NotRequired[str]",
-    "compact": "typing.NotRequired[bool]",
-    "prove_model": "typing.NotRequired[list[str] | None]",
-    "compact_prove_model": "typing.NotRequired[list[str] | None]",
-    "by_hand": "typing.NotRequired[bool]",
-    "interrupt_working": "typing.NotRequired[bool]",
-    "target_harness": "typing.NotRequired[str]",
-    "carry": "typing.NotRequired[str]",
-    "context": "typing.NotRequired[str]",
-    "deadline_at": "typing.NotRequired[str]",
-    "until": "typing.NotRequired[str]",
-    "text": "typing.NotRequired[str]",
-    "mode": "typing.NotRequired[str]",
-    "from": "typing.NotRequired[str]",
-    "turn": "typing.NotRequired[str]",
-    "seat_generation": "typing.NotRequired[int | None]",
-    "attachments": "typing.NotRequired[list[Attachment] | None]",
-    "name": "typing.NotRequired[str]",
-    "args": "typing.NotRequired[str]",
-    "ask": "typing.NotRequired[str]",
-    "dialog": "typing.NotRequired[str]",
-    "decision": "typing.NotRequired[str]",
-    "message": "typing.NotRequired[str]",
-    "interrupt": "typing.NotRequired[bool]",
-    "answers": "typing.NotRequired[dict[str, str]]",
-    "choose": "typing.NotRequired[list[str] | None]",
-    "always": "typing.NotRequired[bool]",
-    "command": "typing.NotRequired[str]",
-})
-
-# RetireAction is what a retire carries: the worker, pinned to its incarnation on this machine, the
-# checkout it ran in, and the branches it held, those landed among them.
-RetireAction = typing.TypedDict("RetireAction", {
-    "worker": "str",
-    "session": "str",
-    "epoch": "int",
-    "machine_id": "str",
-    "psession": "str",
-    "runtime": "str",
-    "cwd": "typing.NotRequired[str]",
-    "branches": "typing.NotRequired[list[str] | None]",
-    "landed": "typing.NotRequired[list[str] | None]",
-    "left": "typing.NotRequired[bool]",
-    "rescue": "typing.NotRequired[list[str] | None]",
-    "dead": "typing.NotRequired[bool]",
-})
-
-# StreamWake is a wake, by the attempt the agent answers with.
-StreamWake = typing.TypedDict("StreamWake", {
-    "kind": "str",
-    "attempt": "str",
-    "session": "str",
-    "epoch": "int",
-    "provider_session": "str",
-    "psession": "str",
-    "runtime": "str",
-    "harness": "str",
-    "node": "str",
-    "os_user": "str",
-    "reason": "str",
-    "pid": "int",
-    "cwd": "str",
-    "entrypoint": "str",
-    "tmux_socket": "typing.NotRequired[str]",
-    "tmux_pane": "typing.NotRequired[str]",
-    "user_data_dir": "typing.NotRequired[str]",
-    "app_pid": "typing.NotRequired[int]",
-    "nonce": "typing.NotRequired[str]",
-    "role": "typing.NotRequired[str]",
-    "stuck": "typing.NotRequired[bool]",
-    "value": "typing.NotRequired[str]",
-    "effort": "typing.NotRequired[str]",
-    "account": "typing.NotRequired[str]",
-    "vendor": "typing.NotRequired[str]",
-    "model": "typing.NotRequired[str]",
-    "compact": "typing.NotRequired[bool]",
-    "prove_model": "typing.NotRequired[list[str] | None]",
-    "compact_prove_model": "typing.NotRequired[list[str] | None]",
-    "by_hand": "typing.NotRequired[bool]",
-    "interrupt_working": "typing.NotRequired[bool]",
-    "target_harness": "typing.NotRequired[str]",
-    "carry": "typing.NotRequired[str]",
-    "context": "typing.NotRequired[str]",
-    "deadline_at": "typing.NotRequired[str]",
-    "until": "typing.NotRequired[str]",
-    "text": "typing.NotRequired[str]",
-    "mode": "typing.NotRequired[str]",
-    "from": "typing.NotRequired[str]",
-    "turn": "typing.NotRequired[str]",
-    "seat_generation": "typing.NotRequired[int | None]",
-    "attachments": "typing.NotRequired[list[Attachment] | None]",
-    "name": "typing.NotRequired[str]",
-    "args": "typing.NotRequired[str]",
-    "ask": "typing.NotRequired[str]",
-    "dialog": "typing.NotRequired[str]",
-    "decision": "typing.NotRequired[str]",
-    "message": "typing.NotRequired[str]",
-    "interrupt": "typing.NotRequired[bool]",
-    "answers": "typing.NotRequired[dict[str, str]]",
-    "choose": "typing.NotRequired[list[str] | None]",
-    "always": "typing.NotRequired[bool]",
-    "command": "typing.NotRequired[str]",
-})
-
-# StreamAccountExport is a move's export offered to the source machine, by the action it answers:
-# the binding of the move whose account the source holds (key-account-move design §The move 3).
-StreamAccountExport = typing.TypedDict("StreamAccountExport", {
-    "kind": "str",
-    "id": "str",
-    "move": "str",
-    "source": "str",
-    "target": "str",
-    "account": "str",
-    "target_key": "str",
-})
-
-# StreamAccountReceive is a move's receive offered to the target machine, by the action it answers:
-# the binding, and the sealed profile the source's export answered (§The move 5).
-StreamAccountReceive = typing.TypedDict("StreamAccountReceive", {
-    "kind": "str",
-    "id": "str",
-    "move": "str",
-    "source": "str",
-    "target": "str",
-    "account": "str",
-    "target_key": "str",
-    "blob": "str",
-})
-
-# StreamControl is a control, by its id.
-StreamControl = typing.TypedDict("StreamControl", {
-    "kind": "str",
-    "id": "str",
-    "session": "str",
-    "epoch": "int",
-    "provider_session": "str",
-    "psession": "str",
-    "runtime": "str",
-    "harness": "str",
-    "node": "str",
-    "os_user": "str",
-    "reason": "str",
-    "pid": "int",
-    "cwd": "str",
-    "entrypoint": "str",
-    "tmux_socket": "typing.NotRequired[str]",
-    "tmux_pane": "typing.NotRequired[str]",
-    "user_data_dir": "typing.NotRequired[str]",
-    "app_pid": "typing.NotRequired[int]",
-    "nonce": "typing.NotRequired[str]",
-    "role": "typing.NotRequired[str]",
-    "stuck": "typing.NotRequired[bool]",
-    "value": "typing.NotRequired[str]",
-    "effort": "typing.NotRequired[str]",
-    "account": "typing.NotRequired[str]",
-    "vendor": "typing.NotRequired[str]",
-    "model": "typing.NotRequired[str]",
-    "compact": "typing.NotRequired[bool]",
-    "prove_model": "typing.NotRequired[list[str] | None]",
-    "compact_prove_model": "typing.NotRequired[list[str] | None]",
-    "by_hand": "typing.NotRequired[bool]",
-    "interrupt_working": "typing.NotRequired[bool]",
-    "target_harness": "typing.NotRequired[str]",
-    "carry": "typing.NotRequired[str]",
-    "context": "typing.NotRequired[str]",
-    "deadline_at": "typing.NotRequired[str]",
-    "until": "typing.NotRequired[str]",
-    "text": "typing.NotRequired[str]",
-    "mode": "typing.NotRequired[str]",
-    "from": "typing.NotRequired[str]",
-    "turn": "typing.NotRequired[str]",
-    "seat_generation": "typing.NotRequired[int | None]",
-    "attachments": "typing.NotRequired[list[Attachment] | None]",
-    "name": "typing.NotRequired[str]",
-    "args": "typing.NotRequired[str]",
-    "ask": "typing.NotRequired[str]",
-    "dialog": "typing.NotRequired[str]",
-    "decision": "typing.NotRequired[str]",
-    "message": "typing.NotRequired[str]",
-    "interrupt": "typing.NotRequired[bool]",
-    "answers": "typing.NotRequired[dict[str, str]]",
-    "choose": "typing.NotRequired[list[str] | None]",
-    "always": "typing.NotRequired[bool]",
-    "command": "typing.NotRequired[str]",
-})
-
-# StreamRehome is a rehome, by its id.
-StreamRehome = typing.TypedDict("StreamRehome", {
-    "kind": "str",
-    "id": "str",
-    "session": "str",
-    "epoch": "int",
-    "provider_session": "str",
-    "psession": "str",
-    "runtime": "str",
-    "harness": "str",
-    "node": "str",
-    "os_user": "str",
-    "reason": "str",
-    "pid": "int",
-    "cwd": "str",
-    "entrypoint": "str",
-    "tmux_socket": "typing.NotRequired[str]",
-    "tmux_pane": "typing.NotRequired[str]",
-    "user_data_dir": "typing.NotRequired[str]",
-    "app_pid": "typing.NotRequired[int]",
-    "nonce": "typing.NotRequired[str]",
-    "role": "typing.NotRequired[str]",
-    "stuck": "typing.NotRequired[bool]",
-    "value": "typing.NotRequired[str]",
-    "effort": "typing.NotRequired[str]",
-    "account": "typing.NotRequired[str]",
-    "vendor": "typing.NotRequired[str]",
-    "model": "typing.NotRequired[str]",
-    "compact": "typing.NotRequired[bool]",
-    "prove_model": "typing.NotRequired[list[str] | None]",
-    "compact_prove_model": "typing.NotRequired[list[str] | None]",
-    "by_hand": "typing.NotRequired[bool]",
-    "interrupt_working": "typing.NotRequired[bool]",
-    "target_harness": "typing.NotRequired[str]",
-    "carry": "typing.NotRequired[str]",
-    "context": "typing.NotRequired[str]",
-    "deadline_at": "typing.NotRequired[str]",
-    "until": "typing.NotRequired[str]",
-    "text": "typing.NotRequired[str]",
-    "mode": "typing.NotRequired[str]",
-    "from": "typing.NotRequired[str]",
-    "turn": "typing.NotRequired[str]",
-    "seat_generation": "typing.NotRequired[int | None]",
-    "attachments": "typing.NotRequired[list[Attachment] | None]",
-    "name": "typing.NotRequired[str]",
-    "args": "typing.NotRequired[str]",
-    "ask": "typing.NotRequired[str]",
-    "dialog": "typing.NotRequired[str]",
-    "decision": "typing.NotRequired[str]",
-    "message": "typing.NotRequired[str]",
-    "interrupt": "typing.NotRequired[bool]",
-    "answers": "typing.NotRequired[dict[str, str]]",
-    "choose": "typing.NotRequired[list[str] | None]",
-    "always": "typing.NotRequired[bool]",
-    "command": "typing.NotRequired[str]",
-})
-
-# StreamPark is a park, by its id.
-StreamPark = typing.TypedDict("StreamPark", {
-    "kind": "str",
-    "id": "str",
-    "session": "str",
-    "epoch": "int",
-    "provider_session": "str",
-    "psession": "str",
-    "runtime": "str",
-    "harness": "str",
-    "node": "str",
-    "os_user": "str",
-    "reason": "str",
-    "pid": "int",
-    "cwd": "str",
-    "entrypoint": "str",
-    "tmux_socket": "typing.NotRequired[str]",
-    "tmux_pane": "typing.NotRequired[str]",
-    "user_data_dir": "typing.NotRequired[str]",
-    "app_pid": "typing.NotRequired[int]",
-    "nonce": "typing.NotRequired[str]",
-    "role": "typing.NotRequired[str]",
-    "stuck": "typing.NotRequired[bool]",
-    "value": "typing.NotRequired[str]",
-    "effort": "typing.NotRequired[str]",
-    "account": "typing.NotRequired[str]",
-    "vendor": "typing.NotRequired[str]",
-    "model": "typing.NotRequired[str]",
-    "compact": "typing.NotRequired[bool]",
-    "prove_model": "typing.NotRequired[list[str] | None]",
-    "compact_prove_model": "typing.NotRequired[list[str] | None]",
-    "by_hand": "typing.NotRequired[bool]",
-    "interrupt_working": "typing.NotRequired[bool]",
-    "target_harness": "typing.NotRequired[str]",
-    "carry": "typing.NotRequired[str]",
-    "context": "typing.NotRequired[str]",
-    "deadline_at": "typing.NotRequired[str]",
-    "until": "typing.NotRequired[str]",
-    "text": "typing.NotRequired[str]",
-    "mode": "typing.NotRequired[str]",
-    "from": "typing.NotRequired[str]",
-    "turn": "typing.NotRequired[str]",
-    "seat_generation": "typing.NotRequired[int | None]",
-    "attachments": "typing.NotRequired[list[Attachment] | None]",
-    "name": "typing.NotRequired[str]",
-    "args": "typing.NotRequired[str]",
-    "ask": "typing.NotRequired[str]",
-    "dialog": "typing.NotRequired[str]",
-    "decision": "typing.NotRequired[str]",
-    "message": "typing.NotRequired[str]",
-    "interrupt": "typing.NotRequired[bool]",
-    "answers": "typing.NotRequired[dict[str, str]]",
-    "choose": "typing.NotRequired[list[str] | None]",
-    "always": "typing.NotRequired[bool]",
-    "command": "typing.NotRequired[str]",
-})
-
-# StreamPrompt is a prompt, by its id.
-StreamPrompt = typing.TypedDict("StreamPrompt", {
-    "kind": "str",
-    "id": "str",
-    "session": "str",
-    "epoch": "int",
-    "provider_session": "str",
-    "psession": "str",
-    "runtime": "str",
-    "harness": "str",
-    "node": "str",
-    "os_user": "str",
-    "reason": "str",
-    "pid": "int",
-    "cwd": "str",
-    "entrypoint": "str",
-    "tmux_socket": "typing.NotRequired[str]",
-    "tmux_pane": "typing.NotRequired[str]",
-    "user_data_dir": "typing.NotRequired[str]",
-    "app_pid": "typing.NotRequired[int]",
-    "nonce": "typing.NotRequired[str]",
-    "role": "typing.NotRequired[str]",
-    "stuck": "typing.NotRequired[bool]",
-    "value": "typing.NotRequired[str]",
-    "effort": "typing.NotRequired[str]",
-    "account": "typing.NotRequired[str]",
-    "vendor": "typing.NotRequired[str]",
-    "model": "typing.NotRequired[str]",
-    "compact": "typing.NotRequired[bool]",
-    "prove_model": "typing.NotRequired[list[str] | None]",
-    "compact_prove_model": "typing.NotRequired[list[str] | None]",
-    "by_hand": "typing.NotRequired[bool]",
-    "interrupt_working": "typing.NotRequired[bool]",
-    "target_harness": "typing.NotRequired[str]",
-    "carry": "typing.NotRequired[str]",
-    "context": "typing.NotRequired[str]",
-    "deadline_at": "typing.NotRequired[str]",
-    "until": "typing.NotRequired[str]",
-    "text": "typing.NotRequired[str]",
-    "mode": "typing.NotRequired[str]",
-    "from": "typing.NotRequired[str]",
-    "turn": "typing.NotRequired[str]",
-    "seat_generation": "typing.NotRequired[int | None]",
-    "attachments": "typing.NotRequired[list[Attachment] | None]",
-    "name": "typing.NotRequired[str]",
-    "args": "typing.NotRequired[str]",
-    "ask": "typing.NotRequired[str]",
-    "dialog": "typing.NotRequired[str]",
-    "decision": "typing.NotRequired[str]",
-    "message": "typing.NotRequired[str]",
-    "interrupt": "typing.NotRequired[bool]",
-    "answers": "typing.NotRequired[dict[str, str]]",
-    "choose": "typing.NotRequired[list[str] | None]",
-    "always": "typing.NotRequired[bool]",
-    "command": "typing.NotRequired[str]",
-})
-
-# StreamAnswer is a desk answer to a dialog, by its id.
-StreamAnswer = typing.TypedDict("StreamAnswer", {
-    "kind": "str",
-    "id": "str",
-    "session": "str",
-    "epoch": "int",
-    "provider_session": "str",
-    "psession": "str",
-    "runtime": "str",
-    "harness": "str",
-    "node": "str",
-    "os_user": "str",
-    "reason": "str",
-    "pid": "int",
-    "cwd": "str",
-    "entrypoint": "str",
-    "tmux_socket": "typing.NotRequired[str]",
-    "tmux_pane": "typing.NotRequired[str]",
-    "user_data_dir": "typing.NotRequired[str]",
-    "app_pid": "typing.NotRequired[int]",
-    "nonce": "typing.NotRequired[str]",
-    "role": "typing.NotRequired[str]",
-    "stuck": "typing.NotRequired[bool]",
-    "value": "typing.NotRequired[str]",
-    "effort": "typing.NotRequired[str]",
-    "account": "typing.NotRequired[str]",
-    "vendor": "typing.NotRequired[str]",
-    "model": "typing.NotRequired[str]",
-    "compact": "typing.NotRequired[bool]",
-    "prove_model": "typing.NotRequired[list[str] | None]",
-    "compact_prove_model": "typing.NotRequired[list[str] | None]",
-    "by_hand": "typing.NotRequired[bool]",
-    "interrupt_working": "typing.NotRequired[bool]",
-    "target_harness": "typing.NotRequired[str]",
-    "carry": "typing.NotRequired[str]",
-    "context": "typing.NotRequired[str]",
-    "deadline_at": "typing.NotRequired[str]",
-    "until": "typing.NotRequired[str]",
-    "text": "typing.NotRequired[str]",
-    "mode": "typing.NotRequired[str]",
-    "from": "typing.NotRequired[str]",
-    "turn": "typing.NotRequired[str]",
-    "seat_generation": "typing.NotRequired[int | None]",
-    "attachments": "typing.NotRequired[list[Attachment] | None]",
-    "name": "typing.NotRequired[str]",
-    "args": "typing.NotRequired[str]",
-    "ask": "typing.NotRequired[str]",
-    "dialog": "typing.NotRequired[str]",
-    "decision": "typing.NotRequired[str]",
-    "message": "typing.NotRequired[str]",
-    "interrupt": "typing.NotRequired[bool]",
-    "answers": "typing.NotRequired[dict[str, str]]",
-    "choose": "typing.NotRequired[list[str] | None]",
-    "always": "typing.NotRequired[bool]",
-    "command": "typing.NotRequired[str]",
-})
-
-# StreamInterrupt is an interrupt, by its id.
-StreamInterrupt = typing.TypedDict("StreamInterrupt", {
-    "kind": "str",
-    "id": "str",
-    "session": "str",
-    "epoch": "int",
-    "provider_session": "str",
-    "psession": "str",
-    "runtime": "str",
-    "harness": "str",
-    "node": "str",
-    "os_user": "str",
-    "reason": "str",
-    "pid": "int",
-    "cwd": "str",
-    "entrypoint": "str",
-    "tmux_socket": "typing.NotRequired[str]",
-    "tmux_pane": "typing.NotRequired[str]",
-    "user_data_dir": "typing.NotRequired[str]",
-    "app_pid": "typing.NotRequired[int]",
-    "nonce": "typing.NotRequired[str]",
-    "role": "typing.NotRequired[str]",
-    "stuck": "typing.NotRequired[bool]",
-    "value": "typing.NotRequired[str]",
-    "effort": "typing.NotRequired[str]",
-    "account": "typing.NotRequired[str]",
-    "vendor": "typing.NotRequired[str]",
-    "model": "typing.NotRequired[str]",
-    "compact": "typing.NotRequired[bool]",
-    "prove_model": "typing.NotRequired[list[str] | None]",
-    "compact_prove_model": "typing.NotRequired[list[str] | None]",
-    "by_hand": "typing.NotRequired[bool]",
-    "interrupt_working": "typing.NotRequired[bool]",
-    "target_harness": "typing.NotRequired[str]",
-    "carry": "typing.NotRequired[str]",
-    "context": "typing.NotRequired[str]",
-    "deadline_at": "typing.NotRequired[str]",
-    "until": "typing.NotRequired[str]",
-    "text": "typing.NotRequired[str]",
-    "mode": "typing.NotRequired[str]",
-    "from": "typing.NotRequired[str]",
-    "turn": "typing.NotRequired[str]",
-    "seat_generation": "typing.NotRequired[int | None]",
-    "attachments": "typing.NotRequired[list[Attachment] | None]",
-    "name": "typing.NotRequired[str]",
-    "args": "typing.NotRequired[str]",
-    "ask": "typing.NotRequired[str]",
-    "dialog": "typing.NotRequired[str]",
-    "decision": "typing.NotRequired[str]",
-    "message": "typing.NotRequired[str]",
-    "interrupt": "typing.NotRequired[bool]",
-    "answers": "typing.NotRequired[dict[str, str]]",
-    "choose": "typing.NotRequired[list[str] | None]",
-    "always": "typing.NotRequired[bool]",
-    "command": "typing.NotRequired[str]",
-})
-
-# StreamRetire is a retire, by its id.
-StreamRetire = typing.TypedDict("StreamRetire", {
-    "kind": "str",
-    "id": "str",
-    "worker": "str",
-    "session": "str",
-    "epoch": "int",
-    "machine_id": "str",
-    "psession": "str",
-    "runtime": "str",
-    "cwd": "typing.NotRequired[str]",
-    "branches": "typing.NotRequired[list[str] | None]",
-    "landed": "typing.NotRequired[list[str] | None]",
-    "left": "typing.NotRequired[bool]",
-    "rescue": "typing.NotRequired[list[str] | None]",
-    "dead": "typing.NotRequired[bool]",
-})
-
-# StreamWatch leases a browser's watch of a session this machine holds, by the session's name,
-# until Until: the agent sends the session's events up while any of its leases stands, and a
-# renewal is the same lease again (design §8.1). Not durable: a watch the uplink lost is leased
-# again by the browser's next renewal.
-StreamWatch = typing.TypedDict("StreamWatch", {
-    "kind": "str",
-    "session": "str",
-    "lease": "str",
-    "until": "str",
-})
-
-# StreamUnwatch ends one lease of a session's watch; the watch stands while another lease does.
-StreamUnwatch = typing.TypedDict("StreamUnwatch", {
-    "kind": "str",
-    "session": "str",
-    "lease": "str",
-})
-
-# StreamHistory asks the machine for a page of a session's history from the harness's own record:
-# up to Limit rows strictly before the row Before ("" for the newest). The agent answers it under
-# Request on POST …/agent/history.
-StreamHistory = typing.TypedDict("StreamHistory", {
-    "kind": "str",
-    "session": "str",
-    "request": "str",
-    "before": "str",
-    "limit": "int",
-})
-
-# AgentLaunchBody is the body of POST /steering/agent/launch: the machine's answer to a launch
-# offer, by the offer's id.
-AgentLaunchBody = typing.TypedDict("AgentLaunchBody", {
-    "launch": "str",
-    "uplink": "str",
-    "result": "AgentLaunchResult",
-})
-
-# AgentLaunchResult is one session the machine started and enrolled, or one refusal.
-AgentLaunchResult = typing.TypedDict("AgentLaunchResult", {
-    "session": "typing.NotRequired[str]",
-    "refused": "typing.NotRequired[str]",
-    "standing": "typing.NotRequired[AccountSpend | None]",
-    "runtimes": "typing.NotRequired[list[str] | None]",
-    "siblings": "typing.NotRequired[list[LaunchSiblingReport] | None]",
-    "siblings_unlisted": "typing.NotRequired[int]",
-})
-
-# AgentLaunchAnswer is the launch's receipt as recorded.
-AgentLaunchAnswer = typing.TypedDict("AgentLaunchAnswer", {
-    "launch": "str",
-    "status": "str",
-})
-
-# AgentLaunchRuntimesBody is the body of POST /steering/agent/launch-runtimes: the runtimes the
-# machine's agent started for the launch offer Launch names, signed before the session can enrol
-# from them (#9255). The agent types the session's connect only after the door took this.
-AgentLaunchRuntimesBody = typing.TypedDict("AgentLaunchRuntimesBody", {
-    "launch": "str",
-    "uplink": "str",
-    "runtimes": "list[str] | None",
-})
-
-# AgentLaunchRuntimesAnswer is the signing as recorded.
-AgentLaunchRuntimesAnswer = typing.TypedDict("AgentLaunchRuntimesAnswer", {
-    "launch": "str",
-    "status": "str",
-})
-
-# AgentGateBody is the body of POST /steering/agent/gate: the machine's answer to one offered gate
-# run, by the commission and run the offer named.
-AgentGateBody = typing.TypedDict("AgentGateBody", {
-    "uplink": "str",
-    "commission": "str",
-    "run": "str",
-    "result": "AgentGateResult",
-})
-
-# AgentGateResult is one of: the run's verdict, why this machine cannot take the run, why the
-# judge left it unresolved, or why it was refused or failed. The verdict is the run's own report,
-# which the gate reads as it was sent; `given` is the answer as the vendor gave it, and `reviewer`
-# the vendor, model and evidence of the run that judged.
-#
-# `draining` rides beside `unavailable`: the machine drains, for an update or by its owner, so the gate waits again
-# with no judge declined (8449 design, decision 3). A door that does not know it reads the
-# unavailable as it always has.
-AgentGateResult = typing.TypedDict("AgentGateResult", {
-    "verdict": "typing.NotRequired[typing.Any]",
-    "unavailable": "typing.NotRequired[str]",
-    "draining": "typing.NotRequired[bool]",
-    "unresolved": "typing.NotRequired[str]",
-    "refused": "typing.NotRequired[str]",
-    "failed": "typing.NotRequired[str]",
-    "step": "typing.NotRequired[str]",
-    "given": "typing.NotRequired[typing.Any]",
-    "reviewer": "typing.NotRequired[typing.Any]",
-})
-
-# AgentGateAnswer is the run's receipt as recorded.
-AgentGateAnswer = typing.TypedDict("AgentGateAnswer", {
-    "commission": "str",
-    "run": "str",
-    "status": "str",
-})
-
-# AgentModelBody is the body of POST /steering/agent/model: a model run's answer or its error, under
-# the offered action's id, on the uplink it was offered under (doc 91 §2).
-AgentModelBody = typing.TypedDict("AgentModelBody", {
-    "uplink": "str",
-    "id": "str",
-    "result": "AgentModelResult",
-})
-
-# AgentModelResult is one answer or one error, and the run's invocation as the agent read it.
-AgentModelResult = typing.TypedDict("AgentModelResult", {
-    "answer": "typing.NotRequired[str | None]",
-    "error": "typing.NotRequired[str | None]",
-    "invocation": "typing.NotRequired[dict[str, typing.Any]]",
-})
-
-# AgentModelAnswer is the run's receipt as recorded: answer or error.
-AgentModelAnswer = typing.TypedDict("AgentModelAnswer", {
-    "id": "str",
-    "status": "str",
-})
-
-# AgentJudgesBody is the body of POST /steering/agent/judges: the judges this machine runs, how it
-# may be placed, the gate environments it prepares, the model-call protocol it answers, and each
-# condition it cannot meet (doc 222). An empty environments list is none prepared, and null is
-# unknown. An empty unmet list is every condition met, and null leaves the conditions the door
-# holds standing.
-AgentJudgesBody = typing.TypedDict("AgentJudgesBody", {
-    "uplink": "str",
-    "judges": "list[str] | None",
-    "placement": "AgentPlacement",
-    "environments": "list[str] | None",
-    "model_call": "typing.NotRequired[int]",
-    "unmet": "list[MachineUnmet] | None",
-})
-
-# AgentPlacement is how many gate runs the machine takes at once, 0 to 256. A machine before
-# release B also states its role, dedicated or workstation; the share of it work may take, in (0, 1];
-# how many workers it may run; and how many gate runs it takes in all, which coordination no longer reads.
-AgentPlacement = typing.TypedDict("AgentPlacement", {
-    "role": "typing.NotRequired[str]",
-    "soft": "typing.NotRequired[float]",
-    "capacity": "int",
-    "workers": "typing.NotRequired[int | None]",
-    "agent_limit": "typing.NotRequired[int | None]",
-})
-
-# AgentAttachmentBody names one image or file adopted by an act on the machine's current uplink.
-# Index is required: an omitted index must not silently read the first image.
-AgentAttachmentBody = typing.TypedDict("AgentAttachmentBody", {
-    "uplink": "str",
-    "session": "str",
-    "act": "str",
-    "index": "int | None",
-})
-
-# Attachment is the re-encoded image an upload returns and a prompt keeps after its bytes expire.
-# Its digest is SHA-256 hex; its index in the prompt is the fetch route's zero-based index.
-#
-# Kind is "image" or "transit" (a PDF carried to the session and deleted once its act is answered);
-# a descriptor from before kinds existed names none, and is an image. Name is a transit file's own
-# name, sanitised, and an image has none.
-Attachment = typing.TypedDict("Attachment", {
-    "id": "str",
-    "kind": "typing.NotRequired[str]",
-    "name": "typing.NotRequired[str]",
-    "digest": "str",
-    "media_type": "str",
-    "width": "int",
-    "height": "int",
-    "size": "int",
-    "expires_at": "str",
-})
-
-# AgentPromptSettlementBody identifies a prompt's attachment record on the current uplink.
-AgentPromptSettlementBody = typing.TypedDict("AgentPromptSettlementBody", {
-    "uplink": "str",
-    "session": "str",
-    "runtime": "str",
-    "act": "str",
-})
-
-# AgentPromptSettlement is the authoritative settlement and the server clock used to age it.
-AgentPromptSettlement = typing.TypedDict("AgentPromptSettlement", {
-    "settled_at": "str | None",
-    "now": "str",
-})
-
-# NeedRaiseBody is a session's need to the owner (EL4 decision 7): an ask, offering options when
-# it has choices, or a recommendation, whose question is its proposal and which offers none. The
-# seat's ask may instead be Closes alone (#12255): the owner's rows it would close, for which the
-# platform writes the question and the options.
-NeedRaiseBody = typing.TypedDict("NeedRaiseBody", {
-    "kind": "str",
-    "card": "typing.NotRequired[str]",
-    "question": "typing.NotRequired[str]",
-    "context": "typing.NotRequired[str]",
-    "options": "typing.NotRequired[list[NeedOptionDTO] | None]",
-    "multi": "typing.NotRequired[bool]",
-    "allow_other": "typing.NotRequired[bool]",
-    "closes": "typing.NotRequired[list[NeedCloseDTO] | None]",
-})
-
-# NeedCloseDTO is one of the owner's rows the seat proposes to close, and why, on one line.
-NeedCloseDTO = typing.TypedDict("NeedCloseDTO", {
-    "need": "str",
-    "why": "str",
-    "outcome": "typing.NotRequired[str]",
-})
-
-# NeedTransitionBody moves or closes a need (EL4 decision 7): promote, return, dispose or dismiss
-# with a reason, answer an ask with the labels it offered that were chosen and the owner's own
-# words where the ask allows them, or close one of the owner's rows with the answer the owner gave
-# somewhere else (out-of-band, #6325): the owner's words as the seat received them, and where.
-NeedTransitionBody = typing.TypedDict("NeedTransitionBody", {
-    "kind": "str",
-    "reason": "typing.NotRequired[str]",
-    "choices": "typing.NotRequired[list[str] | None]",
-    "text": "typing.NotRequired[str]",
-    "words": "typing.NotRequired[str]",
-    "channel": "typing.NotRequired[str]",
-})
-
-# RulingBody records a ruling: the owner's own, or the seat's on their behalf, which says why.
-RulingBody = typing.TypedDict("RulingBody", {
-    "card": "typing.NotRequired[str]",
-    "text": "str",
-    "reason": "typing.NotRequired[str]",
-    "standing": "typing.NotRequired[StandingBody | None]",
-})
-
-# StandingBody is a standing grant's terms, fixed when it is recorded. GivenOn is the calendar date
-# (YYYY-MM-DD) the owner gave it; Condition its scope, prerequisites and any sunset in words, saying so
-# where it has none; ExpiresAt the exact instant it ends (RFC 3339), where the owner named one; SourceRef where it
-# was given, evidence to inspect and never proof of who gave it.
-StandingBody = typing.TypedDict("StandingBody", {
-    "given_on": "str",
-    "condition": "str",
-    "expires_at": "typing.NotRequired[str]",
-    "source_ref": "typing.NotRequired[str]",
-})
-
-# RulingTransitionBody acknowledges a ruling the seat made on the owner's behalf, or corrects it. On a
-# standing grant it confirms what the seat reported, or withdraws the grant with the reason in Text;
-# acknowledging or correcting one is refused.
-RulingTransitionBody = typing.TypedDict("RulingTransitionBody", {
-    "kind": "str",
-    "text": "typing.NotRequired[str]",
-})
-
-# NeedDTO is a need as the wire answers it, its audience `owner` or `seat`. Session and Epoch name
-# who raised it, absent for a need the system raised; Promoted is why the seat handed it to the
-# owner, when it did.
-NeedDTO = typing.TypedDict("NeedDTO", {
-    "id": "str",
-    "kind": "str",
-    "audience": "str",
-    "session": "typing.NotRequired[str]",
-    "epoch": "typing.NotRequired[int | None]",
-    "card": "typing.NotRequired[str]",
-    "question": "str",
-    "context": "str",
-    "options": "list[NeedOptionDTO] | None",
-    "multi": "bool",
-    "allow_other": "bool",
-    "at": "str",
-    "state": "str",
-    "promoted": "typing.NotRequired[NeedPromoted | None]",
-    "ruling": "typing.NotRequired[str]",
-    "return": "typing.NotRequired[NeedReturn | None]",
-    "origin": "typing.NotRequired[NeedOrigin | None]",
-    "closes": "typing.NotRequired[list[NeedCloseDTO] | None]",
-})
-
-NeedOrigin = typing.TypedDict("NeedOrigin", {
-    "kind": "str",
-    "source": "str",
-    "id": "str",
-})
-
-NeedOptionDTO = typing.TypedDict("NeedOptionDTO", {
-    "label": "str",
-    "description": "typing.NotRequired[str]",
-    "recommended": "typing.NotRequired[bool]",
-    "selected": "typing.NotRequired[bool]",
-})
-
-NeedPromoted = typing.TypedDict("NeedPromoted", {
-    "reason": "str",
-    "at": "str",
-})
-
-# NeedReturn is the directive an answer went back to its asker as, and its state.
-NeedReturn = typing.TypedDict("NeedReturn", {
-    "directive": "str",
-    "state": "str",
-})
-
-# RulingDTO is a ruling as the wire answers it: the owner's own, or the seat's on their behalf, with
-# its reason, and whether the owner has acknowledged it.
-RulingDTO = typing.TypedDict("RulingDTO", {
-    "id": "str",
-    "verb": "str",
-    "ruling": "typing.NotRequired[str]",
-    "card": "typing.NotRequired[str]",
-    "need": "typing.NotRequired[str]",
-    "text": "str",
-    "reason": "typing.NotRequired[str]",
-    "by": "WorkActor",
-    "at": "str",
-    "on_behalf": "bool",
-    "acknowledged": "bool",
-    "asked": "typing.NotRequired[RulingAsked | None]",
-    "since": "typing.NotRequired[list[RulingMove] | None]",
-    "standing": "typing.NotRequired[StandingDTO | None]",
-})
-
-# StandingDTO is a standing grant as the wire answers it. State is pending (the seat reported it and
-# the owner has not confirmed), effective, expired or withdrawn, as the database reads it at the moment of the answer. Vouched is
-# provenance: it stays true of a grant that has since expired or been withdrawn, and says who vouched it
-# and when. The recorder is By, which stays the seat when the owner confirms a seat's report.
-StandingDTO = typing.TypedDict("StandingDTO", {
-    "given_on": "str",
-    "condition": "str",
-    "expires_at": "typing.NotRequired[str | None]",
-    "source_ref": "typing.NotRequired[str]",
-    "state": "str",
-    "vouched": "bool",
-    "vouched_by": "typing.NotRequired[WorkActor | None]",
-    "vouched_at": "typing.NotRequired[str | None]",
-})
-
-# RulingMove is what a member did with a ruling after it was made, oldest first: `acknowledge`,
-# `correct` with the words they corrected it with, or, of a standing grant, `confirm` or `withdraw`
-# with their reason. Only a member makes any, named by their GitHub login, null until Go holds one.
-RulingMove = typing.TypedDict("RulingMove", {
-    "kind": "str",
-    "login": "str | None",
-    "text": "typing.NotRequired[str]",
-    "at": "str",
-})
-
-# RulingAsked is the need a ruling answered, as it was asked: its kind, the session that raised it,
-# its question and context and the options it offered, and the owner's answer where the ruling
-# recorded it apart.
-RulingAsked = typing.TypedDict("RulingAsked", {
-    "kind": "str",
-    "question": "str",
-    "session": "typing.NotRequired[str]",
-    "context": "typing.NotRequired[str]",
-    "options": "typing.NotRequired[list[NeedOptionDTO] | None]",
-    "multi": "typing.NotRequired[bool]",
-    "allow_other": "typing.NotRequired[bool]",
-    "answer": "typing.NotRequired[RulingChosen | None]",
-})
-
-# RulingChosen is the owner's answer as they gave it: the labels they chose, and their own words.
-RulingChosen = typing.TypedDict("RulingChosen", {
-    "choices": "list[str] | None",
-    "words": "typing.NotRequired[str]",
-})
-
-# NeedAnswer and RulingAnswer are a need's or a ruling's command answer, as IntentAnswer is.
-NeedAnswer = typing.TypedDict("NeedAnswer", {
-    "need": "NeedDTO",
-    "replayed": "bool",
-    "position": "int",
-})
-
-RulingAnswer = typing.TypedDict("RulingAnswer", {
-    "ruling": "RulingDTO",
-    "replayed": "bool",
-    "position": "int",
-})
-
-# NeedList is the needs raised to an audience, oldest first.
-NeedList = typing.TypedDict("NeedList", {
-    "needs": "list[NeedDTO] | None",
-})
-
-RulingList = typing.TypedDict("RulingList", {
-    "rulings": "list[RulingDTO] | None",
-    "next": "typing.NotRequired[str]",
-})
-
-# Authorities answers the plugin's connect and install which repository the workspace its door
-# names is, and which plugin release the orchestrator runs, in the incumbent's shape.
-Authorities = typing.TypedDict("Authorities", {
-    "primary": "str",
-    "release": "typing.NotRequired[str]",
-    "authorities": "list[Authority] | None",
-    "coordination": "bool",
-    "installation": "typing.NotRequired[InstallationHeld | None]",
-})
-
-# Authority is one workspace: its uuid, the id a checkout is bound to; its repository, as
-# owner/name; and its address, `<team>/<workspace>`.
-Authority = typing.TypedDict("Authority", {
-    "id": "str",
-    "workspace_id": "str",
-    "repo": "str",
-    "address": "str",
-    "name": "typing.NotRequired[str]",
-    "repositories": "typing.NotRequired[list[WorkspaceRepositoryDTO] | None]",
-    "charter": "typing.NotRequired[str]",
-})
-
-# AgentTarget is GET /{team}/{workspace}/steering/agent/target: the agent release the door tells its
-# machines to run, whose package install checks against its digest and size (doc 147 §3).
-AgentTarget = typing.TypedDict("AgentTarget", {
-    "sha": "str",
-    "digest": "str",
-    "bytes": "int",
-    "pending": "bool",
-    "platforms": "typing.NotRequired[dict[str, AgentPackage]]",
-})
-
-# AgentPackage is one platform's agent package, checked against its digest and size.
-AgentPackage = typing.TypedDict("AgentPackage", {
-    "digest": "str",
-    "bytes": "int",
-})
-
-# AgentCheckpoint is the machine's read of one session's checkpoint currency: whether the
-# session's epoch holds a checkpoint no directive has been acknowledged since (doc 154 §5), the
-# gate a release pass asks before it stops a launched session for a new plugin (#7185).
-AgentCheckpoint = typing.TypedDict("AgentCheckpoint", {
-    "session": "str",
-    "current": "bool",
-})
-
-# SeatAcquisition is the body of POST /sessions/{session}/seat/acquisition: the vacancy the
-# candidate saw.
-SeatAcquisition = typing.TypedDict("SeatAcquisition", {
-    "vacancy_generation": "int",
-})
-
-# SeatHandover is the body of POST /sessions/{session}/seat/handover: the generation the holder
-# holds and the session, at its epoch, that takes the seat.
-SeatHandover = typing.TypedDict("SeatHandover", {
-    "generation": "int",
-    "to": "str",
-    "to_epoch": "int",
-})
-
-# SeatTakeover is the body of POST /sessions/{session}/seat/takeover: the generation the candidate
-# saw held.
-SeatTakeover = typing.TypedDict("SeatTakeover", {
-    "generation": "int",
-})
-
-# SeatGeneration is the body of a release: the generation the caller holds.
-SeatGeneration = typing.TypedDict("SeatGeneration", {
-    "generation": "int",
-})
-
-# SeatRetirement is the body of POST /sessions/{session}/seat/retirement: the generation the holder
-# holds, and the reason it retires without a current seat checkpoint, when it does.
-SeatRetirement = typing.TypedDict("SeatRetirement", {
-    "generation": "int",
-    "because": "typing.NotRequired[str]",
-})
-
-SeatRead = typing.TypedDict("SeatRead", {
-    "directives": "typing.NotRequired[list[str] | None]",
-    "seat": "typing.NotRequired[bool]",
-})
-
-SeatRenewal = typing.TypedDict("SeatRenewal", {
-    "generation": "int",
-    "read": "typing.NotRequired[SeatRead | None]",
-})
-
-# SeatAppointment is the body of POST /seat/appointment: the session, at its epoch, a member seats.
-SeatAppointment = typing.TypedDict("SeatAppointment", {
-    "to": "str",
-    "to_epoch": "int",
-})
-
-# DirectiveIssue is the body of POST /sessions/{session}/directives. ID is the directive's
-# identity, minted by its issuer. Checkpoint names a checkpoint whose text the recipient is handed
-# after the body when it is delivered.
-DirectiveIssue = typing.TypedDict("DirectiveIssue", {
-    "id": "str",
-    "to": "str",
-    "to_epoch": "int",
-    "generation": "int",
-    "body": "str",
-    "checkpoint": "typing.NotRequired[str]",
-})
-
-# Dispatch is the body of POST /dispatches: the owner's own directive to the session To names
-# (doc 193).
-Dispatch = typing.TypedDict("Dispatch", {
-    "to": "str",
-    "text": "str",
-})
-
-# DispatchAnswer is where a dispatch went: the directive's id, open in the session's slot or
-# queued behind its open one, whether the key had sent it already, and its place on the
-# workspace's feed.
-DispatchAnswer = typing.TypedDict("DispatchAnswer", {
-    "id": "str",
-    "state": "str",
-    "replayed": "bool",
-    "position": "int",
-})
-
-# NameClaim is the body of POST /names.
-NameClaim = typing.TypedDict("NameClaim", {
-    "key": "str",
-})
-
-# SeatView is GET /seat: Holder is the session holding it, or nil when it is vacant.
-SeatView = typing.TypedDict("SeatView", {
-    "holder": "str | None",
-    "epoch": "int",
-    "generation": "int",
-    "vacancy_generation": "int",
-    "expires_at": "str | None",
-    "progress_at": "str | None",
-})
-
-# SeatAnswer is a seat command's answer.
-SeatAnswer = typing.TypedDict("SeatAnswer", {
-    "status": "str",
-})
-
-# SeatRetireAnswer is a retire's answer: the seat it left, and the brief of that vacant seat, which
-# names the retiring holder as its predecessor: the brief its successor will read. A retry the
-# platform answers from the first carries none, since the seat has moved on.
-SeatRetireAnswer = typing.TypedDict("SeatRetireAnswer", {
-    "status": "str",
-    "brief": "typing.NotRequired[SeatBriefRead | None]",
-})
-
-# DirectiveAnswer is an issued directive's answer.
-DirectiveAnswer = typing.TypedDict("DirectiveAnswer", {
-    "id": "str",
-    "status": "str",
-})
-
-# NameAnswer is a name claim's answer.
-NameAnswer = typing.TypedDict("NameAnswer", {
-    "key": "str",
-    "status": "str",
-})
-
-# BillingDTO is a team's billing as its owner reads it: State is Stripe's status of the team's
-# subscription, or none; Configured is whether coordination's billing flags are all set.
-BillingDTO = typing.TypedDict("BillingDTO", {
-    "configured": "bool",
-    "state": "str",
-    "trial_end": "typing.NotRequired[str | None]",
-    "current_period_end": "typing.NotRequired[str | None]",
-    "cancel_at": "typing.NotRequired[str | None]",
-})
-
-# BillingURL is the Stripe page the owner's desk follows: a Checkout, or the Customer Portal.
-BillingURL = typing.TypedDict("BillingURL", {
-    "url": "str",
-})
-
-# BodyServingBody is the body of PUT /bodies/serving, which its path names whole: {}.
-BodyServingBody = typing.TypedDict("BodyServingBody", {})
-
-# BodyServingAnswer is how many of the caller's units moved to serve the workspace.
-BodyServingAnswer = typing.TypedDict("BodyServingAnswer", {
-    "moved": "int",
-})
-
-# BodyList is the caller's units for the desk's bar (documentation/embodiment/indicator.md).
-# Reached is false on a deployment that reaches no body, which shows no icon.
-BodyList = typing.TypedDict("BodyList", {
-    "reached": "bool",
-    "bodies": "list[BodyDTO] | None",
-})
-
-# BodyDTO is one unit: whether it serves the workspace read, or another, and its body's state as
-# the deployment last heard it, with the check that says why where it is failing.
-BodyDTO = typing.TypedDict("BodyDTO", {
-    "unit": "str",
-    "label": "str",
-    "detail": "bool",
-    "here": "bool",
-    "serving": "bool",
-    "state": "str",
-    "check": "typing.NotRequired[str]",
-    "expires_at": "typing.NotRequired[str | None]",
-})
-
-# BodyUnitBody is the body of PUT /bodies/{unit}: the owner's label and detail for the unit, each
-# left as it is when absent.
-BodyUnitBody = typing.TypedDict("BodyUnitBody", {
-    "label": "typing.NotRequired[str | None]",
-    "detail": "typing.NotRequired[bool | None]",
-})
-
-# BodyUnitAnswer names the unit set.
-BodyUnitAnswer = typing.TypedDict("BodyUnitAnswer", {
-    "unit": "str",
-})
-
-# BodyUnpairBody is the body of POST /bodies/{unit}/unpair, which its path names whole: {}.
-BodyUnpairBody = typing.TypedDict("BodyUnpairBody", {})
-
-# BodyUnpairAnswer is how the service said the unit's grant ended.
-BodyUnpairAnswer = typing.TypedDict("BodyUnpairAnswer", {
-    "ended_by": "str",
-})
-
-# BodyClaimBody is the body of POST /bodies/claim: the pairing code the owner read from the unit.
-BodyClaimBody = typing.TypedDict("BodyClaimBody", {
-    "code": "str",
-})
-
-# BodyClaimAnswer names the unit the code paired, and when its grant expires.
-BodyClaimAnswer = typing.TypedDict("BodyClaimAnswer", {
-    "unit": "str",
-    "expires_at": "typing.NotRequired[str | None]",
-})
-
-# BrainRequestBody is the body of POST /brain/requests: a member's words to the brain, and, to a
-# vacant seat, optionally where the brain it starts should run.
-BrainRequestBody = typing.TypedDict("BrainRequestBody", {
-    "text": "str",
-    "launch": "typing.NotRequired[BrainLaunch | None]",
-})
-
-# BrainLaunch is where a word to a vacant seat asks the brain to run: the harness it runs in, an
-# account of that harness's vendor, a machine by the name its census reports, a model and an effort.
-BrainLaunch = typing.TypedDict("BrainLaunch", {
-    "harness": "typing.NotRequired[str]",
-    "account": "typing.NotRequired[str]",
-    "machine_name": "typing.NotRequired[str]",
-    "model": "typing.NotRequired[str]",
-    "effort": "typing.NotRequired[str]",
-})
-
-# BrainRequestAnswer is where a request was queued: its id, whether the key had sent it already,
-# and its place on the workspace's requests.
-BrainRequestAnswer = typing.TypedDict("BrainRequestAnswer", {
-    "id": "str",
-    "replayed": "bool",
-    "position": "int",
-})
-
-# BrainAnswerBody is the body of POST /brain/requests/{request}/answer: the holder's answer, spoken
-# as its own session under the seat generation it was given the request under.
-BrainAnswerBody = typing.TypedDict("BrainAnswerBody", {
-    "session": "str",
-    "generation": "int",
-    "answer": "str",
-})
-
-# BrainAnswered is an answer's outcome.
-BrainAnswered = typing.TypedDict("BrainAnswered", {
-    "status": "str",
-})
-
-# BrainRequestView is a request as its member reads it.
-BrainRequestView = typing.TypedDict("BrainRequestView", {
-    "id": "str",
-    "state": "str",
-    "text": "str",
-    "own": "bool",
-    "holder": "typing.NotRequired[str | None]",
-    "answer": "typing.NotRequired[str | None]",
-    "answered_at": "typing.NotRequired[str | None]",
-    "failure": "typing.NotRequired[str | None]",
-    "bootstrap": "typing.NotRequired[BootstrapView | None]",
-    "created_at": "str",
-})
-
-# BrainTranscript is GET /brain/requests: the workspace's latest requests, oldest first, and the
-# bootstrap a vacant seat waits on, if any.
-BrainTranscript = typing.TypedDict("BrainTranscript", {
-    "requests": "list[BrainRequestView] | None",
-    "bootstrap": "BootstrapView | None",
-})
-
-# BrainReplyBody is speech from the current seat, optionally associated with a request.
-BrainReplyBody = typing.TypedDict("BrainReplyBody", {
-    "session": "str",
-    "generation": "int",
-    "text": "str",
-    "request": "typing.NotRequired[str | None]",
-})
-
-BrainReplyAnswer = typing.TypedDict("BrainReplyAnswer", {
-    "id": "str",
-    "replayed": "bool",
-    "position": "int",
-    "completed": "bool",
-})
-
-BrainTimelineItem = typing.TypedDict("BrainTimelineItem", {
-    "kind": "str",
-    "id": "str",
-    "position": "int",
-    "at": "str",
-    "text": "str",
-    "own": "bool",
-    "author": "str",
-    "request": "typing.NotRequired[str | None]",
-})
-
-BrainTimeline = typing.TypedDict("BrainTimeline", {
-    "items": "list[BrainTimelineItem] | None",
-    "next": "str",
-    "head": "bool",
-    "bootstrap": "BootstrapView | None",
-    "latest_failure": "str | None",
-    "capacity_available": "bool",
-})
-
-# BootstrapView is the vacant seat's bootstrap as a waiting request's member reads it (§2.3): waiting
-# for a resource, with EL2's reason and why the machines that could take it cannot start its harness
-# where their censuses say, or launching.
-BootstrapView = typing.TypedDict("BootstrapView", {
-    "state": "str",
-    "reason": "typing.NotRequired[str]",
-    "cause": "typing.NotRequired[str]",
-})
-
-# BulletinPostBody is a line's text, audience and until. Audience "all" when absent; until absent
-# means the line is standing.
-BulletinPostBody = typing.TypedDict("BulletinPostBody", {
-    "text": "str",
-    "audience": "typing.NotRequired[str]",
-    "until": "typing.NotRequired[str | None]",
-})
-
-# BulletinRetractBody ends a live line with its reason.
-BulletinRetractBody = typing.TypedDict("BulletinRetractBody", {
-    "reason": "str",
-})
-
-# BulletinLineDTO is one live line: its key, text, audience, end, and the attribution the daemon
-# wrote from the principal.
-BulletinLineDTO = typing.TypedDict("BulletinLineDTO", {
-    "key": "str",
-    "text": "str",
-    "audience": "str",
-    "until": "typing.NotRequired[str | None]",
-    "tier": "str",
-    "author": "str",
-    "revision": "int",
-})
-
-# BulletinRead answers the caller's audience: the live lines, the head, and, with render=snapshot,
-# the bounded text a session is shown. Marked says a session's mark was taken.
-BulletinRead = typing.TypedDict("BulletinRead", {
-    "head": "int",
-    "lines": "list[BulletinLineDTO] | None",
-    "text": "typing.NotRequired[str]",
-    "marked": "typing.NotRequired[bool]",
-})
-
-# BulletinAnswer is a post's or a retraction's receipt: the key and the revision it wrote.
-BulletinAnswer = typing.TypedDict("BulletinAnswer", {
-    "key": "str",
-    "revision": "int",
-    "replayed": "bool",
-})
-
-# BulletinRevisionDTO is one revision of the history: a post or a retraction, with its attribution.
-BulletinRevisionDTO = typing.TypedDict("BulletinRevisionDTO", {
-    "revision": "int",
-    "key": "str",
-    "kind": "str",
-    "text": "typing.NotRequired[str]",
-    "audience": "typing.NotRequired[str]",
-    "until": "typing.NotRequired[str | None]",
-    "by": "WorkActor",
-    "author": "str",
-    "reason": "typing.NotRequired[str]",
-    "at": "str",
-})
-
-# BulletinHistoryRead is a window of the history: the lines live at the window's start, then every
-# revision inside it, retracted and lapsed ones included.
-BulletinHistoryRead = typing.TypedDict("BulletinHistoryRead", {
-    "opening": "list[BulletinLineDTO] | None",
-    "revisions": "list[BulletinRevisionDTO] | None",
-})
-
-# CallbackBody is a host's subscribe to a room's posts, as the console's MCP facade carries it
-# (documentation/architecture/go-room-deliveries-design.md, decision 8). URL is the callback as the
-# console normalized it, which the subscription's id is derived from.
-CallbackBody = typing.TypedDict("CallbackBody", {
-    "url": "str",
-    "secret": "str",
-    "ttl_ms": "typing.NotRequired[int | None]",
-})
-
-# CallbackDelivery is how a callback's deliveries stand: the last one received, and the error and
-# time of a failure since. LastError is one of connection_refused, timeout, tls_error, http_4xx and
-# http_5xx.
-CallbackDelivery = typing.TypedDict("CallbackDelivery", {
-    "active": "bool",
-    "last_delivery_at": "str | None",
-    "last_error": "str | None",
-    "failed_since": "typing.NotRequired[str | None]",
-})
-
-# Callback is one of a collaborator's live callbacks, without where it delivers or its secret.
-Callback = typing.TypedDict("Callback", {
-    "id": "str",
-    "workspace": "str",
-    "room": "str",
-    "refresh_before": "str",
-    "delivery": "CallbackDelivery",
-})
-
-# CallbackRevocation answers an unsubscribe, whether a callback stood or not.
-CallbackRevocation = typing.TypedDict("CallbackRevocation", {})
-
-# CallbackList is a collaborator's live callbacks in one workspace.
-CallbackList = typing.TypedDict("CallbackList", {
-    "items": "list[Callback] | None",
-})
-
-# CardBriefRead is a card's composed brief: one bounded reading of where a card is, built from
-# what exists and never stored (#4392, #8684 C2). Cut names each cut that fitted the brief under
-# its bound.
-CardBriefRead = typing.TypedDict("CardBriefRead", {
-    "brief": "CardBriefDTO",
-})
-
-# CardBriefDTO is the brief as the wire answers it.
-CardBriefDTO = typing.TypedDict("CardBriefDTO", {
-    "card": "CardBriefCardDTO",
-    "intents": "list[CardBriefIntentDTO] | None",
-    "goals": "list[CardBriefGoalDTO] | None",
-    "blocked_on": "list[CardBriefBlockedDTO] | None",
-    "checkpoint": "typing.NotRequired[CardBriefCheckpointDTO | None]",
-    "branches": "list[CardBriefBranchDTO] | None",
-    "pulls": "list[CardBriefPullDTO] | None",
-    "gate": "typing.NotRequired[CardBriefGateDTO | None]",
-    "executor": "typing.NotRequired[CardBriefExecutorDTO | None]",
-    "budgets": "list[CardBriefBudgetDTO] | None",
-    "cut": "typing.NotRequired[list[str] | None]",
-})
-
-# CardBriefCardDTO is the card the brief is of. Concluded says it stands concluded; Ending is its
-# landing's verdict when it has one.
-CardBriefCardDTO = typing.TypedDict("CardBriefCardDTO", {
-    "id": "str",
-    "name": "str",
-    "state": "str",
-    "major": "bool",
-    "repo": "str",
-    "lane": "str",
-    "ending": "typing.NotRequired[str]",
-    "concluded": "bool",
-})
-
-# CardBriefIntentDTO is one of the card's intents, its objective as its maker wrote it, its context
-# clipped to what the brief has room for.
-CardBriefIntentDTO = typing.TypedDict("CardBriefIntentDTO", {
-    "title": "str",
-    "context": "typing.NotRequired[str]",
-})
-
-# CardBriefGoalDTO is a goal the card contributes to, and the working plan's selections of it.
-CardBriefGoalDTO = typing.TypedDict("CardBriefGoalDTO", {
-    "goal": "str",
-    "title": "str",
-    "plan": "int",
-    "roles": "list[CardBriefSelectionDTO] | None",
-})
-
-# CardBriefSelectionDTO is one selection the working plan makes of the card.
-CardBriefSelectionDTO = typing.TypedDict("CardBriefSelectionDTO", {
-    "position": "int",
-    "role": "str",
-    "statement": "str",
-})
-
-# CardBriefBlockedDTO is one fact the card waits on: a need raised on it, or a wait of its
-# executor's that names it.
-CardBriefBlockedDTO = typing.TypedDict("CardBriefBlockedDTO", {
-    "kind": "str",
-    "text": "str",
-    "at": "str",
-})
-
-# CardBriefCheckpointDTO is the card's latest checkpoint: the newest any executor wrote naming the
-# card, whoever's session it rode. Text is its text while the platform keeps it and the reader is
-# shown it; Expired says the platform no longer keeps it, and Note is the pointer form's comment.
-CardBriefCheckpointDTO = typing.TypedDict("CardBriefCheckpointDTO", {
-    "occurrence": "str",
-    "boundary": "str",
-    "at": "str",
-    "by": "str",
-    "session": "str",
-    "text": "typing.NotRequired[str]",
-    "note": "typing.NotRequired[str]",
-    "expired": "bool",
-})
-
-# CardBriefBranchDTO is a branch the card holds.
-CardBriefBranchDTO = typing.TypedDict("CardBriefBranchDTO", {
-    "repo": "str",
-    "branch": "str",
-    "at": "str",
-})
-
-# CardBriefPullDTO is a pull request the card holds, as the plane last observed it and as its
-# repository's merge queue holds it.
-CardBriefPullDTO = typing.TypedDict("CardBriefPullDTO", {
-    "repo": "str",
-    "n": "int",
-    "state": "str",
-    "queued": "bool",
-    "queued_at": "typing.NotRequired[str | None]",
-    "dequeued_at": "typing.NotRequired[str | None]",
-})
-
-# CardBriefGateDTO is the card's gate: how many commissions it has heard, reviews and critiques
-# alike, the newest one's verdict or phase, whether a commission stands open, and whether a lift
-# waives its critique.
-CardBriefGateDTO = typing.TypedDict("CardBriefGateDTO", {
-    "rounds": "int",
-    "latest": "typing.NotRequired[str]",
-    "open": "bool",
-    "waiver": "typing.NotRequired[bool]",
-})
-
-# CardBriefExecutorDTO is the card's live executor as it stands, with its recent words newest
-# first.
-CardBriefExecutorDTO = typing.TypedDict("CardBriefExecutorDTO", {
-    "name": "str",
-    "session": "str",
-    "epoch": "int",
-    "enrolled": "str",
-    "turn": "typing.NotRequired[str | None]",
-    "active_at": "typing.NotRequired[str | None]",
-    "step_at": "typing.NotRequired[str | None]",
-    "work": "typing.NotRequired[str]",
-    "blocked_on": "typing.NotRequired[str]",
-    "done": "typing.NotRequired[str | None]",
-    "last_act": "typing.NotRequired[CardBriefActDTO | None]",
-    "tail": "list[CardBriefSaidDTO] | None",
-})
-
-# CardBriefActDTO is the executor's newest own act at its epoch.
-CardBriefActDTO = typing.TypedDict("CardBriefActDTO", {
-    "kind": "str",
-    "at": "str",
-})
-
-# CardBriefSaidDTO is one word the executor said: an announce's work, a block's blocker, a done's
-# result, a turn's end or an unblocked's why.
-CardBriefSaidDTO = typing.TypedDict("CardBriefSaidDTO", {
-    "state": "str",
-    "text": "str",
-    "at": "str",
-})
-
-# CardBriefBudgetDTO is what is left of one act's budget for the card.
-CardBriefBudgetDTO = typing.TypedDict("CardBriefBudgetDTO", {
-    "act": "str",
-    "left": "int",
-})
-
-# CensusCheck is a word a machine's census leads an unlaunchable harness's cause with, which
-# coordination publishes as a capability's cause to whoever asked for the harness (execution's
-# censusCause). Three are coordination's own, said where a machine's report gives no check to
-# publish. The contract carries every one to the machine, which
-# leads its causes with them, and to the desk, which says each in words.
-CensusCheck = typing.TypedDict("CensusCheck", {
-    "code": "str",
-    "harnesses": "typing.NotRequired[list[str] | None]",
-    "machine": "bool",
-    "meaning": "str",
-    "unset": "typing.NotRequired[bool]",
-})
-
-# CheckoutCensus is one checkout as its machine last read it. A reported checkout is filed under
-# its repository's owner/name with its list of worktrees, empty or not; an unreadable one says why
-# and carries none, absent or null, since it is not the same answer as a checkout that holds none. WorktreesDropped counts those the machine
-# held and did not carry. LFS is whether the repository's HEAD sets filter=lfs in a .gitattributes
-# (#9701), null when its own probe failed: unknown, never unused, and an unreadable checkout
-# carries none.
-CheckoutCensus = typing.TypedDict("CheckoutCensus", {
-    "state": "str",
-    "repo": "str",
-    "observed_at": "str",
-    "why": "typing.NotRequired[str]",
-    "worktrees": "list[CheckoutWorktree] | None",
-    "worktrees_dropped": "typing.NotRequired[int]",
-    "lfs": "typing.NotRequired[bool | None]",
-})
-
-# CheckoutWorktree is one worktree. Dirty and OnOrigin are each null when their own probe failed,
-# which is unknown, not clean.
-#
-# Repo is the worktree's own repository when it is not the checkout's: a clone the machine cut for a
-# launch placed in another of the workspace's sources (#11130). Its branches are that repository's,
-# and are joined to cards on it, never on the checkout's.
-CheckoutWorktree = typing.TypedDict("CheckoutWorktree", {
-    "branch": "str",
-    "head": "str",
-    "dirty": "bool | None",
-    "on_origin": "bool | None",
-    "repo": "typing.NotRequired[str]",
-})
-
-# CheckpointBody is a session's checkpoint at a boundary of its work (doc 154 §5): its client's
-# occurrence, the card it executes when it names one, the boundary, its text or the pointer to a note,
-# and what it learned.
-CheckpointBody = typing.TypedDict("CheckpointBody", {
-    "occurrence": "str",
-    "card": "typing.NotRequired[str]",
-    "boundary": "str",
-    "text": "typing.NotRequired[str]",
-    "note": "typing.NotRequired[str]",
-    "note_sha256": "typing.NotRequired[str]",
-    "learned": "typing.NotRequired[list[LessonBody] | None]",
-})
-
-# LessonBody is one thing a checkpoint learned, and the repository paths it applies to.
-LessonBody = typing.TypedDict("LessonBody", {
-    "text": "str",
-    "scope": "list[str] | None",
-})
-
-# CheckpointDTO is a checkpoint as the wire answers it. Current says it is its session's latest at
-# its epoch with no acknowledgement since; Dropped counts lessons ingress redacted and left out.
-CheckpointDTO = typing.TypedDict("CheckpointDTO", {
-    "id": "str",
-    "session": "str",
-    "epoch": "int",
-    "occurrence": "str",
-    "card": "typing.NotRequired[str]",
-    "boundary": "str",
-    "note": "str",
-    "note_sha256": "str",
-    "learned": "list[LessonBody] | None",
-    "dropped": "int",
-    "at": "str",
-    "current": "bool",
-    "text": "str | None",
-    "expires_at": "str | None",
-    "expired": "bool",
-})
-
-# CheckpointAnswer is a checkpoint write's answer.
-CheckpointAnswer = typing.TypedDict("CheckpointAnswer", {
-    "checkpoint": "CheckpointDTO",
-    "replayed": "bool",
-    "position": "int",
-})
-
-# CheckpointList is a card's checkpoints, oldest first, or a session's, newest first.
-CheckpointList = typing.TypedDict("CheckpointList", {
-    "checkpoints": "list[CheckpointDTO] | None",
-})
-
-# StreamCIRunner offers a runner to the machine (design §2.3, placed): the runner's row, its class
-# and name, and the VM it boots for a Linux job. It carries no secret: the agent that accepts pulls
-# the JIT config on POST …/agent/ci/runner, naming the offer and the runner. DeadlineAt is when the
-# offer lapses unpulled, an RFC 3339 UTC time.
-StreamCIRunner = typing.TypedDict("StreamCIRunner", {
-    "kind": "str",
-    "id": "str",
-    "runner": "str",
-    "class": "str",
-    "name": "str",
-    "vm": "typing.NotRequired[CIVMSize | None]",
-    "layer": "typing.NotRequired[CILayer | None]",
-    "deadline_at": "str",
-})
-
-# CIVMSize is a Linux runner's VM, from the host's ci.linux settings.
-CIVMSize = typing.TypedDict("CIVMSize", {
-    "cpus": "int",
-    "memory_gib": "int",
-    "disk_gib": "int",
-})
-
-# CILayer is the Linux layer a runner boots (documentation/ci/team-mac-runners/linux-layer.md §3.3):
-# the layer its placement chose, the workspace's promoted one or else the one before it, whichever the
-# host reported ready, snapshotted onto the runner's row so the offer never reads the setting again.
-# Artifact is the GitHub Actions artifact the layer is, Digest the sha256 GitHub states for its zip,
-# and Base the OCI manifest digest of the job image it was built on. Absent for a workspace with no
-# promoted layer, whose runner boots the base. It carries no secret.
-CILayer = typing.TypedDict("CILayer", {
-    "artifact": "int",
-    "digest": "str",
-    "base": "str",
-})
-
-# StreamCILayers tells the machine the layers it keeps (linux-layer.md §3.4): for each workspace whose
-# Linux CI it lends to, the promoted layer and the one before it. ci-host fetches a promoted layer it
-# lacks, keeps a previous one it already holds, and deletes any layer the frame does not name once no
-# VM boots from it. Each frame is the whole set, sent when the agent holds and whenever a promotion or
-# the host's lending changes it. A host fetching a promoted layer and holding no previous one ready is
-# placed no runner for that workspace (ci-layer-fetching on its reading), so no registration is made
-# and refused. It goes only to an agent that holds with accepts=ci-layers, since an older one would
-# hand an unknown kind on to its sessions. It carries no secret: the link to a zip is pulled on
-# POST …/agent/ci/layer.
-StreamCILayers = typing.TypedDict("StreamCILayers", {
-    "kind": "str",
-    "id": "str",
-    "layers": "list[CIHostLayer] | None",
-})
-
-# CIHostLayer is one layer a machine keeps: a workspace's promoted layer, or the one before it.
-CIHostLayer = typing.TypedDict("CIHostLayer", {
-    "artifact": "int",
-    "digest": "str",
-    "base": "str",
-    "promoted": "typing.NotRequired[bool]",
-})
-
-# CILayerLinkRequest is the agent's pull of a link to a promoted layer's zip, on its uplink, for ci-host
-# to fetch or resume with: the artifact and digest a ci-layers frame named. The door answers it only for
-# a layer promoted in a workspace whose Linux CI the machine lends to.
-CILayerLinkRequest = typing.TypedDict("CILayerLinkRequest", {
-    "uplink": "str",
-    "artifact": "int",
-    "digest": "str",
-})
-
-# CILayerLink is the link a layer pull hands: the artifact and digest it was minted for, which are the
-# pull's, and a URL GitHub signed for minutes. The URL is a bearer capability, handled as the JIT config
-# is: answered with no-store, never logged, never in an error or retry text, on either side.
-CILayerLink = typing.TypedDict("CILayerLink", {
-    "artifact": "int",
-    "digest": "str",
-    "url": "str",
-})
-
-# StreamCIStop stops one runner that has no job: it expired, or a fence drains the machine. A busy
-# runner finishes its job whatever this says (design §2.3, drain).
-StreamCIStop = typing.TypedDict("StreamCIStop", {
-    "kind": "str",
-    "id": "str",
-    "runner": "str",
-    "why": "str",
-})
-
-# StreamCITeardown takes a class off the machine, or every class with none named: its idle runners
-# stop, its VMs, layers, cache disks and work trees go, and busy runners finish first (design §2.13).
-StreamCITeardown = typing.TypedDict("StreamCITeardown", {
-    "kind": "str",
-    "id": "str",
-    "class": "typing.NotRequired[str]",
-    "why": "str",
-})
-
-# CIRunnerRequest is the agent's pull of an offered runner's JIT config, on its uplink: the offer it
-# accepted and the runner that offer named. The pull is single-use and bound to that offer, the
-# machine it was offered to and a live runner; any other pull is refused under its own check.
-CIRunnerRequest = typing.TypedDict("CIRunnerRequest", {
-    "uplink": "str",
-    "offer": "str",
-    "runner": "str",
-})
-
-# CIRunnerAnswer is the runner's JIT config, which the agent hands ci-host and nothing else: answered
-# with no-store, never logged, never in an argument list. Name is the runner's as GitHub registered it.
-CIRunnerAnswer = typing.TypedDict("CIRunnerAnswer", {
-    "name": "str",
-    "jit_config": "str",
-})
-
-# CIStartRefused is the agent's word that ci-host refused to start a runner it pulled the config of,
-# or started it and it ended without its job, on the agent's uplink: the offer and the runner, as the
-# pull named them, and ci-host's slug for why. Only ci-host's own word is said: an exchange that failed
-# may have started the runner after all. The door ends the runner and deletes its registration, so the
-# set's next pass places its job again rather than waiting out the idle expiry.
-CIStartRefused = typing.TypedDict("CIStartRefused", {
-    "uplink": "str",
-    "offer": "str",
-    "runner": "str",
-    "refused": "str",
-})
-
-# CIStartRefusedAnswer is the runner the refusal ended.
-CIStartRefusedAnswer = typing.TypedDict("CIStartRefusedAnswer", {
-    "runner": "str",
-    "state": "str",
-})
-
-# CILedger is each lent Mac's CI ledger (documentation/ci/runner-one-click/ledger.md): what its runners
-# ran, how long the jobs that passed took beside the same jobs on the server, and why each failure
-# failed. Since is where the medians, placement and failures begin; the counts are of the last day
-# and the last seven. Base is the server's figures for the parts the Macs ran.
-CILedger = typing.TypedDict("CILedger", {
-    "since": "str",
-    "hosts": "list[CILedgerHost] | None",
-    "base": "list[CILedgerPart] | None",
-})
-
-# CILedgerHost is one Mac by its host place, as the machines read names it, and the name its agent
-# reports. Placed is the median seconds from a runner's placement to its job's start; Parts are its
-# parts, the most jobs first; Failures its failed jobs, newest first.
-CILedgerHost = typing.TypedDict("CILedgerHost", {
-    "host": "str",
-    "name": "typing.NotRequired[str]",
-    "day": "CILedgerCounts",
-    "week": "CILedgerCounts",
-    "placed_s": "typing.NotRequired[float | None]",
-    "parts": "list[CILedgerPart] | None",
-    "failures": "list[CILedgerFailure] | None",
-})
-
-# CILedgerCounts is the jobs completed in a window by conclusion. Fault is the failed ones that are
-# the Mac's: lost, set-up or checkout.
-CILedgerCounts = typing.TypedDict("CILedgerCounts", {
-    "jobs": "int",
-    "passed": "int",
-    "failed": "int",
-    "cancelled": "int",
-    "fault": "int",
-})
-
-# CILedgerPart is one part: a job's own name, after the last " / " a reusable workflow prefixes it
-# with. Label is what the desk shows of it: its matrix value where no other part of the answer
-# shares it, else the shortest ending of its words no other part has, else the whole. Jobs is every
-# completed job of the part; Median is the seconds of those that passed, absent with none.
-CILedgerPart = typing.TypedDict("CILedgerPart", {
-    "part": "str",
-    "label": "str",
-    "jobs": "int",
-    "median_s": "typing.NotRequired[float | None]",
-})
-
-# CILedgerFailure is one failed job, its red steps in order and what failed it.
-CILedgerFailure = typing.TypedDict("CILedgerFailure", {
-    "job": "int",
-    "run": "int",
-    "attempt": "int",
-    "workflow": "str",
-    "name": "str",
-    "url": "str",
-    "event": "str",
-    "branch": "str",
-    "pull": "typing.NotRequired[int]",
-    "started_at": "typing.NotRequired[str | None]",
-    "completed_at": "typing.NotRequired[str | None]",
-    "conclusion": "typing.NotRequired[str]",
-    "steps": "list[CIRedStep] | None",
-    "fault": "typing.Literal[\"unread\", \"lost\", \"set-up\", \"checkout\", \"step\"]",
-})
-
-# CIRedStep is one step of a job GitHub concluded red, by its name and number.
-CIRedStep = typing.TypedDict("CIRedStep", {
-    "name": "str",
-    "number": "int",
-})
-
-# CIRunners is a workspace's own CI fleet as coordination knows it (documentation/ci/runners-desk/
-# design.md §6): each pool and runner, what it runs now and what waits for it, the queued jobs no pool
-# takes, and every source the answer rests on with when it was heard. Since is the oldest kept run's
-# receipt time, absent while none is kept.
-CIRunners = typing.TypedDict("CIRunners", {
-    "pools": "list[CIPoolDTO] | None",
-    "unmatched": "list[CIQueuedDTO] | None",
-    "since": "typing.NotRequired[str | None]",
-    "sources": "list[CISourceDTO] | None",
-})
-
-# CIPoolDTO is one pool: registered runners closed under having taken jobs of a shared label set,
-# a hosted runs-on image, or a workspace's scale set for one class. Labels are lower case, the union
-# of what its runners were asked for (registered), the image label (hosted) or the set's own (scale
-# set), without self-hosted.
-CIPoolDTO = typing.TypedDict("CIPoolDTO", {
-    "key": "str",
-    "kind": "typing.Literal[\"registered\", \"hosted\", \"scale-set\"]",
-    "class": "typing.NotRequired[str]",
-    "labels": "list[str] | None",
-    "capacity": "CICapacityDTO",
-    "runners": "list[CIRunnerDTO] | None",
-    "queue": "list[CIQueuedDTO] | None",
-    "serves": "list[CIServesDTO] | None",
-    "hosts": "typing.NotRequired[list[CIHostDTO] | None]",
-})
-
-# CIHostDTO is one host lending a scale set's class, linked or not, or one that lends it no more and
-# whose runners ran the set's jobs (documentation/ci/runner-one-click/design.md §1.3):
-# Host is its host place, as the machines read names it; Refused is the check that passes its next
-# runner over, absent while it has room — agent-unlinked for a lending host whose agent is not linked,
-# ci-not-lent for one kept only for its recent jobs; Slots and Live are its ci.slots and the team's
-# runners not ended on it; Recent is the last jobs runners placed on it ran, newest first; State is its
-# liveness as the machines read folds it, Since when it was last heard while it is not online, absent
-# where it was not read.
-CIHostDTO = typing.TypedDict("CIHostDTO", {
-    "host": "str",
-    "name": "typing.NotRequired[str]",
-    "refused": "typing.NotRequired[str]",
-    "slots": "int",
-    "live": "int",
-    "recent": "list[CIJobDTO] | None",
-    "state": "typing.NotRequired[MachineState | None]",
-})
-
-# CICapacityDTO is a pool's runners busy of those seen, and for a scale set the slots its lent hosts
-# would admit now (placed plus admissible).
-CICapacityDTO = typing.TypedDict("CICapacityDTO", {
-    "busy": "int",
-    "seen": "int",
-    "slots": "typing.NotRequired[int | None]",
-})
-
-# CIRunnerDTO is one runner, or for a scale set one runner coordination placed on a lent host.
-# Presence is busy (a job row runs on it), idle (a registered runner with no running job: Last says
-# since when), or a placed runner's state as coordination's ledger holds it — starting, ready or busy.
-# Host is the machine's name where coordination knows it, for display; HostPlace is a placed runner's
-# host by its host place, as hosts and the machines read name it, the key to join on since names repeat.
-CIRunnerDTO = typing.TypedDict("CIRunnerDTO", {
-    "name": "str",
-    "host": "typing.NotRequired[str]",
-    "host_place": "typing.NotRequired[str]",
-    "presence": "typing.Literal[\"busy\", \"idle\", \"ready\", \"starting\"]",
-    "now": "typing.NotRequired[CIJobDTO | None]",
-    "last": "typing.NotRequired[CIJobDTO | None]",
-})
-
-# CIJobDTO is one job and the run it belongs to: the workflow and job's names, the job's page, the
-# run's pull request (zero when it names none) or branch, and its times and conclusion.
-CIJobDTO = typing.TypedDict("CIJobDTO", {
-    "job": "int",
-    "run": "int",
-    "attempt": "int",
-    "workflow": "str",
-    "name": "str",
-    "url": "str",
-    "event": "str",
-    "branch": "str",
-    "pull": "typing.NotRequired[int]",
-    "started_at": "typing.NotRequired[str | None]",
-    "completed_at": "typing.NotRequired[str | None]",
-    "conclusion": "typing.NotRequired[str]",
-})
-
-# CIQueuedDTO is a job waiting for a runner: what it asked for (lower case) and since when.
-CIQueuedDTO = typing.TypedDict("CIQueuedDTO", {
-    "job": "int",
-    "run": "int",
-    "workflow": "str",
-    "name": "str",
-    "url": "str",
-    "branch": "str",
-    "pull": "typing.NotRequired[int]",
-    "labels": "list[str] | None",
-    "queued_at": "str",
-})
-
-# CIServesDTO is a workflow's job a pool completed in the last seven days, and how often.
-CIServesDTO = typing.TypedDict("CIServesDTO", {
-    "workflow": "str",
-    "name": "str",
-    "count": "int",
-})
-
-# CISourceDTO is one source the answer rests on — jobs (the runs read from GitHub) or scale-set —
-# when it was last heard, and when its last read failed, the check that refused it, such as
-# jobs-github-<status>, jobs-paced or jobs-truncated. ResumeAt is when a paced read is next let
-# through, while the failure is jobs-paced.
-CISourceDTO = typing.TypedDict("CISourceDTO", {
-    "name": "str",
-    "kind": "typing.Literal[\"jobs\", \"scale-set\"]",
-    "heard_at": "typing.NotRequired[str | None]",
-    "failure": "typing.NotRequired[str]",
-    "resume_at": "typing.NotRequired[str | None]",
-})
-
-# CollaboratorSelf is a collaborator's own reach in one workspace: who it is shown as, and what its
-# live grants there open.
-CollaboratorSelf = typing.TypedDict("CollaboratorSelf", {
-    "collaborator": "str",
-    "name": "str",
-    "title": "str | None",
-    "workspace": "str",
-    "room_grants": "list[RoomGrantDTO] | None",
-    "board": "bool",
-})
-
-# SharedBoard is the board as a board grant shows it: the lanes and their live cards.
-SharedBoard = typing.TypedDict("SharedBoard", {
-    "lanes": "list[SharedLane] | None",
-    "off_track": "SharedLane",
-})
-
-SharedLane = typing.TypedDict("SharedLane", {
-    "name": "str",
-    "cards": "CardTally",
-    "live": "list[SharedCard] | None",
-})
-
-SharedCard = typing.TypedDict("SharedCard", {
-    "id": "str",
-    "name": "str",
-    "major": "bool",
-    "executing": "bool",
-    "waiting": "bool",
-    "deps": "list[SharedDep] | None",
-})
-
-SharedDep = typing.TypedDict("SharedDep", {
-    "on": "str",
-    "open": "bool",
-})
-
-# CollaboratorList is a team's collaborators as its members manage them, each with every grant it
-# was given, live or ended.
-CollaboratorList = typing.TypedDict("CollaboratorList", {
-    "collaborators": "list[CollaboratorDTO] | None",
-})
-
-CollaboratorDTO = typing.TypedDict("CollaboratorDTO", {
-    "id": "str",
-    "name": "str",
-    "title": "str | None",
-    "disabled": "str | None",
-    "grants": "list[CollaborationGrantDTO] | None",
-})
-
-CollaborationGrantDTO = typing.TypedDict("CollaborationGrantDTO", {
-    "id": "str",
-    "workspace_id": "str",
-    "workspace_name": "str",
-    "scope": "str",
-    "room": "str | None",
-    "rights": "str",
-    "expires_at": "str",
-    "revoked": "str | None",
-})
-
-# CollaboratorCreateBody makes a collaborator of the team.
-CollaboratorCreateBody = typing.TypedDict("CollaboratorCreateBody", {
-    "name": "str",
-    "title": "str | None",
-})
-
-# CollaboratorTitleBody sets a collaborator's title, or clears it with null.
-CollaboratorTitleBody = typing.TypedDict("CollaboratorTitleBody", {
-    "title": "str | None",
-})
-
-# CollaborationGrantBody grants reach in one of the team's workspaces, named by its uuid, the id
-# access names it by: a room to read or post in, or the board to read.
-CollaborationGrantBody = typing.TypedDict("CollaborationGrantBody", {
-    "workspace": "str",
-    "scope": "str",
-    "room": "str | None",
-    "rights": "str",
-    "expires_at": "str",
-})
-
-# CollaborationNarrowBody lowers a grant's rights to read or brings its expiry closer: one of them.
-CollaborationNarrowBody = typing.TypedDict("CollaborationNarrowBody", {
-    "rights": "str | None",
-    "expires_at": "str | None",
-})
-
-# CollaborationEndBody is why a grant is revoked or a collaborator disabled.
-CollaborationEndBody = typing.TypedDict("CollaborationEndBody", {
-    "reason": "str",
-})
-
-# CollaborationAnswer is a member's collaboration command's answer: what it made or changed, and
-# whether it was a retry answered from the first attempt.
-CollaborationAnswer = typing.TypedDict("CollaborationAnswer", {
-    "id": "str",
-    "replayed": "bool",
-})
-
-# MemberAdmitBody names the person a team's owner admits as a member: the console's id for them, as
-# the identity the console verifies carries it. The issuer is the owner's own.
-MemberAdmitBody = typing.TypedDict("MemberAdmitBody", {
-    "subject": "str",
-})
-
-# MemberAdmitAnswer is the subject admitted, and whether this was a retry answered from the first.
-MemberAdmitAnswer = typing.TypedDict("MemberAdmitAnswer", {
-    "id": "str",
-    "replayed": "bool",
-})
-
-# ConnectableCollaborator is a collaborator a member may connect an assistant as, in a team of theirs.
-ConnectableCollaborator = typing.TypedDict("ConnectableCollaborator", {
-    "team": "str",
-    "team_name": "str",
-    "id": "str",
-    "name": "str",
-})
-
-# CollaboratorDisconnectBody is a disconnect's body, which is empty: its path names the collaborator.
-CollaboratorDisconnectBody = typing.TypedDict("CollaboratorDisconnectBody", {})
-
-# ConnectionWorkspaces is GET /api/v1/connection/workspaces on the private listener: the uuids of
-# the workspaces a carried connection's collaborator holds a live grant in, and Named, in the same
-# order, each by its uuid and its address, which is how the private listener is asked for it.
-ConnectionWorkspaces = typing.TypedDict("ConnectionWorkspaces", {
-    "workspaces": "list[str] | None",
-    "named": "list[ConnectionWorkspace] | None",
-})
-
-ConnectionWorkspace = typing.TypedDict("ConnectionWorkspace", {
-    "workspace_id": "str",
-    "address": "str",
-})
-
-AgentCredential = typing.TypedDict("AgentCredential", {
-    "credential": "str",
-    "credential_id": "str",
-    "machine": "str",
-    "os_node": "str",
-    "profile": "str",
-    "iat": "int",
-    "exp": "int",
-    "renew_at": "int",
-})
-
-CursorClaims = typing.TypedDict("CursorClaims", {
-    "v": "int",
-    "tenant": "str",
-    "workspace": "str | None",
-    "feed_kind": "str",
-    "feed": "str",
-    "resource_kind": "str",
-    "resource": "str",
-    "filter": "str",
-    "direction": "str",
-    "recovery": "str",
-    "position": "int",
-})
-
-# DeploymentReport is what the seat's deploy says of one unit's deployment (7186-deployments
-# design.md, D4): the sha and environment, and its state, `pending` as it starts, `success` or
-# `failure` as it ends. Deployment is the id an earlier report was answered with; absent, the
-# deployment is created first.
-DeploymentReport = typing.TypedDict("DeploymentReport", {
-    "sha": "str",
-    "environment": "str",
-    "state": "str",
-    "deployment": "typing.NotRequired[int]",
-    "repo": "typing.NotRequired[str]",
-    "repo_id": "typing.NotRequired[int]",
-})
-
-# DeploymentReportAnswer names the GitHub Deployment the report was recorded on, for the next report to carry.
-DeploymentReportAnswer = typing.TypedDict("DeploymentReportAnswer", {
-    "deployment": "int",
-})
-
-# Digest answers GET /brain/digest: the brain's acts, newest first, one row each (doc 54). It is
-# the incumbent's entry shape, console/src/desk/digest.ts's lane, with every line mechanical: Go
-# calls no model for it, so By is always "fact".
-Digest = typing.TypedDict("Digest", {
-    "entries": "list[DigestEntry] | None",
-})
-
-# DigestEntry is one act: Line is what the lane draws, Text the act's own words within
-# DigestTextMax, and Source the row it was read from.
-DigestEntry = typing.TypedDict("DigestEntry", {
-    "id": "str",
-    "at": "str",
-    "line": "str",
-    "by": "str",
-    "significance": "str",
-    "text": "str",
-    "truncated": "bool",
-    "source": "DigestSource",
-})
-
-# DigestSource names the row an entry was read from: a directive, a need or a setting change, by its id.
-DigestSource = typing.TypedDict("DigestSource", {
-    "kind": "str",
-    "ref": "str",
-})
-
-# Offer is what one admitted attempt asks one machine to run
-# (documentation/architecture/go-el2-capacity-design.md, decision 8). The bridge writes it to the
-# machine's stream as the version-0 frame its kind names: ActionID is the frame's id, and RunID its
-# run for a gate run, equal to ActionID otherwise.
-Offer = typing.TypedDict("Offer", {
-    "action_id": "str",
-    "run_id": "str",
-    "attempt_id": "str",
-    "kind": "str",
-    "work_kind": "str",
-    "work_id": "str",
-    "model_scope": "typing.NotRequired[str]",
-    "harness": "typing.NotRequired[str]",
-    "vendor": "str",
-    "account_id": "str",
-    "expires_at": "str",
-    "gate": "typing.NotRequired[GateOffer | None]",
-    "launch": "typing.NotRequired[LaunchOffer | None]",
-    "model": "typing.NotRequired[ModelOffer | None]",
-})
-
-# ModelOffer is a model call as its run is offered: the harness that runs it, the model, the prompt
-# and the seconds it may take.
-ModelOffer = typing.TypedDict("ModelOffer", {
-    "call": "str",
-    "harness": "str",
-    "model": "str",
-    "text": "str",
-    "timeout": "int",
-})
-
-# GateOffer pins the commission and the catalog row that this attempt was offered.
-# Model is the launch selector; ExpectedModel is the separately observed receipt identity. Judge is
-# the judge that runs it, and Access the sandbox mode it runs in, `full` or `sandbox`; an offer an
-# earlier release kept names them only by the names they replace, so they are read through
-# JudgeName and AccessName (#7957).
-GateOffer = typing.TypedDict("GateOffer", {
-    "commission": "str",
-    "kind": "typing.NotRequired[str]",
-    "repository": "str",
-    "pr": "int",
-    "branch": "typing.NotRequired[str]",
-    "doc": "typing.NotRequired[str]",
-    "head": "str",
-    "base": "str",
-    "round": "int",
-    "cap": "int",
-    "access": "str",
-    "harness": "str",
-    "tier": "str",
-    "judge": "str",
-    "provider": "str",
-    "model": "str",
-    "expected_model": "str",
-    "effort": "str",
-    "deeper": "bool",
-    "observation": "str",
-    "policy_version": "int",
-    "policy_digest": "str",
-    "timeout": "int",
-    "brief": "GateBrief",
-})
-
-# GateBrief is the incumbent gate runner's commission object. Knowledge is the block its commission
-# kept, and KnowledgeIDs the keys brief-shown recorded of it; empty where it carried none.
-GateBrief = typing.TypedDict("GateBrief", {
-    "commission": "str",
-    "kind": "str",
-    "round": "int",
-    "cap": "int",
-    "repo": "str",
-    "sha": "str",
-    "base": "str",
-    "pr": "int",
-    "branch": "typing.NotRequired[str]",
-    "doc": "typing.NotRequired[str]",
-    "access": "str",
-    "harness": "str",
-    "prior": "list[GatePriorRound] | None",
-    "knowledge": "str",
-    "knowledge_ids": "list[str] | None",
-    "pr_body": "str",
-    "plan_rows": "list[GatePlanRow] | None",
-    "rulings": "list[GateRuling] | None",
-    "lifted": "GateLifted | None",
-    "required_checks": "list[str] | None",
-    "resolution": "typing.NotRequired[GateResolution | None]",
-    "excluded": "typing.NotRequired[GateExcluded | None]",
-})
-
-# GateExcluded is the workspace's recorded-data paths as they stood when a round was commissioned,
-# and how many of the head's changed files lay under them: the reviewer's diff is without those files
-# (documentation/architecture/go-recorded-data-review-design.md).
-GateExcluded = typing.TypedDict("GateExcluded", {
-    "paths": "list[str] | None",
-    "files": "int",
-})
-
-# GateResolution is the patch from Git's replay of the passed change at Source onto Base, from Via
-# in the source's place where a fix after the pass stood there, to the round's head; Paths are the
-# replay's conflict paths (documentation/architecture/go-resolution-review-design.md).
-GateResolution = typing.TypedDict("GateResolution", {
-    "patch": "str",
-    "source": "str",
-    "base": "str",
-    "via": "typing.NotRequired[str]",
-    "paths": "list[str] | None",
-})
-
-# GateContext is what a review is told of its pull request beyond the diff, as its commission
-# keeps it.
-GateContext = typing.TypedDict("GateContext", {
-    "pr_body": "typing.NotRequired[str]",
-    "plan_rows": "typing.NotRequired[list[GatePlanRow] | None]",
-    "rulings": "typing.NotRequired[list[GateRuling] | None]",
-    "required_checks": "list[str] | None",
-    "knowledge": "typing.NotRequired[str]",
-    "resolution": "typing.NotRequired[GateResolution | None]",
-    "excluded": "typing.NotRequired[GateExcluded | None]",
-})
-
-# GatePlanRow is one plan table row whose label names the pull request's unit.
-GatePlanRow = typing.TypedDict("GatePlanRow", {
-    "file": "str",
-    "row": "str",
-})
-
-# GateRuling is a pull request comment its writer marked as a brief.
-GateRuling = typing.TypedDict("GateRuling", {
-    "by": "str",
-    "at": "str",
-    "text": "str",
-})
-
-# GateLifted is a lift's reason, and who gave it: the seat's session, or the owner.
-GateLifted = typing.TypedDict("GateLifted", {
-    "reason": "str",
-    "by": "str",
-})
-
-GatePriorRound = typing.TypedDict("GatePriorRound", {
-    "round": "int",
-    "verdict": "str",
-    "findings": "list[GatePriorFinding] | None",
-})
-
-GatePriorFinding = typing.TypedDict("GatePriorFinding", {
-    "id": "str",
-    "severity": "str",
-    "file": "str",
-    "line": "float",
-    "claim": "str",
-    "tag": "str",
-    "lesson": "typing.NotRequired[str]",
-    "status": "str",
-})
-
-# Stop asks that an attempt not run. A version-0 agent is sent nothing, so it settles server-side.
-Stop = typing.TypedDict("Stop", {
-    "attempt_id": "str",
-})
-
-# Receipt is a machine's report on an offer, in the wire's own states.
-Receipt = typing.TypedDict("Receipt", {
-    "action_id": "str",
-    "run_id": "str",
-    "state": "str",
-    "session": "typing.NotRequired[ReceiptSession | None]",
-    "report": "typing.NotRequired[typing.Any]",
-})
-
-# ReceiptSession is the session a launch's `session` answer names.
-ReceiptSession = typing.TypedDict("ReceiptSession", {
-    "id": "str",
-    "epoch": "int",
-})
-
-# GateMergeBody asks that a non-draft pull request's passed head be enqueued.
-GateMergeBody = typing.TypedDict("GateMergeBody", {
-    "repo": "str",
-    "pr": "int",
-    "head": "str",
-})
-
-# GateMergeAnswer is the card and head recorded by the native queue command.
-GateMergeAnswer = typing.TypedDict("GateMergeAnswer", {
-    "card": "str",
-    "head": "str",
-    "status": "str",
-    "replayed": "bool",
-})
-
-# GateCarryBody asks that a pull request's passing review be carried to its new head. Equivalent
-# is the author's word that the head is the reviewed change on a new base: it forces a replay and
-# never waives one. Foreign, when the author can name them, are the commits beyond the trunk it did
-# not make; equivalence is then forced only by one the reviewed change does not hold.
-GateCarryBody = typing.TypedDict("GateCarryBody", {
-    "repo": "str",
-    "pr": "int",
-    "head": "str",
-    "equivalent": "bool",
-    "foreign": "typing.NotRequired[list[str] | None]",
-})
-
-# GateCancelBody is a gate cancellation's body: empty for the commissioner's own, or for the card's
-# executor's once its commissioner has left; the seat names the generation it holds and its reason,
-# which the commission keeps (#11925).
-GateCancelBody = typing.TypedDict("GateCancelBody", {
-    "generation": "typing.NotRequired[int | None]",
-    "reason": "typing.NotRequired[str]",
-})
-
-# GateCarryAnswer is the carry recorded for the head, and the proof that admitted it.
-GateCarryAnswer = typing.TypedDict("GateCarryAnswer", {
-    "id": "str",
-    "head": "str",
-    "proof": "str",
-    "replayed": "bool",
-})
-
-# GateCarryRead is a carry and where its status stands: its effect's state, pending, sent or
-# uncertain until its decision, settled once posted, or failed with the check that refused it. Own
-# are the author's commits the carried head holds that no reviewer saw.
-GateCarryRead = typing.TypedDict("GateCarryRead", {
-    "id": "str",
-    "repo": "str",
-    "pr": "int",
-    "head": "str",
-    "proof": "str",
-    "own": "list[str] | None",
-    "state": "str",
-    "check": "str | None",
-})
-
-# GateLiftBody is a lift of a gate series by one round past its ceiling: the series as its gate keys
-# it, a review's pull request or a critique's branch, the seat generation when the seat lifts, and
-# its reason.
-GateLiftBody = typing.TypedDict("GateLiftBody", {
-    "kind": "str",
-    "repo": "str",
-    "pr": "typing.NotRequired[int]",
-    "branch": "typing.NotRequired[str]",
-    "generation": "typing.NotRequired[int]",
-    "reason": "str",
-})
-
-# GateFloorBody sets the floor a gate series' rounds are held to, the seat's, the owner's or a goal's
-# steward's within its ceiling, saying why (#9789, #9792): a review series by its pull request, a
-# critique series by its branch.
-GateFloorBody = typing.TypedDict("GateFloorBody", {
-    "kind": "str",
-    "repo": "str",
-    "pr": "typing.NotRequired[int]",
-    "branch": "typing.NotRequired[str]",
-    "floor": "str",
-    "why": "str",
-})
-
-# GateFloorAnswer answers a series floor: the series, and what the floor reached of its open round.
-GateFloorAnswer = typing.TypedDict("GateFloorAnswer", {
-    "series": "str",
-    "reach": "str",
-    "replayed": "bool",
-    "position": "int",
-})
-
-# GateBenchLiftBody ends a bench's streak, with the reason: one part's, by the dimension and key
-# its bench reason names, or, as before, a route's and model's, by the vendor and model. The seat
-# names its generation; the owner's lift names none.
-GateBenchLiftBody = typing.TypedDict("GateBenchLiftBody", {
-    "vendor": "typing.NotRequired[str]",
-    "model": "typing.NotRequired[str]",
-    "generation": "typing.NotRequired[int]",
-    "reason": "str",
-    "dimension": "typing.NotRequired[str]",
-    "key": "typing.NotRequired[str]",
-})
-
-# GateBenchLiftAnswer is the lift, and whether this answer replays the first.
-GateBenchLiftAnswer = typing.TypedDict("GateBenchLiftAnswer", {
-    "id": "str",
-    "replayed": "bool",
-})
-
-# GateAbandonmentBody abandons an ended epoch no machine observed running a model, by its session's
-# name, at the seat generation, with the investigation that found no model for it.
-GateAbandonmentBody = typing.TypedDict("GateAbandonmentBody", {
-    "session": "str",
-    "epoch": "int",
-    "generation": "int",
-    "reason": "str",
-})
-
-# GateAbandonmentAnswer is the abandoned epoch's session, and whether this answer replays the first.
-GateAbandonmentAnswer = typing.TypedDict("GateAbandonmentAnswer", {
-    "session": "str",
-    "replayed": "bool",
-})
-
-# GateLiftAnswer is the lifted series and the rounds it may now run.
-GateLiftAnswer = typing.TypedDict("GateLiftAnswer", {
-    "series": "str",
-    "cap": "int",
-    "replayed": "bool",
-})
-
-# GateLostBody is what a machine reports of a gate run it gave up without an answer: the run, and
-# what it kept of it. Commission is the offer's action id.
-GateLostBody = typing.TypedDict("GateLostBody", {
-    "uplink": "str",
-    "commission": "str",
-    "run": "str",
-    "evidence": "typing.Any",
-})
-
-# GateLostAnswer names the run whose evidence is kept, as commission and run.
-GateLostAnswer = typing.TypedDict("GateLostAnswer", {
-    "kept": "list[str] | None",
-})
-
-# GateTokenBody asks for a read token for the repository of a gate run out on this machine. Scope
-# is clone, the default, or review.
-GateTokenBody = typing.TypedDict("GateTokenBody", {
-    "uplink": "str",
-    "commission": "str",
-    "run": "str",
-    "scope": "typing.NotRequired[str]",
-})
-
-# GateTokenAnswer is the token, and for a review the repository it reads: the reviewer's clone has
-# no remote to name it.
-GateTokenAnswer = typing.TypedDict("GateTokenAnswer", {
-    "token": "str",
-    "repo": "typing.NotRequired[str]",
-})
-
-# FactResource is the locator a resource's own route takes: a wire id where the resource has one,
-# and the room a message is in.
-FactResource = typing.TypedDict("FactResource", {
-    "kind": "str",
-    "id": "str",
-    "room": "typing.NotRequired[str | None]",
-})
-
-Fact = typing.TypedDict("Fact", {
-    "id": "str",
-    "state": "str",
-    "kind": "str",
-    "v": "int",
-    "ts": "str",
-    "actor": "str",
-    "resource": "FactResource",
-})
-
-# FactItem is api/pages.py's `{"at", "fact"}`.
-FactItem = typing.TypedDict("FactItem", {
-    "at": "int",
-    "fact": "Fact",
-})
-
-# FactsPage is a page of facts, oldest first. Next continues forward from it; Before, on a page
-# read newest first (`latest` or `before`), reads the page older than it while one may exist.
-# Exhausted says nothing newer matches; history ends where Before is absent.
-FactsPage = typing.TypedDict("FactsPage", {
-    "items": "list[FactItem] | None",
-    "next": "str",
-    "before": "typing.NotRequired[str | None]",
-    "exhausted": "bool",
-})
-
-# FleetHoldBody is what the desk holds a workspace's fleet with: a why, or none.
-FleetHoldBody = typing.TypedDict("FleetHoldBody", {
-    "why": "str",
-})
-
-# FleetHold is a workspace's fleet hold as it stands: held while Occurrence names one, with who
-# holds it and why. Name is derived at read, so a renamed handle cannot stale a held banner.
-FleetHold = typing.TypedDict("FleetHold", {
-    "held": "bool",
-    "holder": "typing.NotRequired[str]",
-    "name": "typing.NotRequired[str]",
-    "why": "typing.NotRequired[str]",
-    "held_at": "typing.NotRequired[str | None]",
-    "occurrence": "typing.NotRequired[str]",
-})
-
-# FleetHoldRelease is the desk letting a workspace's fleet go: whether this call released it,
-# and how many bodies' held screens it replaced.
-FleetHoldRelease = typing.TypedDict("FleetHoldRelease", {
-    "released": "bool",
-    "told": "int",
-})
-
-# ForemanBenchBody asks for one bench run of a route: the harness a model call runs through, and the
-# model, as a model call names them.
-ForemanBenchBody = typing.TypedDict("ForemanBenchBody", {
-    "harness": "str",
-    "model": "str",
-})
-
-# ForemanBenchAnswer is the run asked for, and whether this answer replays the first.
-ForemanBenchAnswer = typing.TypedDict("ForemanBenchAnswer", {
-    "id": "str",
-    "status": "str",
-    "replayed": "bool",
-    "position": "int",
-})
-
-# ForemanRoute is a harness and the model it runs. Maker is whose model that is (MakerOf), named so
-# the console draws its mark without parsing the model string; empty where none is known.
-ForemanRoute = typing.TypedDict("ForemanRoute", {
-    "harness": "str",
-    "model": "str",
-    "effort": "typing.NotRequired[str]",
-    "maker": "typing.NotRequired[str]",
-})
-
-# ForemanStandingRoute adds the chosen route's current eligibility to its identity. Maker is whose
-# model that is (MakerOf), named so the console draws its mark without parsing the model string.
-ForemanStandingRoute = typing.TypedDict("ForemanStandingRoute", {
-    "harness": "str",
-    "model": "str",
-    "effort": "typing.NotRequired[str]",
-    "maker": "typing.NotRequired[str]",
-    "kind": "typing.Literal[\"managed\", \"fleet\"]",
-    "bench": "typing.Literal[\"passed\", \"failed\", \"none\"]",
-})
-
-# ForemanKey is safe model-key metadata; key material never crosses this wire.
-ForemanKey = typing.TypedDict("ForemanKey", {
-    "provider": "str",
-    "state": "typing.Literal[\"present\", \"refused\", \"absent\"]",
-    "hint": "typing.NotRequired[str]",
-    "set_at": "typing.NotRequired[str | None]",
-    "vendor_status": "typing.NotRequired[str]",
-})
-
-# ForemanHealth is the foreman's health as its row reads: up until when, or down and why, and how
-# many answers that were not an act it has counted in its window.
-ForemanHealth = typing.TypedDict("ForemanHealth", {
-    "up": "bool",
-    "up_until": "typing.NotRequired[str | None]",
-    "down": "typing.NotRequired[typing.Literal[\"never-beat\", \"beat-lapsed\", \"no-route\", \"invalid-answers\", \"key-refused\", \"quota\", \"paced\", \"route-gone\", \"request-refused\"]]",
-    "paused_until": "typing.NotRequired[str | None]",
-    "down_why": "typing.NotRequired[str]",
-    "invalid_answers": "int",
-})
-
-# ForemanBench is one bench run: the route, when it was asked, placed and settled, and its score.
-ForemanBench = typing.TypedDict("ForemanBench", {
-    "id": "str",
-    "route": "ForemanRoute",
-    "requested_at": "str",
-    "placed_at": "typing.NotRequired[str | None]",
-    "settled_at": "typing.NotRequired[str | None]",
-    "total": "int",
-    "matched": "int",
-    "invalid": "int",
-    "passed": "typing.NotRequired[bool | None]",
-})
-
-# ForemanInvocation is one invocation as the card's record holds it: the leg it was handed, the
-# route it asked, and what came of its answer.
-ForemanInvocation = typing.TypedDict("ForemanInvocation", {
-    "id": "str",
-    "card": "ForemanCard | None",
-    "source": "str",
-    "kind": "str",
-    "seen": "ForemanSeen",
-    "route": "ForemanRoute",
-    "state": "str",
-    "act": "typing.NotRequired[str]",
-    "why": "typing.NotRequired[str]",
-    "fields": "ForemanFields",
-    "outcome": "str",
-    "refused": "typing.NotRequired[ForemanRefused | None]",
-    "need": "typing.NotRequired[ForemanNeed | None]",
-    "seat": "typing.NotRequired[ForemanSeatCase | None]",
-    "rule": "typing.NotRequired[typing.Literal[\"relaunch-unstarted\"]]",
-    "at": "str",
-})
-
-ForemanCard = typing.TypedDict("ForemanCard", {
-    "id": "str",
-    "name": "str",
-})
-
-ForemanSeen = typing.TypedDict("ForemanSeen", {
-    "kind": "str",
-    "brief_bytes": "int",
-    "handed_by": "str",
-})
-
-ForemanRefused = typing.TypedDict("ForemanRefused", {
-    "check": "typing.Literal[\"answer-too-long\", \"answer-not-json\", \"answer-unknown-key\", \"answer-not-an-act\", \"foreman-fence-invalid\", \"foreman-act-unadmitted\", \"foreman-session-not-executing\", \"foreman-head-unpassed\", \"foreman-pull-not-the-cards\", \"foreman-act-unbudgeted\", \"foreman-key-invalid\", \"foreman-session-invalid\", \"foreman-head-invalid\", \"foreman-key-reused\", \"card-absent\", \"card-retired\", \"card-concluded\", \"leg-not-held\", \"call-unanswered\", \"foreman-calls-spent\"] | None",
-    "detail": "str",
-})
-
-ForemanFields = typing.TypedDict("ForemanFields", {
-    "step": "typing.NotRequired[str]",
-    "session": "typing.NotRequired[str]",
-    "red": "typing.NotRequired[ForemanRed | None]",
-    "escalation": "typing.NotRequired[ForemanEscalation | None]",
-})
-
-ForemanRed = typing.TypedDict("ForemanRed", {
-    "verdict": "str",
-    "guard": "str",
-    "run": "int",
-    "url": "typing.NotRequired[str]",
-    "card": "typing.NotRequired[str]",
-})
-
-ForemanEscalation = typing.TypedDict("ForemanEscalation", {
-    "blocked": "str",
-    "tried": "str",
-    "options": "list[NeedOptionDTO] | None",
-    "recommended": "str",
-})
-
-ForemanNeed = typing.TypedDict("ForemanNeed", {
-    "id": "str",
-    "state": "str",
-    "audience": "str",
-    "disposition": "typing.NotRequired[ForemanDisposition | None]",
-})
-
-ForemanDisposition = typing.TypedDict("ForemanDisposition", {
-    "kind": "str",
-    "reason": "str",
-    "by": "WorkActor",
-    "at": "str",
-})
-
-ForemanBudget = typing.TypedDict("ForemanBudget", {
-    "budget": "str",
-    "spent": "int",
-    "limit": "int",
-    "window_minutes": "int",
-    "resets_at": "str | None",
-})
-
-ForemanActivity = typing.TypedDict("ForemanActivity", {
-    "entries": "list[ForemanInvocation] | None",
-    "next": "typing.NotRequired[str]",
-})
-
-# ForemanStanding is where the workspace's foreman stands: its health, the route the bench chose
-# (none when no route passes), its latest bench runs, newest first, and its latest invocations,
-# newest first.
-ForemanStanding = typing.TypedDict("ForemanStanding", {
-    "health": "ForemanHealth",
-    "key": "typing.NotRequired[ForemanKey | None]",
-    "route": "typing.NotRequired[ForemanStandingRoute | None]",
-    "benches": "list[ForemanBench] | None",
-    "invocations": "list[ForemanInvocation] | None",
-    "now": "ForemanNow",
-    "usage": "ForemanUsage",
-    "today": "ForemanToday",
-    "to_seat_open": "int",
-    "scope": "ForemanScope | None",
-})
-
-# ForemanScope is the cut by act on one route (seen.md D28): the acts the platform carries itself,
-# and the cases it hands to the seat with why.
-ForemanScope = typing.TypedDict("ForemanScope", {
-    "carries": "list[str] | None",
-    "seat": "list[ForemanSeatCase] | None",
-})
-
-# ForemanSeatCase is one case the foreman hands to the seat, and why.
-ForemanSeatCase = typing.TypedDict("ForemanSeatCase", {
-    "case": "typing.Literal[\"wake\", \"interrupt\", \"relaunch\", \"classify-red\", \"drive-on-stuck\", \"credential\", \"migration-edit\", \"unbenched-signal\", \"relaunch-unstarted\"]",
-    "why": "typing.Literal[\"not-carried\", \"unreliable\", \"ruled\", \"unbenched\"]",
-})
-
-# ForemanNow is what the foreman is doing now, and the invocations still open.
-ForemanNow = typing.TypedDict("ForemanNow", {
-    "state": "typing.Literal[\"calling\", \"sweeping\", \"idle\", \"paused\", \"down\"]",
-    "legs": "list[ForemanLeg] | None",
-})
-
-# ForemanLeg is one invocation still open: the card it is on, the exception it was handed, and
-# since when.
-ForemanLeg = typing.TypedDict("ForemanLeg", {
-    "invocation": "str",
-    "card": "ForemanCard",
-    "kind": "str",
-    "since": "str",
-})
-
-# ForemanUsage is what the workspace's key has answered.
-ForemanUsage = typing.TypedDict("ForemanUsage", {
-    "month": "ForemanTokens",
-})
-
-# ForemanTokens sums the calls that reported their tokens, in the calendar month, UTC.
-ForemanTokens = typing.TypedDict("ForemanTokens", {
-    "input_tokens": "int",
-    "output_tokens": "int",
-    "calls": "int",
-})
-
-# ForemanToday is the UTC day's invocations: acted on its own authority, gone to the seat, refused
-# admission, counted by check, and answered with no act.
-ForemanToday = typing.TypedDict("ForemanToday", {
-    "acted": "int",
-    "to_seat": "int",
-    "refused": "dict[str, int] | None",
-    "invalid": "int",
-})
-
-# ForemanInvocationList is one card's invocations, newest first to its latest fifty, as its drill
-# reads them (D10): the card's own record of the foreman's decisions on it — ForemanStanding holds
-# only the workspace's latest, so it cannot stand in for a card's own week.
-ForemanInvocationList = typing.TypedDict("ForemanInvocationList", {
-    "entries": "list[ForemanInvocation] | None",
-    "budgets": "list[ForemanBudget] | None",
-})
-
-# ForgeLogin is the workspace's pinned login, Account, and its State here, with Why the failing
-# step's words.
-ForgeLogin = typing.TypedDict("ForgeLogin", {
-    "state": "str",
-    "account": "typing.NotRequired[str]",
-    "why": "typing.NotRequired[str]",
-})
-
-# GateRow is one commission, under the incumbent's wire names where it has them. By names the
-# requesting session; Why is the commission's reason, or its result's; Findings counts the
-# verdict's findings; Review is the published review's URL. A review names its PR, a critique its
-# Branch and the Doc it judges.
-GateRow = typing.TypedDict("GateRow", {
-    "id": "str",
-    "kind": "str",
-    "repo": "str",
-    "pr": "int | None",
-    "branch": "str | None",
-    "doc": "str | None",
-    "round": "int",
-    "cap": "int",
-    "final": "bool",
-    "tier": "str",
-    "access": "str",
-    "harness": "str",
-    "sha": "str",
-    "base": "str",
-    "by": "str",
-    "card": "GateCard | None",
-    "commissioned_at": "str",
-    "phase": "str",
-    "why": "str | None",
-    "verdict": "str | None",
-    "findings": "int",
-    "findings_open": "int",
-    "handed_on": "int",
-    "ended_at": "str | None",
-    "review": "str | None",
-    "reviewer": "GateReviewer | None",
-    "run": "GateRun | None",
-    "passed_over": "typing.NotRequired[dict[str, list[str] | None]]",
-    "waiting": "typing.NotRequired[str | None]",
-    "priority": "typing.NotRequired[str]",
-    "ahead": "typing.NotRequired[int | None]",
-    "floor": "typing.NotRequired[GateFloor | None]",
-})
-
-# GateFloor is where a round's floor came from: its author's ask ("requested"), a tier it named
-# ("legacy"), the rung its series kept ("series"), its card's triage or retier ("triage",
-# "retier"), or the floor the seat, the owner or a goal's steward set on its series ("seat", #9789,
-# #9792). Reason is the ask's or the setting's; By says who set a series' floor.
-GateFloor = typing.TypedDict("GateFloor", {
-    "source": "str",
-    "reason": "typing.NotRequired[str | None]",
-    "by": "typing.NotRequired[str | None]",
-})
-
-# GateCard is a commission's card by its id and its name now.
-GateCard = typing.TypedDict("GateCard", {
-    "id": "str",
-    "name": "str",
-})
-
-# GateReviewer is who the commission's attempt was given to: the route and effort it was offered
-# with, and, once judged, the model its receipt observed.
-GateReviewer = typing.TypedDict("GateReviewer", {
-    "vendor": "str",
-    "account": "str",
-    "route": "str | None",
-    "effort": "str | None",
-    "model": "str | None",
-    "model_source": "str | None",
-    "maker": "typing.NotRequired[str]",
-    "rarity": "str | None",
-    "deeper": "typing.NotRequired[bool]",
-    "reused": "typing.NotRequired[bool]",
-})
-
-# GateRun is the current attempt's run, open or ended (go-run-record-design.md §3.4): its offer's
-# timeline and outcome, the machine it went to, what that machine last signed of it, and what it
-# measured once it ended. Measures are the machine's word.
-GateRun = typing.TypedDict("GateRun", {
-    "offered_at": "str",
-    "delivered_at": "str | None",
-    "deadline_at": "str",
-    "settled_at": "str | None",
-    "outcome": "str | None",
-    "lost_why": "typing.NotRequired[str | None]",
-    "machine": "str | None",
-    "host": "typing.NotRequired[str]",
-    "cli": "str | None",
-    "phase": "str | None",
-    "started_at": "str | None",
-    "last_sign_at": "str | None",
-    "seconds": "int | None",
-    "first_output_seconds": "int | None",
-    "preparation": "list[GatePrepStep] | None",
-    "tokens": "GateTokens | None",
-})
-
-# GatePrepStep is one step of a run's preparation on its machine, between delivery and its judge's
-# start (#7762), in the order the machine took it.
-GatePrepStep = typing.TypedDict("GatePrepStep", {
-    "step": "str",
-    "seconds": "float",
-})
-
-# GateTokens are a run's tokens by class, under the basis its harness counts them on.
-GateTokens = typing.TypedDict("GateTokens", {
-    "basis": "str | None",
-    "input": "int | None",
-    "output": "int | None",
-    "reasoning": "int | None",
-    "cache_read": "int | None",
-    "cache_write": "int | None",
-})
-
-# GateList answers GET /gates, newest commission first; Next asks for the page after it.
-GateList = typing.TypedDict("GateList", {
-    "items": "list[GateRow] | None",
-    "next": "typing.NotRequired[str]",
-})
-
-# GateRead answers GET /gates/{gate}: the row, its result once there is one, and every attempt
-# it was offered to, oldest first.
-GateRead = typing.TypedDict("GateRead", {
-    "id": "str",
-    "kind": "str",
-    "repo": "str",
-    "pr": "int | None",
-    "branch": "str | None",
-    "doc": "str | None",
-    "round": "int",
-    "cap": "int",
-    "final": "bool",
-    "tier": "str",
-    "access": "str",
-    "harness": "str",
-    "sha": "str",
-    "base": "str",
-    "by": "str",
-    "card": "GateCard | None",
-    "commissioned_at": "str",
-    "phase": "str",
-    "why": "str | None",
-    "verdict": "str | None",
-    "findings": "int",
-    "findings_open": "int",
-    "handed_on": "int",
-    "ended_at": "str | None",
-    "review": "str | None",
-    "reviewer": "GateReviewer | None",
-    "run": "GateRun | None",
-    "passed_over": "typing.NotRequired[dict[str, list[str] | None]]",
-    "waiting": "typing.NotRequired[str | None]",
-    "priority": "typing.NotRequired[str]",
-    "ahead": "typing.NotRequired[int | None]",
-    "floor": "typing.NotRequired[GateFloor | None]",
-    "result": "GateResult | None",
-    "attempts": "list[GateAttempt] | None",
-})
-
-# GateAttempt is one judge the commission was offered to: who and where, its run, the persona it
-# judged with, and why it was declined where it was.
-GateAttempt = typing.TypedDict("GateAttempt", {
-    "vendor": "str",
-    "account": "str",
-    "route": "str | None",
-    "effort": "str | None",
-    "model": "str | None",
-    "run": "GateRun | None",
-    "persona": "GatePersona | None",
-    "declined": "GateDeclined | None",
-    "lost_at": "str | None",
-    "refusals": "list[str] | None",
-})
-
-# GatePersona is where a judge's lens came from: the project's, at its path, or the bundled one.
-GatePersona = typing.TypedDict("GatePersona", {
-    "source": "str | None",
-    "path": "str | None",
-    "sha": "str | None",
-})
-
-# GateDeclined is why a judge's attempt did not judge the commission, and the class of its failure.
-GateDeclined = typing.TypedDict("GateDeclined", {
-    "reason": "str",
-    "class": "str | None",
-    "at": "str",
-})
-
-# GateResult is what the judge's receipt settled: a verdict with its findings, or unresolved with
-# its reason. Declared is the verdict the judge gave where its findings derive another.
-GateResult = typing.TypedDict("GateResult", {
-    "state": "str",
-    "verdict": "str | None",
-    "declared": "str | None",
-    "model": "str | None",
-    "reason": "str | None",
-    "summary": "str | None",
-    "findings": "list[GateFinding] | None",
-})
-
-GateFinding = typing.TypedDict("GateFinding", {
-    "id": "str",
-    "severity": "str",
-    "file": "str",
-    "line": "str",
-    "claim": "str",
-    "status": "str",
-})
-
-# GateStats answers GET /gates/stats: the open commissions by phase and by priority — the live
-# card priority each is offered by (#6850) — and, over each window, the throughput and per-vendor
-# run facts the incumbent's panel reads. Hosts are this workspace's gate hosts; work sizes are
-# what a Go run does not report, so their counts are 0 and their medians nil.
-GateStats = typing.TypedDict("GateStats", {
-    "open": "dict[str, int] | None",
-    "open_by_priority": "dict[str, int] | None",
-    "hosts": "list[GateHost] | None",
-    "windows": "dict[str, GateWindow] | None",
-})
-
-# GateHost is a machine of this workspace that runs gates, by the name its runs' machine is read by,
-# with the gate limit admission holds it to, absent where the team holds no live login there, and
-# the gate runs held on it now, of any team. Host is its place
-# (settings.HostPlace), the id its settings are read at.
-GateHost = typing.TypedDict("GateHost", {
-    "machine_id": "str",
-    "host": "str",
-    "gate_host_limit": "int | None",
-    "gate_runs": "int",
-})
-
-# GateWindow is one window of the stats: what was commissioned in it, how the commissions that
-# ended in it ended, and the timings and per-vendor facts over those ends.
-GateWindow = typing.TypedDict("GateWindow", {
-    "commissioned": "int",
-    "verdict": "int",
-    "refused": "int",
-    "unresolved": "int",
-    "cancelled": "int",
-    "handed_on": "int",
-    "median_seconds_to_first_offer": "float | None",
-    "median_seconds_to_verdict": "float | None",
-    "vendors": "dict[str, GateVendor] | None",
-})
-
-# GateVendor is one vendor's ends within a stats window.
-GateVendor = typing.TypedDict("GateVendor", {
-    "verdicts": "int",
-    "timeouts": "int",
-    "failures": "int",
-    "median_run_seconds": "float | None",
-    "p90_run_seconds": "float | None",
-    "max_run_seconds": "float | None",
-    "work_size": "GateWorkSize",
-})
-
-# GateWorkSize is how much the runs carried, which a Go run does not report.
-GateWorkSize = typing.TypedDict("GateWorkSize", {
-    "review": "GateWorkSizeReview",
-    "critic": "GateWorkSizeCritic",
-})
-
-GateWorkSizeReview = typing.TypedDict("GateWorkSizeReview", {
-    "count": "int",
-    "median_files": "float | None",
-    "median_text_lines": "float | None",
-})
-
-GateWorkSizeCritic = typing.TypedDict("GateWorkSizeCritic", {
-    "count": "int",
-    "median_bytes": "float | None",
-})
-
-# GateAnalysis answers GET /gates/analysis: the ends of a window, per vendor and route, per
-# machine, and per series the round that first passed.
-GateAnalysis = typing.TypedDict("GateAnalysis", {
-    "window": "str",
-    "kind": "str",
-    "since": "str | None",
-    "routes": "list[GateRouteStats] | None",
-    "machines": "list[GateMachine] | None",
-    "series": "GateSeriesStats",
-})
-
-# GateRouteStats is one vendor and route's ends in the window: its verdicts and how they passed,
-# its ends without a verdict, its queue wait and run seconds, and its findings per verdict.
-GateRouteStats = typing.TypedDict("GateRouteStats", {
-    "vendor": "str",
-    "route": "str",
-    "models": "list[str] | None",
-    "efforts": "list[str] | None",
-    "verdicts": "int",
-    "passed": "int",
-    "started_failed": "int",
-    "timed_out": "int",
-    "busy": "int",
-    "indeterminate": "int",
-    "wait": "GateSpread",
-    "run": "GateSpread",
-    "findings_per_verdict": "float | None",
-})
-
-# GateMachine is one machine's ends in the window, by the host its attempts ran on.
-GateMachine = typing.TypedDict("GateMachine", {
-    "machine_id": "str | None",
-    "vendors": "list[str] | None",
-    "verdicts": "int",
-    "passed": "int",
-    "started_failed": "int",
-    "timed_out": "int",
-    "busy": "int",
-    "indeterminate": "int",
-    "run": "GateSpread",
-})
-
-# GateSeriesStats is the window's series whose pass fell in it: the round each first passed at.
-GateSeriesStats = typing.TypedDict("GateSeriesStats", {
-    "passed": "int",
-    "rounds": "GateRounds",
-    "longest": "list[GateSeriesRun] | None",
-})
-
-GateRounds = typing.TypedDict("GateRounds", {
-    "median": "float | None",
-    "p90": "float | None",
-    "max": "int | None",
-})
-
-GateSeriesRun = typing.TypedDict("GateSeriesRun", {
-    "repo": "str",
-    "pr": "int",
-    "doc": "str | None",
-    "rounds": "int",
-    "cap": "int",
-})
-
-# GateSpread is a sample of seconds: how many, their median and their p90, nearest rank.
-GateSpread = typing.TypedDict("GateSpread", {
-    "n": "int",
-    "median": "float | None",
-    "p90": "float | None",
-})
-
-# GateBenches answers GET /gates/benches: the parts of the workspace's judges benched — standing,
-# and those whose window passed while their streak stands (#9815) — each with the evidence that
-# decided its charge (#9817), the platform's own failures by refusal code, which charge no judge,
-# and the shadow, what a bench that reordered would have done (go-gate-failure-attribution-design.md
-# §3, §4; the charge by evidence, #9817).
-GateBenches = typing.TypedDict("GateBenches", {
-    "benches": "list[GateBench] | None",
-    "platform": "list[GateCount] | None",
-    "shadow": "GateBenchShadow",
-})
-
-# GateBench is one benched part: its dimension and key as a lift names them, when its bench ends,
-# the classes of the strikes that benched it, and the evidence that decided the charge — what the
-# desk shows beside the strikes. An until in the past is a bench whose window has passed while its
-# streak stands: the next strike re-benches the part, until a verdict resets the streak (#9815).
-GateBench = typing.TypedDict("GateBench", {
-    "dimension": "str",
-    "key": "str",
-    "until": "str",
-    "strikes": "int",
-    "classes": "list[str] | None",
-    "evidence": "str",
-})
-
-# GateCount is a count under a name.
-GateCount = typing.TypedDict("GateCount", {
-    "name": "str",
-    "count": "int",
-})
-
-# GateBenchShadow is what the bench does not do: the parts one unreset strike would order behind their
-# peers, and how many deadline declines the window holds — charges the limit's ladder or the cap still
-# owes a part, below the cap none at all (#9817).
-GateBenchShadow = typing.TypedDict("GateBenchShadow", {
-    "would_reorder": "list[str] | None",
-    "timeouts_widened": "int",
-})
-
-# HostShare is the body of POST /api/v1/hosts/{host}/co-owners: the host's owner shares the machine
-# with a GitHub account, by its numeric id and the login the console resolved it to (doc 218 §5.2).
-HostShare = typing.TypedDict("HostShare", {
-    "github_id": "int",
-    "login": "str",
-})
-
-# HostCoOwner is one open share of a host: the login it names, the subject's own once they signed
-# in, and whether they have. A share's answer is the share as it stands.
-HostCoOwner = typing.TypedDict("HostCoOwner", {
-    "id": "str",
-    "login": "str",
-    "bound": "bool",
-})
-
-# HostCoOwners is every open share of a host, read by its owner alone.
-HostCoOwners = typing.TypedDict("HostCoOwners", {
-    "co_owners": "list[HostCoOwner] | None",
-})
-
-# HostUnshareAnswer is the answer to DELETE /api/v1/hosts/{host}/co-owners/{id}.
-HostUnshareAnswer = typing.TypedDict("HostUnshareAnswer", {
-    "id": "str",
-    "revoked": "bool",
-})
-
-# HostPlacement is one placement of a host, open or leaving, in whichever team it stands (doc 218 §8):
-# its workspace by repository and address as the console names workspaces, its team's name, what it
-# rests on, its state, and when the host's owner asked for the machine back.
-HostPlacement = typing.TypedDict("HostPlacement", {
-    "id": "str",
-    "team": "str",
-    "team_name": "str",
-    "workspace": "str",
-    "repo": "str",
-    "address": "str",
-    "basis": "str",
-    "state": "str",
-    "take_back_asked_at": "typing.NotRequired[str | None]",
-})
-
-# HostPlacements is GET /api/v1/hosts/{host}/placements: where the host serves. Its owner reads every
-# placement; a person it is shared with, those they placed (§5.3).
-HostPlacements = typing.TypedDict("HostPlacements", {
-    "placements": "list[HostPlacement] | None",
-})
-
-# HostTakenBack is the answer to POST /api/v1/hosts/{host}/placements/{id}/take-back: the host's owner
-# asked for the machine back from a placement of it in any team. State is asked until that team's
-# drain takes it back, and the placement's own state once it is leaving or has ended.
-HostTakenBack = typing.TypedDict("HostTakenBack", {
-    "placement": "str",
-    "state": "str",
-})
-
-# InterventionBody records an act no platform verb saw, fenced by the seat's generation.
-# The authenticated carrier supplies the actor, never this body.
-InterventionBody = typing.TypedDict("InterventionBody", {
-    "card": "str",
-    "cause": "str",
-    "why": "str",
-    "generation": "int",
-})
-
-# InterventionAnswer acknowledges the first recording or its replay.
-InterventionAnswer = typing.TypedDict("InterventionAnswer", {
-    "card": "str",
-    "recorded": "bool",
-    "replayed": "bool",
-})
-
-# InterventionActor is the authenticated subject or seated session, not prose attribution.
-InterventionActor = typing.TypedDict("InterventionActor", {
-    "kind": "str",
-    "id": "str",
-})
-
-# InterventionRecord is one non-decision act from the workspace's ledger.
-InterventionRecord = typing.TypedDict("InterventionRecord", {
-    "card": "str",
-    "actor": "InterventionActor",
-    "act": "str",
-    "cause": "str",
-    "why": "str",
-    "at": "str",
-    "action_id": "typing.NotRequired[str | None]",
-})
-
-# InterventionMeasures exposes the facts presently sourced for D17. The rate is null without a
-# denominator. Decisions, release timing, touchless rate, escalations and foreman cost are not yet
-# sourced; their absence is not a measured zero.
-InterventionMeasures = typing.TypedDict("InterventionMeasures", {
-    "since": "str",
-    "until": "str",
-    "interventions": "int",
-    "merged_pull_requests": "int",
-    "by_cause": "dict[str, int] | None",
-    "per_merged_pull_request": "float | None",
-})
-
-# InterventionList is the owner-pulled ledger and its measures for a requested window.
-InterventionList = typing.TypedDict("InterventionList", {
-    "interventions": "list[InterventionRecord] | None",
-    "measures": "InterventionMeasures",
-})
-
-# KeepBody is the seat keeping a session idle on purpose, because it expects work in that
-# session's territory soon: why, and until when, as an RFC 3339 time or a duration from now ("45m",
-# "2h"). A keep has no ceiling; a long one is the brain's call, seen with its reason.
-KeepBody = typing.TypedDict("KeepBody", {
-    "to": "str",
-    "until": "typing.NotRequired[str]",
-    "reason": "str",
-})
-
-# UnkeepBody is the seat clearing its keep on a session.
-UnkeepBody = typing.TypedDict("UnkeepBody", {
-    "to": "str",
-})
-
-# KeepAnswer is the keep a keep or an unkeep settled on: kept or unkept, with its reason and until.
-KeepAnswer = typing.TypedDict("KeepAnswer", {
-    "id": "str",
-    "session": "str",
-    "status": "str",
-    "reason": "str",
-    "until": "str",
-    "replayed": "bool",
-})
-
-KnowledgeUnit = typing.TypedDict("KnowledgeUnit", {
-    "kind": "str",
-    "id": "str",
-    "scope": "list[str] | None",
-    "status": "str",
-    "source": "list[str] | None",
-    "superseded_by": "typing.NotRequired[str]",
-    "path": "str",
-    "title": "typing.NotRequired[str]",
-    "blob": "str | None",
-    "at": "str | None",
-    "utc": "str | None",
-})
-
-KnowledgeSource = typing.TypedDict("KnowledgeSource", {
-    "repo": "str | None",
-    "index": "str | None",
-    "commit": "str | None",
-    "synced_at": "str | None",
-    "how": "str | None",
-})
-
-KnowledgeDrift = typing.TypedDict("KnowledgeDrift", {
-    "since": "str",
-    "commit": "str",
-    "reason": "str",
-})
-
-KnowledgeUnits = typing.TypedDict("KnowledgeUnits", {
-    "items": "list[KnowledgeUnit] | None",
-    "source": "KnowledgeSource",
-    "stale": "bool",
-    "drift": "KnowledgeDrift | None",
-})
-
-# KnowledgeSyncState answers GET /knowledge/sync: where the workspace's knowledge stands against the
-# repository it follows. Behind is true while the mirror has verified a commit the knowledge has not
-# applied; Mirror says how far the fetch got, Applied what the knowledge holds, and Drift why a sync
-# that saw the verified commit did not apply it.
-KnowledgeSyncState = typing.TypedDict("KnowledgeSyncState", {
-    "repo": "str",
-    "path": "str",
-    "behind": "bool",
-    "mirror": "KnowledgeMirror | None",
-    "applied": "str | None",
-    "seen": "str | None",
-    "applied_at": "str | None",
-    "drift": "KnowledgeDrift | None",
-})
-
-# KnowledgeMirror is the team's mirror of the repository: the commit it last verified, the tip the
-# last forge read observed, when it last tried a fetch, how that went, and whether a fetch is wanted.
-KnowledgeMirror = typing.TypedDict("KnowledgeMirror", {
-    "verified": "str | None",
-    "verified_at": "str | None",
-    "observed": "str | None",
-    "attempted_at": "str | None",
-    "failure": "str | None",
-    "wanted": "bool",
-})
-
-KnowledgeSyncBody = typing.TypedDict("KnowledgeSyncBody", {})
-
-KnowledgeSyncAnswer = typing.TypedDict("KnowledgeSyncAnswer", {
-    "sync": "str",
-    "result": "str",
-    "commit": "str | None",
-    "changes": "typing.NotRequired[int | None]",
-    "reason": "typing.NotRequired[str]",
-})
-
-# KnowledgeContracts answers GET /knowledge/contracts: each contract with how many commits to its code
-# its document is behind, and how many documents the index does not reach, as the sync measured them
-# at its commit. It is the incumbent's documentation read, console/src/desk/board.ts's `Knowledge`.
-KnowledgeContracts = typing.TypedDict("KnowledgeContracts", {
-    "contracts": "list[KnowledgeContract] | None",
-    "orphaned": "int",
-    "source": "KnowledgeSource",
-})
-
-# KnowledgeContract is one contract: its document, the one lane every path of its code is in, if any,
-# and its commits behind.
-KnowledgeContract = typing.TypedDict("KnowledgeContract", {
-    "path": "str",
-    "lane": "str | None",
-    "behind": "int",
-})
-
-# KnowledgeBrief answers GET /knowledge/brief (go-el6c-briefs-design.md D3): what a brief for the
-# paths, and the branch's own diff, carries at the applied commit. Partial says a branch's diff or
-# the ownership table could not be read, so contracts and records may be missing.
-KnowledgeBrief = typing.TypedDict("KnowledgeBrief", {
-    "paths": "list[str] | None",
-    "every": "list[KnowledgeUnit] | None",
-    "units": "list[KnowledgeUnit] | None",
-    "contracts": "list[KnowledgeBriefContract] | None",
-    "records": "list[KnowledgeBriefRecord] | None",
-    "source": "KnowledgeSource",
-    "stale": "bool",
-    "drift": "KnowledgeDrift | None",
-    "partial": "bool",
-})
-
-# KnowledgeBriefContract is a shared surface's document and the code it is the contract for.
-KnowledgeBriefContract = typing.TypedDict("KnowledgeBriefContract", {
-    "path": "str",
-    "code": "list[str] | None",
-})
-
-# KnowledgeBriefRecord is a track's document a brief carries.
-KnowledgeBriefRecord = typing.TypedDict("KnowledgeBriefRecord", {
-    "path": "str",
-    "track": "str",
-})
-
-# LaunchSiblingReport is what became of one of the workspace's other sources a launch offered its
-# worker (#11130): the folder it was cloned into, read-only, or the reason it was not, as one of the
-# SiblingReason codes. Why is the machine's own words for its log and record; a brief never carries
-# them.
-LaunchSiblingReport = typing.TypedDict("LaunchSiblingReport", {
-    "repo": "str",
-    "path": "typing.NotRequired[str]",
-    "reason": "typing.NotRequired[str]",
-    "why": "typing.NotRequired[str]",
-})
-
-# LaunchBody is the seat's launch: a model or floor to place, with an optional harness override,
-# where when it names a machine or an account, and why. Go requires what the agent cannot start without.
-LaunchBody = typing.TypedDict("LaunchBody", {
-    "harness": "typing.NotRequired[str]",
-    "machine": "typing.NotRequired[str | None]",
-    "machine_name": "typing.NotRequired[str]",
-    "vendor": "typing.NotRequired[str]",
-    "account": "typing.NotRequired[str]",
-    "model": "typing.NotRequired[str]",
-    "floor": "typing.NotRequired[str]",
-    "thinking": "typing.NotRequired[str]",
-    "effort": "typing.NotRequired[str]",
-    "window": "typing.NotRequired[bool]",
-    "fast": "typing.NotRequired[bool]",
-    "reason": "str",
-    "brief": "typing.NotRequired[str]",
-    "card": "typing.NotRequired[str]",
-    "resolves": "typing.NotRequired[IssueRef | None]",
-    "notify": "typing.NotRequired[str]",
-    "checkpoint": "typing.NotRequired[str]",
-})
-
-# LaunchWithdrawal withdraws a launch still waiting. It names nothing: the launch is the route's.
-LaunchWithdrawal = typing.TypedDict("LaunchWithdrawal", {})
-
-# LaunchAnswer is the launch recorded and its request's state: admitted, its offer on its way to a
-# machine, or waiting with the reason no machine took it yet.
-LaunchAnswer = typing.TypedDict("LaunchAnswer", {
-    "id": "str",
-    "request": "str",
-    "state": "str",
-    "reason": "typing.NotRequired[str]",
-    "how": "typing.NotRequired[str]",
-    "barred": "typing.NotRequired[list[str] | None]",
-    "account": "typing.NotRequired[LaunchAccount | None]",
-    "outcome": "str | None",
-    "refused": "str | None",
-    "replayed": "bool",
-    "reclaimable": "typing.NotRequired[list[ReclaimableSession] | None]",
-    "remedy": "typing.NotRequired[str]",
-    "host_overloaded": "typing.NotRequired[HostOverloaded | None]",
-    "preferred_harness": "typing.NotRequired[LaunchPreferred | None]",
-})
-
-# LaunchPreferred is a placed machine's stated harness for the winning account's vendor, which a
-# launch that named another one still runs: the brain hears it so it can leave the harness out next
-# time and let placement choose.
-LaunchPreferred = typing.TypedDict("LaunchPreferred", {
-    "harness": "str",
-    "machine": "str",
-    "vendor": "str",
-})
-
-# LaunchRead is one launch as the brain reads it: its answer, why each vendor was passed over at its
-# last decision, each machine it was offered to, and the session it started.
-LaunchRead = typing.TypedDict("LaunchRead", {
-    "id": "str",
-    "request": "str",
-    "state": "str",
-    "reason": "typing.NotRequired[str]",
-    "how": "typing.NotRequired[str]",
-    "barred": "typing.NotRequired[list[str] | None]",
-    "account": "typing.NotRequired[LaunchAccount | None]",
-    "outcome": "str | None",
-    "refused": "str | None",
-    "replayed": "bool",
-    "reclaimable": "typing.NotRequired[list[ReclaimableSession] | None]",
-    "remedy": "typing.NotRequired[str]",
-    "host_overloaded": "typing.NotRequired[HostOverloaded | None]",
-    "preferred_harness": "typing.NotRequired[LaunchPreferred | None]",
-    "passed_over": "dict[str, list[str] | None] | None",
-    "attempts": "list[LaunchAttempt] | None",
-    "session": "str | None",
-    "summary": "str | None",
-})
-
-# LaunchAttempt is one offer of a launch: the machine, by the name it reported or else its hardware,
-# how the offer stands, what its agent answered once it did and why it refused, and what it was
-# offered to start: the vendor and account it spends, the account's team number where it has one, and
-# the harness, model and effort, each null where it named none. HarnessWhy is the placement's fixed
-# words for why a fallback did not start the vendor's own harness, never the machine's free census
-# text, and null once the placement journal no longer holds the attempt's admission (#10509). Offered, Delivered and Settled are when the offer was made, taken by its machine and answered
-# or ended.
-LaunchAttempt = typing.TypedDict("LaunchAttempt", {
-    "machine": "str",
-    "state": "str",
-    "outcome": "str | None",
-    "refused": "str | None",
-    "vendor": "str",
-    "account": "str",
-    "account_number": "int | None",
-    "team_owner_label": "str | None",
-    "harness": "str | None",
-    "harness_why": "str | None",
-    "model": "str | None",
-    "effort": "str | None",
-    "offered": "str | None",
-    "delivered": "str | None",
-    "settled": "str | None",
-})
-
-# HostOverloaded is a host's measured load as its placement judged it overloaded: its one- and
-# five-minute loads over its logical cores — the higher of the two judged it, so a burst shows as
-# the one-minute figure — and the share of its memory in use; a figure the host did not report
-# fresh, or a record from before the one-minute load was judged, is absent.
-HostOverloaded = typing.TypedDict("HostOverloaded", {
-    "load_one": "typing.NotRequired[float | None]",
-    "load_five": "typing.NotRequired[float | None]",
-    "logical_cores": "typing.NotRequired[int | None]",
-    "memory_used": "typing.NotRequired[float | None]",
-})
-
-# ReclaimableSession is a session a waiting launch names, with its standing.
-ReclaimableSession = typing.TypedDict("ReclaimableSession", {
-    "name": "str",
-    "standing": "SessionStanding",
-})
-
-# LaunchAccount is a numbered account: the vendor's own id, the number the team gave it, and the
-# member who brought it.
-LaunchAccount = typing.TypedDict("LaunchAccount", {
-    "vendor": "str",
-    "number": "int",
-    "account_id": "str",
-    "brought_by": "str",
-    "team_owner_label": "str | None",
-})
-
-# LaunchOffer is how the offered launch starts its harness, as the seat asked.
-LaunchOffer = typing.TypedDict("LaunchOffer", {
-    "model": "typing.NotRequired[str]",
-    "thinking": "typing.NotRequired[str]",
-    "effort": "typing.NotRequired[str]",
-    "window": "typing.NotRequired[bool]",
-    "prove_model": "typing.NotRequired[list[str] | None]",
-    "forge": "typing.NotRequired[str]",
-    "card": "typing.NotRequired[str]",
-    "repo": "typing.NotRequired[str]",
-    "repo_id": "typing.NotRequired[int]",
-    "default_branch": "typing.NotRequired[str]",
-    "served": "typing.NotRequired[bool]",
-    "siblings": "typing.NotRequired[list[LaunchSibling] | None]",
-    "unread_siblings": "typing.NotRequired[list[str] | None]",
-    "omitted_siblings": "typing.NotRequired[list[str] | None]",
-})
-
-# LaunchSibling is one of the workspace's other sources a launch's offer names: its name now, GitHub's
-# pinned id, by which a clone token for it is minted, and its default branch as its mirror last read
-# it, none before a read.
-LaunchSibling = typing.TypedDict("LaunchSibling", {
-    "repo": "str",
-    "repo_id": "int",
-    "default_branch": "typing.NotRequired[str]",
-})
-
-# WaitingLaunches answers the waiting launches a reader may see, in the order the recheck takes
-# them (#6604).
-WaitingLaunches = typing.TypedDict("WaitingLaunches", {
-    "items": "list[WaitingLaunch] | None",
-})
-
-# WaitingLaunch is one launch still waiting: what the seat asked for, why it waits, its place
-# among the team's waiting launches, and the machines whose room it waits for.
-WaitingLaunch = typing.TypedDict("WaitingLaunch", {
-    "id": "str",
-    "workspace": "WaitingWorkspace",
-    "harness": "str",
-    "model": "str | None",
-    "floor": "str | None",
-    "card": "str | None",
-    "reason": "str",
-    "machine": "str | None",
-    "host": "typing.NotRequired[str]",
-    "pool_box": "typing.NotRequired[bool]",
-    "account": "typing.NotRequired[LaunchAccount | None]",
-    "since": "str",
-    "recheck_at": "str | None",
-    "place": "int",
-    "priority": "str",
-    "decided_at": "str | None",
-    "hosts": "list[WaitingHost] | None",
-})
-
-# WaitingWorkspace is the workspace a waiting launch belongs to.
-WaitingWorkspace = typing.TypedDict("WaitingWorkspace", {
-    "id": "str",
-    "name": "str",
-})
-
-# WaitingHost is a machine a waiting launch's last decision passed over for want of room there.
-# Limit and Used are its worker headroom now, absent when Headroom says why they cannot be told.
-# Sessions are the team's sessions on it the reader may name; Elsewhere counts those in workspaces
-# the reader may not; Unnamed estimates the workers its census counts that no session of the team
-# accounts for, which are never named.
-WaitingHost = typing.TypedDict("WaitingHost", {
-    "machine": "str",
-    "host": "typing.NotRequired[str]",
-    "pool_box": "typing.NotRequired[bool]",
-    "reason": "str",
-    "limit": "int | None",
-    "used": "int | None",
-    "headroom": "typing.NotRequired[str]",
-    "sessions": "list[HoldingSession] | None",
-    "elsewhere": "int",
-    "unnamed": "int",
-})
-
-# HoldingSession is an enrolled session on a machine a launch waits for.
-HoldingSession = typing.TypedDict("HoldingSession", {
-    "name": "str",
-    "workspace": "str",
-})
-
-# EndedLaunches answers the launches that ended without starting a session, the latest first, a
-# page at a time: Next, when set, is the `before` that reads the page after it (#6687).
-EndedLaunches = typing.TypedDict("EndedLaunches", {
-    "items": "list[EndedLaunch] | None",
-    "next": "typing.NotRequired[int | None]",
-})
-
-# EndedLaunch is one launch that ended without starting a session: what the seat asked for, when
-# and how it ended, and the reason its machine gave when one refused it.
-EndedLaunch = typing.TypedDict("EndedLaunch", {
-    "id": "str",
-    "harness": "str",
-    "model": "str | None",
-    "floor": "str | None",
-    "card": "str | None",
-    "reason": "str",
-    "machine": "str | None",
-    "ended": "str",
-    "cause": "str",
-    "how": "str",
-    "refused": "str | None",
-    "barred": "typing.NotRequired[list[str] | None]",
-})
-
-# MachineAccountMoveBinding is what both the door and the receiving agent name a move by: the move
-# id, the account that moves, the two machines, and the target's public key. The target recomputes
-# it from what it was told and its own identity; a mismatch fails authentication.
-MachineAccountMoveBinding = typing.TypedDict("MachineAccountMoveBinding", {
-    "move": "str",
-    "source": "str",
-    "target": "str",
-    "account": "str",
-    "target_key": "str",
-})
-
-# MachineAccountExportBody is what the door offers a source machine: the binding of the move whose
-# account it holds, and the move's deadline as the action's own.
-MachineAccountExportBody = typing.TypedDict("MachineAccountExportBody", {
-    "move": "str",
-    "source": "str",
-    "target": "str",
-    "account": "str",
-    "target_key": "str",
-})
-
-# MachineAccountExportAnswer is a source machine's answer: the account's profile, packed as a tar
-# and sealed under the target's key. A refusal is the answer's own status, never a blob.
-MachineAccountExportAnswer = typing.TypedDict("MachineAccountExportAnswer", {
-    "status": "str",
-    "blob": "typing.NotRequired[str]",
-    "size": "typing.NotRequired[int]",
-})
-
-# MachineAccountReceiveBody is what the door offers a target machine: the binding, and the sealed
-# profile the source answered.
-MachineAccountReceiveBody = typing.TypedDict("MachineAccountReceiveBody", {
-    "move": "str",
-    "source": "str",
-    "target": "str",
-    "account": "str",
-    "target_key": "str",
-    "blob": "str",
-})
-
-# MachineAccountReceiveAnswer is a target machine's answer: the profile installed and its key
-# account verified equal to the move's, or `present` where it already reports the account.
-MachineAccountReceiveAnswer = typing.TypedDict("MachineAccountReceiveAnswer", {
-    "status": "str",
-})
-
-# AccountMove is an account's owner asking for a copy of it on a machine. The door picks the source. One naming its login
-# is a request of one, read and cancelled as an AccountCopyAsk's.
-AccountMove = typing.TypedDict("AccountMove", {
-    "vendor": "str",
-    "account_id": "str",
-    "host": "str",
-    "os_login": "typing.NotRequired[str]",
-    "fingerprint": "typing.NotRequired[str]",
-    "trusts": "typing.NotRequired[bool]",
-})
-
-# AccountCopyAsk is an account's owner asking for a copy of it on several machine logins at once. Each is judged alone,
-# as an AccountMove naming it is, and becomes a copy of its own; together they are one request.
-AccountCopyAsk = typing.TypedDict("AccountCopyAsk", {
-    "vendor": "str",
-    "account_id": "str",
-    "destinations": "list[AccountCopyFor] | None",
-})
-
-# AccountCopyFor is one login an AccountCopyAsk names, its fields an AccountMove's.
-AccountCopyFor = typing.TypedDict("AccountCopyFor", {
-    "host": "str",
-    "os_login": "str",
-    "fingerprint": "typing.NotRequired[str]",
-    "trusts": "typing.NotRequired[bool]",
-})
-
-# AccountCopiesAsked is a request for several copies: its id, and each login as it was asked, in the ask's order.
-# At least one was taken; a request none of whose logins can take a copy is refused whole.
-AccountCopiesAsked = typing.TypedDict("AccountCopiesAsked", {
-    "request": "str",
-    "destinations": "list[AccountCopyTaken] | None",
-})
-
-# AccountCopyTaken is one login of a request: the copy to it, its id and state as an AccountMoved's, or why there is none.
-AccountCopyTaken = typing.TypedDict("AccountCopyTaken", {
-    "os_login": "str",
-    "id": "typing.NotRequired[str | None]",
-    "state": "typing.NotRequired[str | None]",
-    "refused": "typing.NotRequired[AccountRefused | None]",
-})
-
-# AccountCopyCancel is who asked for a request cancelling it.
-AccountCopyCancel = typing.TypedDict("AccountCopyCancel", {
-    "request": "str",
-})
-
-# AccountCopiesCancelled is what a cancel left of a request: the copies it ended, and those whose machine had already
-# been offered the key, which run to their own end.
-AccountCopiesCancelled = typing.TypedDict("AccountCopiesCancelled", {
-    "request": "str",
-    "cancelled": "list[str] | None",
-    "running": "list[str] | None",
-})
-
-# AccountMoved is a copy that was asked for: its id, how it stands, the two machines, and the target's key
-# fingerprint to check against the one the target itself prints.
-AccountMoved = typing.TypedDict("AccountMoved", {
-    "id": "str",
-    "state": "str",
-    "need": "str",
-    "vendor": "str",
-    "account_id": "str",
-    "source": "str",
-    "target": "str",
-    "fingerprint": "str",
-})
-
-# AccountMoveAnswer is the owner's answer to an open move need.
-AccountMoveAnswer = typing.TypedDict("AccountMoveAnswer", {
-    "need": "str",
-    "accept": "bool",
-})
-
-# AccountMoveAnswered is what the owner's answer did: confirmed, and the export is on its way to
-# the source, or refused.
-AccountMoveAnswered = typing.TypedDict("AccountMoveAnswered", {
-    "status": "str",
-    "move": "typing.NotRequired[str]",
-})
-
-# MachineAccountExportReceipt is the source's answer to its move's export, as the answer route
-# takes it: the uplink the offer rode, the action it names, and the result of the machine's own
-# work — the export's sealed profile or its refusal.
-MachineAccountExportReceipt = typing.TypedDict("MachineAccountExportReceipt", {
-    "uplink": "str",
-    "id": "str",
-    "result": "MachineAccountExportAnswer",
-})
-
-# MachineAccountReceiveReceipt is the target's answer to its move's receive, as the answer route
-# takes it.
-MachineAccountReceiveReceipt = typing.TypedDict("MachineAccountReceiveReceipt", {
-    "uplink": "str",
-    "id": "str",
-    "result": "MachineAccountReceiveAnswer",
-})
-
-# MachineAccountReceiptAnswer is what an account answer's route answers: the action, the state its
-# answer took, and whether it replayed one already recorded.
-MachineAccountReceiptAnswer = typing.TypedDict("MachineAccountReceiptAnswer", {
-    "id": "str",
-    "state": "str",
-    "replayed": "bool",
-})
-
-# MachineSample is one independently ordered machine fact. Value contains the validated JSON value.
-MachineSample = typing.TypedDict("MachineSample", {
-    "status": "str",
-    "attempted_at": "str",
-    "value": "typing.NotRequired[typing.Any]",
-    "taken_at": "typing.NotRequired[str | None]",
-    "reason": "typing.NotRequired[str]",
-})
-
-# MachineReport is the bounded v1 machine observation.
-MachineReport = typing.TypedDict("MachineReport", {
-    "v": "int",
-    "inventory": "dict[str, MachineSample] | None",
-    "readings": "dict[str, MachineSample] | None",
-    "policy": "MachineSample",
-})
-
-# MachineReportBody is the native report body before admission binds its uplink.
-MachineReportBody = typing.TypedDict("MachineReportBody", {
-    "uplink": "str",
-    "machine_report": "MachineReport",
-})
-
-MachineEvidence = typing.TypedDict("MachineEvidence", {
-    "status": "str",
-    "attempted_at": "str",
-    "value": "typing.NotRequired[typing.Any]",
-    "taken_at": "typing.NotRequired[str | None]",
-    "reason": "typing.NotRequired[str]",
-    "expires_at": "str | None",
-    "historical": "bool",
-    "alternatives": "typing.NotRequired[list[MachineEvidenceAlternative] | None]",
-})
-
-MachineEvidenceAlternative = typing.TypedDict("MachineEvidenceAlternative", {
-    "registration": "str",
-    "evidence": "MachineEvidence",
-})
-
-FleetProfile = typing.TypedDict("FleetProfile", {
-    "registration": "str",
-    "profile": "str",
-})
-
-# FleetUnreadableReport is one registration's stored machine report the fleet could not read:
-# the validation reason and its safe field, with none of the report's evidence projected.
-FleetUnreadableReport = typing.TypedDict("FleetUnreadableReport", {
-    "registration": "str",
-    "reason": "str",
-    "field": "str",
-})
-
-FleetCensus = typing.TypedDict("FleetCensus", {
-    "v": "int",
-    "taken_at": "str",
-    "total": "int",
-    "processless": "typing.NotRequired[int]",
-    "unattributed": "int",
-    "complete": "bool",
-    "gaps": "list[str] | None",
-    "draining": "typing.NotRequired[bool]",
-    "runtimes": "typing.NotRequired[list[CensusRuntime] | None]",
-    "unaccounted": "typing.NotRequired[list[str] | None]",
-    "rehomes": "typing.NotRequired[list[str] | None]",
-    "places_by_repository": "typing.NotRequired[bool]",
-    "serves_folders": "typing.NotRequired[bool]",
-    "signs_in_claude": "typing.NotRequired[bool | None]",
-    "expires_at": "str",
-    "historical": "bool",
-})
-
-FleetCensusAlternative = typing.TypedDict("FleetCensusAlternative", {
-    "registration": "str",
-    "census": "FleetCensus",
-})
-
-FleetSource = typing.TypedDict("FleetSource", {
-    "registrations": "list[str] | None",
-    "profiles": "list[FleetProfile] | None",
-    "inventory": "dict[str, MachineEvidence] | None",
-    "readings": "dict[str, MachineEvidence] | None",
-    "policy": "MachineEvidence | None",
-    "unreadable_reports": "typing.NotRequired[list[FleetUnreadableReport] | None]",
-    "worker_census": "FleetCensus | None",
-    "worker_census_alternatives": "typing.NotRequired[list[FleetCensusAlternative] | None]",
-    "checkout": "FleetCheckout | None",
-    "offers": "typing.NotRequired[list[FleetOffer] | None]",
-    "no_account": "typing.NotRequired[list[FleetNoAccount] | None]",
-    "unlaunchable": "typing.NotRequired[list[FleetUnlaunchable] | None]",
-    "unmet": "typing.NotRequired[list[FleetUnmet] | None]",
-    "key_fingerprint": "typing.NotRequired[str | None]",
-    "session_kit": "typing.NotRequired[FleetSessionKit | None]",
-    "registry": "typing.NotRequired[FleetRegistry | None]",
-    "sandbox": "typing.NotRequired[MachineSandbox | None]",
-    "disposing": "typing.NotRequired[list[str] | None]",
-    "takes_token_file": "typing.NotRequired[bool]",
-})
-
-# FleetRegistry is the registry a machine routes by, and whether it is the registry this coordination
-# sends now: the part's version once the route store has been written, the machine's own gold before.
-FleetRegistry = typing.TypedDict("FleetRegistry", {
-    "version": "typing.NotRequired[str]",
-    "gold": "typing.NotRequired[str]",
-    "current": "bool",
-})
-
-# FleetSessionKit is one machine's session kit — each CLI utility a session's PATH must reach —
-# as its newest census reported it, and which registration said.
-FleetSessionKit = typing.TypedDict("FleetSessionKit", {
-    "tools": "list[KitTool] | None",
-    "registration": "str",
-})
-
-# FleetOffer is one account a machine's launchers can start, and which registration said.
-FleetOffer = typing.TypedDict("FleetOffer", {
-    "vendor": "str",
-    "account_id": "str",
-    "unrouted": "typing.NotRequired[bool]",
-    "registration": "str",
-    "unserving": "typing.NotRequired[bool]",
-    "unready": "typing.NotRequired[str]",
-    "unready_cause": "typing.NotRequired[str]",
-})
-
-# FleetNoAccount is one launcher a machine's census said offers nothing, its one cause, since
-# when it first did, and which registration said (#6793).
-FleetNoAccount = typing.TypedDict("FleetNoAccount", {
-    "launcher": "str",
-    "cause": "str",
-    "since": "str",
-    "registration": "str",
-})
-
-# FleetUnlaunchable is one harness a machine's census said cannot start, its first cause, its
-# whole checklist, since when it first did, and which registration said (#7629, #12454).
-FleetUnlaunchable = typing.TypedDict("FleetUnlaunchable", {
-    "harness": "str",
-    "cause": "str",
-    "causes": "typing.NotRequired[list[str] | None]",
-    "since": "str",
-    "registration": "str",
-})
-
-# FleetUnmet is one condition a machine's judges report said it cannot meet, `environment:<kind>` or
-# `judge:<vendor>`, its one cause, since when it first did, and which registration said (doc 222).
-FleetUnmet = typing.TypedDict("FleetUnmet", {
-    "condition": "str",
-    "cause": "str",
-    "since": "str",
-    "registration": "str",
-})
-
-FleetCheckout = typing.TypedDict("FleetCheckout", {
-    "state": "str",
-    "repo": "str",
-    "observed_at": "str",
-    "why": "typing.NotRequired[str]",
-    "worktrees": "list[CheckoutWorktree] | None",
-    "worktrees_dropped": "typing.NotRequired[int]",
-    "lfs": "typing.NotRequired[bool | None]",
-    "registration": "str",
-})
-
-FleetMachine = typing.TypedDict("FleetMachine", {
-    "id": "str",
-    "identity_scope": "str",
-    "registrations": "list[str] | None",
-    "sources": "list[FleetSource] | None",
-    "host": "str",
-    "name": "str | None",
-    "reported_name": "typing.NotRequired[str | None]",
-    "state": "MachineState",
-    "registration_states": "typing.NotRequired[dict[str, MachineState]]",
-    "mine": "bool",
-    "signs_in_claude": "typing.NotRequired[bool]",
-    "pool_box": "typing.NotRequired[bool]",
-    "pool_write_unproven": "typing.NotRequired[bool]",
-    "linked_at": "str | None",
-    "nested": "typing.NotRequired[list[str] | None]",
-    "nested_omitted": "typing.NotRequired[int]",
-})
-
-# MachineState is a machine's liveness as coordination reads it from what its agent already sends
-# — its uplink, its renewals and its reports (doc 195 §1). Liveness is online while a sign of it is
-# younger than the uplink's freshness and a credential of it stands, offline once none is, and
-# expired once no credential stands. The fleet reads a suspended review box as asleep in
-# place of offline or expired while its credential may still renew (doc 220 §3.3). Since is its
-# newest sign where it is not online, nil where it is or has none.
-MachineState = typing.TypedDict("MachineState", {
-    "liveness": "str",
-    "since": "str | None",
-})
-
-MachineFleetPage = typing.TypedDict("MachineFleetPage", {
-    "items": "list[FleetMachine] | None",
-    "next": "str | None",
-    "read_at": "str",
-})
-
-# MachineKeyBody is what an agent posts to /steering/agent/key: its machine's HPKE public key,
-# base64, as hpke.PublicKey.Bytes serializes it.
-MachineKeyBody = typing.TypedDict("MachineKeyBody", {
-    "public_key": "str",
-})
-
-# MachineKeyAnswer says what the door did with the post: the key it holds for the machine, with its
-# fingerprint, which the machine page shows (sha256(pub)[:8]).
-MachineKeyAnswer = typing.TypedDict("MachineKeyAnswer", {
-    "status": "str",
-    "fingerprint": "str",
-})
-
-# MachinePlacementRequest is the owner placing a machine in the workspace, named by a candidate's
-# registration as GET /machine-placements lists it.
-MachinePlacementRequest = typing.TypedDict("MachinePlacementRequest", {
-    "machine": "str",
-})
-
-# MachinePlacement is one placement of a machine in the workspace, as the desk reads it. State is
-# pending until the machine claims it, claimed until it answers, serving once it does, leaving while
-# it drains after a take-back; left, withdrawn, lapsed and refused end it, and a refused one names its
-# Check. Machine is the registration it is shown by: the one it was placed from until it serves here,
-# this workspace's own after. Sessions counts the work of this workspace a leaving machine still runs.
-# Basis is what it rests on (doc 218 §4): team, owner or share.
-# ClaimedAt, PreparedAt and SettledAt date the join's stages that were recorded: the claim, the
-# machine's report that the workspace is set up, and the refusal or end. Claimed says a claim was
-# made, which a placement claimed before ClaimedAt was recorded shows without its time. Words is
-# Check's sentence.
-MachinePlacement = typing.TypedDict("MachinePlacement", {
-    "id": "str",
-    "machine": "str",
-    "name": "str | None",
-    "pool_box": "typing.NotRequired[bool]",
-    "state": "str",
-    "basis": "str",
-    "check": "typing.NotRequired[str]",
-    "words": "typing.NotRequired[str]",
-    "sessions": "int",
-    "placed_at": "str",
-    "deadline": "typing.NotRequired[str | None]",
-    "claimed": "typing.NotRequired[bool]",
-    "claimed_at": "typing.NotRequired[str | None]",
-    "prepared_at": "typing.NotRequired[str | None]",
-    "settled_at": "typing.NotRequired[str | None]",
-})
-
-# MachinePlacementCandidate is a machine the owner may place in the workspace: its registration in
-# the team, its name and its liveness there. Basis is what its placement would rest on (doc 218 §4):
-# team, owner or share.
-MachinePlacementCandidate = typing.TypedDict("MachinePlacementCandidate", {
-    "machine": "str",
-    "name": "str | None",
-    "state": "MachineState",
-    "basis": "str",
-    "pool_box": "typing.NotRequired[bool]",
-})
-
-# MachinePlacements is GET /machine-placements: the workspace's recent placements, newest first,
-# and the machines it may place.
-MachinePlacements = typing.TypedDict("MachinePlacements", {
-    "items": "list[MachinePlacement] | None",
-    "candidates": "list[MachinePlacementCandidate] | None",
-})
-
-# MachineTakeBack is the owner taking a machine back from the workspace. Now retires its sessions
-# here rather than letting them run to their end.
-MachineTakeBack = typing.TypedDict("MachineTakeBack", {
-    "now": "typing.NotRequired[bool]",
-})
-
-# MachineTakenBack is what a take-back did: the placement it moved, leaving while the machine's work
-# here drains and left once its credentials here are revoked, and how much work it waits on. CIJobs
-# is the part of that work that is the leaving logins' CI runners still holding room. CIReset is what
-# the take-back does to the host's Lent for CI, no other team holding the host: CIResetDone for a left
-# that ended it, a replay's left saying nothing, and CIResetEnds for a leaving machine whose left will.
-MachineTakenBack = typing.TypedDict("MachineTakenBack", {
-    "machine": "str",
-    "placement": "str",
-    "state": "str",
-    "sessions": "int",
-    "ci_jobs": "int",
-    "ci_reset": "str",
-    "replayed": "bool",
-})
-
-# AgentHandBack is a machine handing itself back from the workspace, on its own credential and the
-# uplink it holds: its host's take-back with now, and no other form. It names no machine; the
-# credential that carries it is the machine.
-AgentHandBack = typing.TypedDict("AgentHandBack", {
-    "uplink": "str",
-    "now": "typing.NotRequired[bool]",
-})
-
-# WorkspaceJoinIdentity is the commit identity the joined workspace's root gives its clones: the
-# placing person's GitHub login and noreply address.
-WorkspaceJoinIdentity = typing.TypedDict("WorkspaceJoinIdentity", {
-    "name": "str",
-    "email": "str",
-})
-
-# MachineWorkspaceJoinBody is what a join offers the machine: the workspace by its id and its
-# address, `<team>/<workspace>`, whose door is the carrying link's base joined to it; the
-# repository its root is a clone of, by name and GitHub's id where it is pinned; the identity its
-# clones commit as; and when the placement lapses unclaimed.
-MachineWorkspaceJoinBody = typing.TypedDict("MachineWorkspaceJoinBody", {
-    "workspace_id": "str",
-    "address": "str",
-    "repository": "str",
-    "repository_id": "typing.NotRequired[int]",
-    "identity": "WorkspaceJoinIdentity",
-    "deadline": "str",
-})
-
-# StreamWorkspaceJoin is a placement offered to the machine, by the placement's id.
-StreamWorkspaceJoin = typing.TypedDict("StreamWorkspaceJoin", {
-    "kind": "str",
-    "id": "str",
-    "workspace_id": "str",
-    "address": "str",
-    "repository": "str",
-    "repository_id": "typing.NotRequired[int]",
-    "identity": "WorkspaceJoinIdentity",
-    "deadline": "str",
-})
-
-# StreamWorkspaceLeave tells the machine, on the leaving workspace's own link, that it is taken back:
-# it starts nothing more there, and coordination revokes its credentials once its work there ends.
-StreamWorkspaceLeave = typing.TypedDict("StreamWorkspaceLeave", {
-    "kind": "str",
-    "id": "str",
-    "workspace_id": "str",
-    "address": "str",
-})
-
-# WorkspaceJoinClaim is the machine claiming a join on the link that carried it.
-WorkspaceJoinClaim = typing.TypedDict("WorkspaceJoinClaim", {
-    "uplink": "str",
-    "id": "str",
-})
-
-# WorkspaceJoinClaimed is the device approval the claim was issued, answered once: the secret the
-# machine exchanges at the workspace's door, and the workspace it opens.
-WorkspaceJoinClaimed = typing.TypedDict("WorkspaceJoinClaimed", {
-    "id": "str",
-    "secret": "str",
-    "workspace_id": "str",
-    "address": "str",
-})
-
-# WorkspaceJoinAnswer is how a join ended on the machine: serving, or refused with the check of the
-# step that failed.
-WorkspaceJoinAnswer = typing.TypedDict("WorkspaceJoinAnswer", {
-    "status": "str",
-    "check": "typing.NotRequired[str]",
-})
-
-# WorkspaceJoinReceipt is the machine's answer to a join, on the link that carried it.
-WorkspaceJoinReceipt = typing.TypedDict("WorkspaceJoinReceipt", {
-    "uplink": "str",
-    "id": "str",
-    "result": "WorkspaceJoinAnswer",
-})
-
-# WorkspaceJoinProgress is the machine reporting a step of a join it claimed, on the link that carried
-# it. A report, never a step of the join: the join goes on whether it lands or not.
-WorkspaceJoinProgress = typing.TypedDict("WorkspaceJoinProgress", {
-    "uplink": "str",
-    "id": "str",
-    "step": "str",
-})
-
-# WorkspaceLeaveAnswer acknowledges a leave: status "leaving".
-WorkspaceLeaveAnswer = typing.TypedDict("WorkspaceLeaveAnswer", {
-    "status": "str",
-})
-
-# WorkspaceLeaveReceipt is the machine's acknowledgement of a leave, on the leaving workspace's link.
-WorkspaceLeaveReceipt = typing.TypedDict("WorkspaceLeaveReceipt", {
-    "uplink": "str",
-    "id": "str",
-    "result": "WorkspaceLeaveAnswer",
-})
-
-# WorkspacePlacementReceiptAnswer is the door's answer to a join or leave receipt: the placement's
-# state after it, and whether it repeated an answer already recorded.
-WorkspacePlacementReceiptAnswer = typing.TypedDict("WorkspacePlacementReceiptAnswer", {
-    "id": "str",
-    "state": "str",
-    "replayed": "bool",
-})
-
-# MachineRegistry is the registry a machine routes by, as its census says it (#10142, slice 7
-# decision 7). Version is the registry part's version when the machine routes by the part it took
-# from the coordination it reports to; Gold is the sha256 of its own gold's canonical routes when it
-# holds no part. Exactly one is set, each 64 lowercase hex digits.
-MachineRegistry = typing.TypedDict("MachineRegistry", {
-    "version": "typing.NotRequired[str]",
-    "gold": "typing.NotRequired[str]",
-})
-
-# MachineRehomeBinding names one session move. Session is the coordination subject,
-# not the enrollment name. Both hops use these fields in this order for HPKE info.
-MachineRehomeBinding = typing.TypedDict("MachineRehomeBinding", {
-    "rehome": "str",
-    "session": "str",
-    "source": "str",
-    "target": "str",
-    "account": "str",
-    "target_key": "str",
-})
-
-# MachineRehomeExportBody is an export hop. Action pins the source process and
-# names the enrollment, epoch, provider conversation and target launch account.
-# The binding is separate so its subject cannot be mistaken for the action's name.
-MachineRehomeExportBody = typing.TypedDict("MachineRehomeExportBody", {
-    "binding": "MachineRehomeBinding",
-    "action": "MachineAction",
-    "deadline": "str",
-    "report_source_stop": "typing.NotRequired[bool]",
-    "source_branch": "typing.NotRequired[BranchBody | None]",
-})
-
-# MachineRehomeReceiveBody is the target's hop. Its action still names the source
-# process; it is not a target runtime fence. Blob is the opaque export answer.
-MachineRehomeReceiveBody = typing.TypedDict("MachineRehomeReceiveBody", {
-    "binding": "MachineRehomeBinding",
-    "action": "MachineAction",
-    "deadline": "str",
-    "report_source_stop": "typing.NotRequired[bool]",
-    "source_branch": "typing.NotRequired[BranchBody | None]",
-    "blob": "str",
-})
-
-# StreamRehomeExport offers the source's export hop, whose ID is the receipt's ID.
-StreamRehomeExport = typing.TypedDict("StreamRehomeExport", {
-    "kind": "str",
-    "id": "str",
-    "binding": "MachineRehomeBinding",
-    "action": "MachineAction",
-    "deadline": "str",
-    "report_source_stop": "typing.NotRequired[bool]",
-    "source_branch": "typing.NotRequired[BranchBody | None]",
-})
-
-# StreamRehomeReceive offers the target's receive hop with the sealed export.
-StreamRehomeReceive = typing.TypedDict("StreamRehomeReceive", {
-    "kind": "str",
-    "id": "str",
-    "binding": "MachineRehomeBinding",
-    "action": "MachineAction",
-    "deadline": "str",
-    "report_source_stop": "typing.NotRequired[bool]",
-    "source_branch": "typing.NotRequired[BranchBody | None]",
-    "blob": "str",
-})
-
-# MachineRehomeAnswer is a hop's answer. Only an exported answer carries Blob;
-# only that ciphertext crosses the door. Status is exported, resumed, or a named
-# non-secret refusal. The stored answer omits Blob on every path.
-MachineRehomeAnswer = typing.TypedDict("MachineRehomeAnswer", {
-    "status": "str",
-    "blob": "typing.NotRequired[str]",
-    "size": "typing.NotRequired[int]",
-    "cwd": "typing.NotRequired[str]",
-    "compacted": "typing.NotRequired[bool]",
-    "source_stopped": "typing.NotRequired[bool]",
-    "standing": "typing.NotRequired[AccountSpend | None]",
-})
-
-# MachineRehomeBranch is the source's selected transfer branch, reported before it stops.
-# ID is the export hop's ID; the branch is evidence for the target's preflight, never
-# the export's answer.
-MachineRehomeBranch = typing.TypedDict("MachineRehomeBranch", {
-    "uplink": "str",
-    "id": "str",
-    "branch": "str",
-})
-
-# MachineRehomeReceipt is an export or receive answer on its current uplink.
-MachineRehomeReceipt = typing.TypedDict("MachineRehomeReceipt", {
-    "uplink": "str",
-    "id": "str",
-    "result": "MachineRehomeAnswer",
-})
-
-# MachineRehomeReceiptAnswer identifies the recorded hop, not the session action.
-MachineRehomeReceiptAnswer = typing.TypedDict("MachineRehomeReceiptAnswer", {
-    "id": "str",
-    "state": "str",
-    "replayed": "bool",
-})
-
-# MachineRehomeStatus is visible only to a participating machine. Bound is the
-# target incarnation's qualifying bind, never the machine's claim of startup.
-MachineRehomeStatus = typing.TypedDict("MachineRehomeStatus", {
-    "state": "str",
-    "outcome": "typing.NotRequired[str]",
-    "bound": "bool",
-    "preflight": "typing.NotRequired[str]",
-    "source_branch": "typing.NotRequired[str]",
-})
-
-# MachineRemovalBody is the seat or team owner removing a dead machine's registrations from the fleet, with the
-# reason it gives.
-MachineRemovalBody = typing.TypedDict("MachineRemovalBody", {
-    "reason": "str",
-})
-
-# MachineRemovalAnswer is the host removed, named by the registration the request named, and how many
-# machine credentials the removal revoked, none on an answer replayed from the first.
-MachineRemovalAnswer = typing.TypedDict("MachineRemovalAnswer", {
-    "machine": "str",
-    "status": "str",
-    "credentials": "int",
-    "replayed": "bool",
-})
-
-# MachineReportAnswer is what the door answers a machine's report with. MachineKey is the census's
-# alone: "held" while the door holds the machine's HPKE public key, "none" while it holds none, so
-# the agent posts it again (key-account-move design §Machine keys); absent when the answering door
-# predates machine keys.
-#
-# SandboxDisposals is the census's too: the launches among those it named as held whose sandbox the
-# owner or the seat asked to be disposed of (doc 209 §4.7). Absent when none, when the door could not
-# read them, or predates them; a machine that predates them ignores it.
-#
-# HeldBranches is the census's too: the branches of the census's repository that a session enrolled
-# now executes a card on, whose worktrees the machine's reaper keeps. Absent when the door could not
-# read them, or predates them; empty when nothing is held.
-MachineReportAnswer = typing.TypedDict("MachineReportAnswer", {
-    "status": "str",
-    "machine_key": "typing.NotRequired[str]",
-    "held_branches": "typing.NotRequired[list[str] | None]",
-    "sandbox_disposals": "typing.NotRequired[list[str] | None]",
-})
-
-# MachineSandbox is what a machine's census says of its sandboxing (doc 209 §4.3). Enabled says
-# whether new launches run in session images, and ImageGib, said only then, caps each image's size
-# in GiB. Live and Held are the image records the agent holds, said whether or not sandboxing is
-# enabled, since turning it off leaves the images that exist in place; Held names each image kept
-# until it is disposed of, at most SandboxHeldMax of them, and HeldTotal counts every image held,
-# named or not; a census that leaves it out holds no more than it names. HeldBytes is the disk every
-# kept image in the agent's store takes, of whichever workspace the login serves, since the store is
-# shared, and OwnBytes the part of it this census's own root's kept images take, every one of them
-# whether Held names it or not, and only its seat can dispose of them (#13083); an agent before the
-# field says none, and zero said is none held. The store is the sandbox records of the home of the OS
-# login the agent runs as: another login of the machine keeps another, and only that login's 2mw2lt
-# sandbox list reads it (#13083). StoreBytes is the size of the disk that store stands on, which
-# held_bytes and own_bytes are a share of, since a served checkout may stand on another disk, and
-# StoreLogin the name of the login that keeps it, as a portable account name and nothing more. Both
-# are said whenever held_bytes is and the agent could read them, and neither otherwise; an agent
-# before the fields says neither. A census that says them is read by itself, by ReadAt, and one that
-# does not beside the disk reading of a served checkout, which stood in for the store's. ReadAt is when the
-# agent read those records, apart from the worker census, and orders one report against another. An
-# agent says the field only when it read every record, so leaving it out keeps what was said. A
-# machine-local fact, as KitTool is: it keys nothing and composes with nothing across machines.
-MachineSandbox = typing.TypedDict("MachineSandbox", {
-    "enabled": "bool",
-    "image_gib": "typing.NotRequired[int]",
-    "live": "typing.NotRequired[int]",
-    "held": "typing.NotRequired[list[SandboxHeld]]",
-    "held_total": "typing.NotRequired[int]",
-    "held_bytes": "typing.NotRequired[int]",
-    "own_bytes": "typing.NotRequired[int]",
-    "store_bytes": "typing.NotRequired[int]",
-    "store_login": "typing.NotRequired[str]",
-    "read_at": "str",
-})
-
-# SandboxHeld is one image the machine keeps until it is disposed of: the launch it belonged to and
-# the reason in the machine's words.
-SandboxHeld = typing.TypedDict("SandboxHeld", {
-    "launch": "str",
-    "why": "str",
-})
-
-# SandboxTokenRequest asks for an App token reading a launch's repository on the machine's own
-# credential (doc 209 §4.6): the one the launch recorded by GitHub's id, or the workspace's own for a
-# launch that recorded none (#11130). It is asked for the clone a launch starts from (Scope is clone,
-# and Launch names the launch the machine holds open) or, once a sandboxed session has ended, for the
-# proof that its kept image holds nothing unpublished (§4.11: Scope is verify, and Session names the
-# session, whose enrolment must have ended, and whose launch's repository is read). A clone may name
-# in RepositoryID one of the launch's siblings, another live source of the workspace by its pinned id,
-# whose token reads that repository alone, minted on its own installation (#11130, task 7).
-SandboxTokenRequest = typing.TypedDict("SandboxTokenRequest", {
-    "uplink": "str",
-    "scope": "str",
-    "launch": "typing.NotRequired[str]",
-    "session": "typing.NotRequired[str]",
-    "repository_id": "typing.NotRequired[int]",
-})
-
-# SandboxTokenAnswer is GitHub's installation token, when it lapses in RFC 3339, and the repository
-# it was minted for as GitHub's mint answered it: the full name GitHub holds now for the pinned id,
-# and that id.
-SandboxTokenAnswer = typing.TypedDict("SandboxTokenAnswer", {
-    "token": "str",
-    "expires_at": "str",
-    "repository": "str",
-    "repository_id": "int",
-})
-
-# MachineUnmet is one condition a machine offering judges says it cannot meet, with its cause (doc
-# 222): an environment kind it cannot prepare, `environment:<kind>`, or a judge it withholds,
-# `judge:<vendor>`.
-MachineUnmet = typing.TypedDict("MachineUnmet", {
-    "condition": "str",
-    "cause": "str",
-})
-
-# MainMergeCICost is an owner-pulled reading, derived from existing executor writes and GitHub
-# workflow-run events. Counts are observed lower bounds when Complete is false. GitHub's events
-# carry no cancellation cause, so CancelledByMainMerges is unknown, never a measured zero.
-MainMergeCICost = typing.TypedDict("MainMergeCICost", {
-    "since": "str",
-    "until": "str",
-    "started": "int",
-    "cancelled_on_bot_heads": "int",
-    "cancelled_by_main_merges": "int | None",
-    "complete": "bool",
-    "repositories": "list[MainMergeCICostRepo] | None",
-})
-
-# MainMergeCICostRepo states coverage separately for each repository; an unread source never
-# turns into an apparently complete workspace zero. No workflow payload is stored by this read.
-MainMergeCICostRepo = typing.TypedDict("MainMergeCICostRepo", {
-    "repository": "str",
-    "started": "int",
-    "cancelled_on_bot_heads": "int",
-    "complete": "bool",
-    "unread": "bool",
-})
-
-# ManagementReading is one whole successful source capture. Missing members are unknown, not
-# retained members of a previous capture. Event times never advance just because capture succeeds.
-ManagementReading = typing.TypedDict("ManagementReading", {
-    "sampled_at": "str",
-    "turn": "typing.NotRequired[ManagementTurn | None]",
-    "step": "typing.NotRequired[ManagementStep | None]",
-    "request": "typing.NotRequired[ManagementRequest | None]",
-})
-
-ManagementTurn = typing.TypedDict("ManagementTurn", {
-    "id": "str",
-    "state": "str",
-    "started_at": "typing.NotRequired[str]",
-    "ended_at": "typing.NotRequired[str]",
-    "outcome": "typing.NotRequired[str]",
-})
-
-ManagementStep = typing.TypedDict("ManagementStep", {
-    "id": "str",
-    "at": "str",
-    "kind": "str",
-    "tool": "typing.NotRequired[str]",
-    "child": "typing.NotRequired[str]",
-})
-
-# ManagementRequest contains measured foreground request facts only. Error text and provider
-# bodies never leave the machine; Reason is a normalized class, Status a numeric HTTP status.
-# RetryAt is the scheduled due time, not the scheduling event's time or proof a retry occurred.
-ManagementRequest = typing.TypedDict("ManagementRequest", {
-    "id": "str",
-    "state": "typing.NotRequired[str]",
-    "started_at": "typing.NotRequired[str]",
-    "attempt": "typing.NotRequired[int | None]",
-    "retry_at": "typing.NotRequired[str]",
-    "delay_ms": "typing.NotRequired[int | None]",
-    "status": "typing.NotRequired[int | None]",
-    "reason": "typing.NotRequired[str]",
-    "vendor": "typing.NotRequired[str]",
-    "model": "typing.NotRequired[str]",
-})
-
-# ManagementFailure reports an unsuccessful capture without renewing the last successful one.
-ManagementFailure = typing.TypedDict("ManagementFailure", {
-    "attempted_at": "str",
-    "reason": "str",
-})
-
-# MemberList is GET /api/v1/teams/{team}/members: the team's live members, its owner first, then by
-# when they joined.
-MemberList = typing.TypedDict("MemberList", {
-    "members": "list[MemberDTO] | None",
-})
-
-# MemberDTO is one member. Login is the GitHub login Go holds for them, for display and never
-# authority; null when it holds none. JoinedAt is null for a member whose joining the journal does
-# not record.
-MemberDTO = typing.TypedDict("MemberDTO", {
-    "subject": "str",
-    "login": "str | None",
-    "owner": "bool",
-    "you": "bool",
-    "joined_at": "str | None",
-})
-
-# MemberRemoveAnswer is the member removed, or who left, and whether this was a retry answered
-# from the first.
-MemberRemoveAnswer = typing.TypedDict("MemberRemoveAnswer", {
-    "id": "str",
-    "replayed": "bool",
-})
-
-# TeamInvitationList is GET /api/v1/teams/{team}/invitations: every invitation of the team, newest
-# first.
-TeamInvitationList = typing.TypedDict("TeamInvitationList", {
-    "invitations": "list[TeamInvitationDTO] | None",
-})
-
-# TeamInvitationDTO is one invitation as its owner sees it. It names either GitHubID and Login or
-# Email, or neither on a legacy row; CreatedAt is null where the journal does
-# not record its issue. UsedBy is the subject that redeemed it.
-TeamInvitationDTO = typing.TypedDict("TeamInvitationDTO", {
-    "id": "str",
-    "github_id": "int | None",
-    "login": "str | None",
-    "email": "typing.NotRequired[str | None]",
-    "status": "typing.Literal[\"open\", \"used\", \"revoked\", \"expired\", \"awaiting-owner\"]",
-    "created_at": "str | None",
-    "expires_at": "str",
-    "used_at": "str | None",
-    "used_by": "str | None",
-    "revoked_at": "str | None",
-})
-
-# InvitationApproveAnswer is the invitation the owner approved, and whether this was a retry
-# answered from the first.
-InvitationApproveAnswer = typing.TypedDict("InvitationApproveAnswer", {
-    "id": "str",
-    "replayed": "bool",
-})
-
-# InvitationRevokeAnswer is the invitation revoked, and whether this was a retry answered from the
-# first.
-InvitationRevokeAnswer = typing.TypedDict("InvitationRevokeAnswer", {
-    "id": "str",
-    "replayed": "bool",
-})
-
-# ModelKeyBody is write-only. Its value is never part of an answer or event.
-ModelKeyBody = typing.TypedDict("ModelKeyBody", {
-    "key": "str",
-})
-
-# ModelKey is the public metadata of a sealed workspace credential.
-ModelKey = typing.TypedDict("ModelKey", {
-    "provider": "str",
-    "revision": "int",
-    "hint": "str",
-    "set_by": "str",
-    "set_at": "str",
-})
-
-ModelKeyRemoval = typing.TypedDict("ModelKeyRemoval", {
-    "removed": "bool",
-})
-
-# Momentum answers GET /momentum: where the workspace's live work is stuck, how its gates are
-# pressed, who is free while work waits, and how often work merges (go-momentum-design.md). It is
-# the incumbent's wire shape, console/src/desk/momentum.ts's `Momentum`. Merges is each UTC hour
-# in the window that holds a merge, `[hours since the epoch, merged]`, oldest first.
-Momentum = typing.TypedDict("Momentum", {
-    "window": "str",
-    "since": "str",
-    "repo": "str | None",
-    "merged": "int",
-    "merges": "list[list[int] | None] | None",
-    "stuck": "int",
-    "ageing": "MomentumAgeing",
-    "placement": "MomentumPlacement",
-    "gates": "MomentumGates",
-})
-
-# MomentumCard is a card as a momentum list names it: Since is the time it has stood from.
-MomentumCard = typing.TypedDict("MomentumCard", {
-    "id": "str",
-    "name": "str | None",
-    "lane": "str | None",
-    "st": "str | None",
-    "since": "str | None",
-    "pr": "int | None",
-    "session": "str | None",
-})
-
-# MomentumCards is a list's count over every card it holds and its oldest rows.
-MomentumCards = typing.TypedDict("MomentumCards", {
-    "n": "int",
-    "rows": "list[MomentumCard] | None",
-})
-
-# MomentumAgeing is live work in the first bucket each card meets. Unheld is in flight with no live
-# executor, which Go cannot hold: being in flight is having one.
-MomentumAgeing = typing.TypedDict("MomentumAgeing", {
-    "unheld": "MomentumCards",
-    "ungated": "MomentumCards",
-    "still": "MomentumCards",
-})
-
-MomentumIdle = typing.TypedDict("MomentumIdle", {
-    "name": "str",
-})
-
-MomentumPlacement = typing.TypedDict("MomentumPlacement", {
-    "idle": "list[MomentumIdle] | None",
-    "waiting": "MomentumCards",
-})
-
-# MomentumQueued is a commission still waiting for a reviewer.
-MomentumQueued = typing.TypedDict("MomentumQueued", {
-    "id": "str",
-    "kind": "str | None",
-    "pr": "int | None",
-    "repo": "str | None",
-    "state": "str",
-    "commissioned_at": "str | None",
-})
-
-MomentumQueue = typing.TypedDict("MomentumQueue", {
-    "n": "int",
-    "rows": "list[MomentumQueued] | None",
-})
-
-# MomentumRounds is a card's open pull request by the review rounds it has taken. Outcome is the
-# newest result's: pass, fail or unresolved.
-MomentumRounds = typing.TypedDict("MomentumRounds", {
-    "id": "str",
-    "name": "str | None",
-    "pr": "int",
-    "rounds": "int",
-    "ceiling": "int | None",
-    "outcome": "str | None",
-    "verdict": "str | None",
-})
-
-MomentumRoundList = typing.TypedDict("MomentumRoundList", {
-    "n": "int",
-    "rows": "list[MomentumRounds] | None",
-})
-
-# MomentumLatency is the median seconds from commission to verdict over the verdicts given in the
-# window, nil when none was.
-MomentumLatency = typing.TypedDict("MomentumLatency", {
-    "n": "int",
-    "median": "float | None",
-})
-
-MomentumGates = typing.TypedDict("MomentumGates", {
-    "queued": "MomentumQueue",
-    "rounds": "MomentumRoundList",
-    "latency": "MomentumLatency",
-})
-
-# MovingRead is GET /moving: what the phone's "What's moving" tab draws, the sessions the desk's
-# fleet shows with the cards they execute and, above them, the team's accounts as the usage strip
-# reads them. It is the phone's projection of the desk's session and account reads: it names an account
-# by the team's number and the reader's own label, and carries no account, machine or credential id.
-MovingRead = typing.TypedDict("MovingRead", {
-    "sessions": "list[MovingSession] | None",
-    "resting": "list[MovingSession] | None",
-    "parked": "int",
-    "accounts": "list[MovingAccount] | None",
-    "may_write": "bool",
-})
-
-# MovingSession is one enrolled session: who it is, what it runs on, how it stands and since when,
-# what it last said it is doing, and the cards it executes.
-MovingSession = typing.TypedDict("MovingSession", {
-    "name": "str",
-    "harness": "str",
-    "model": "str | None",
-    "model_maker": "str | None",
-    "rarity": "str | None",
-    "enrolled_at": "str",
-    "machine_name": "str | None",
-    "account": "MovingSessionAccount | None",
-    "parked": "bool",
-    "seat": "bool",
-    "activity": "str | None",
-    "since": "str | None",
-    "stale": "bool",
-    "stuck": "bool",
-    "doing": "str | None",
-    "blocked_on": "str | None",
-    "turn": "str | None",
-    "turn_since": "str | None",
-    "tool": "str | None",
-    "tool_since": "str | None",
-    "thinking_since": "str | None",
-    "background": "int | None",
-    "effort": "str | None",
-    "context": "SessionContext | None",
-    "cards": "list[MovingCard] | None",
-    "capabilities": "list[str] | None",
-    "files_max": "typing.NotRequired[int | None]",
-})
-
-# MovingSessionAccount names the account a session spends, as MovingAccount names one.
-MovingSessionAccount = typing.TypedDict("MovingSessionAccount", {
-    "vendor": "str",
-    "number": "int | None",
-    "label": "str | None",
-})
-
-# MovingCard is a card a session executes, by its wire id and name; Done is whether the session has
-# said done for it.
-MovingCard = typing.TypedDict("MovingCard", {
-    "id": "str",
-    "name": "str",
-    "done": "bool",
-})
-
-# MovingAccount is one account the team reads, named by vendor, the team's number and the reader's
-# own label, with its published verdict's state and its reading's windows.
-MovingAccount = typing.TypedDict("MovingAccount", {
-    "vendor": "str",
-    "number": "int | None",
-    "label": "str | None",
-    "harness": "str",
-    "serves": "bool",
-    "verdict": "str",
-    "verdict_reason": "str",
-    "taken_at": "str",
-    "live_until": "str",
-    "windows": "list[MovingWindow] | None",
-    "plan": "str | None",
-    "organization_type": "str | None",
-})
-
-# MovingWindow is one window of a reading in UsageLimit's own shapes, with what the desk's health
-# reads of it: Used is a fraction, ResetsAt as the reading wrote it.
-MovingWindow = typing.TypedDict("MovingWindow", {
-    "name": "str",
-    "role": "str | None",
-    "window_minutes": "float | None",
-    "used": "float | None",
-    "resets_at": "str | None",
-    "held": "bool | None",
-    "projection": "UsageProjection | None",
-    "linear": "typing.NotRequired[UsageLinear | None]",
-    "waste": "typing.NotRequired[MovingWaste | None]",
-    "scope": "str | None",
-    "scopes": "typing.NotRequired[list[str] | None]",
-    "group": "typing.NotRequired[str | None]",
-})
-
-# MovingWaste is a window's waste state alone.
-MovingWaste = typing.TypedDict("MovingWaste", {
-    "state": "str",
-})
-
-# MovingMachines is GET /moving/machines: the workspace's machines as the phone's Fleet draws them,
-# with whether the fleet is held.
-MovingMachines = typing.TypedDict("MovingMachines", {
-    "items": "list[MovingMachine] | None",
-    "more": "bool",
-    "read_at": "str",
-    "held": "MovingHold | None",
-})
-
-# MovingMachine is one machine: the fleet read's own FleetMachine, carrying only what the phone
-# draws — no machine, host, registration or account id, every nested root counted in NestedOmitted
-# rather than named — the workers its host runs against the cap it applied, nil where the host states
-# none, and the logins this reader may drain.
-MovingMachine = typing.TypedDict("MovingMachine", {
-    "key": "str",
-    "machine": "FleetMachine",
-    "workers": "HostWorkers | None",
-    "logins": "list[MovingLogin] | None",
-})
-
-# MovingLogin is one hardware and OS user of a machine, which is what a take-back takes.
-MovingLogin = typing.TypedDict("MovingLogin", {
-    "number": "int",
-    "registration": "typing.NotRequired[str]",
-    "leaving": "bool",
-    "work": "int",
-})
-
-# MovingHold is who holds the fleet and why.
-MovingHold = typing.TypedDict("MovingHold", {
-    "name": "str",
-    "why": "str",
-})
-
-ApproveDeviceRequest = typing.TypedDict("ApproveDeviceRequest", {
-    "hardware": "str",
-    "os_node": "str",
-    "profile": "str",
-    "reach": "str",
-})
-
-ExchangeDeviceRequest = typing.TypedDict("ExchangeDeviceRequest", {
-    "hardware": "str",
-    "os_node": "str",
-})
-
-DeviceApproval = typing.TypedDict("DeviceApproval", {
-    "approval_id": "str",
-    "secret": "str",
-    "machine": "str",
-    "os_node": "str",
-    "profile": "str",
-    "reach": "str",
-    "iat": "int",
-    "exp": "int",
-})
-
-RenewalProgress = typing.TypedDict("RenewalProgress", {
-    "status": "str",
-    "reason": "str",
-    "recheck_at": "int",
-})
-
-# MachineRevocation answers a machine's revocation of its own admission.
-MachineRevocation = typing.TypedDict("MachineRevocation", {
-    "status": "str",
-})
-
-# ObservationBatchBody is POST /{team}/{workspace}/steering/observe/batch: one to sixteen of a session's
-# spooled observations of one incarnation that names its runtime, oldest first, each the body of the
-# single observe route (#11575).
-ObservationBatchBody = typing.TypedDict("ObservationBatchBody", {
-    "observations": "list[typing.Any] | None",
-})
-
-# ObservationBatchAnswer is a result for each observation of the batch, in its order.
-ObservationBatchAnswer = typing.TypedDict("ObservationBatchAnswer", {
-    "results": "list[ObservationResult] | None",
-})
-
-# ObservationResult is what the single observe route answers one observation: Status, the Release the
-# door runs and, for an event that accepts one, the Notice its session is told; or Refused, the check
-# that quarantines it, which no retry of it changes.
-ObservationResult = typing.TypedDict("ObservationResult", {
-    "status": "typing.NotRequired[str]",
-    "release": "typing.NotRequired[str]",
-    "notice": "typing.NotRequired[str]",
-    "refused": "typing.NotRequired[str]",
-})
-
-# OwnershipOffers is the open offers of one kind a person is party to (#8430): those offered to
-# them, less any they declined, and those they made, which never show a decline.
-OwnershipOffers = typing.TypedDict("OwnershipOffers", {
-    "to_you": "list[OwnershipOffer] | None",
-    "from_you": "list[OwnershipOffer] | None",
-})
-
-# OwnershipOffer is one open offer. Login is the giver's in ToYou and the recipient's as the giver
-# typed it in FromYou. An account offer names the account by Vendor and AccountID.
-OwnershipOffer = typing.TypedDict("OwnershipOffer", {
-    "id": "str",
-    "kind": "str",
-    "vendor": "str",
-    "account_id": "str",
-    "login": "str",
-    "made_at": "str",
-    "lapses_at": "str",
-})
-
-# OfferAnswer is the answer to a party's word on an offer: accepted, declined or withdrawn.
-OfferAnswer = typing.TypedDict("OfferAnswer", {
-    "id": "str",
-    "status": "str",
-})
-
-# InstallationClaimBody connects GitHub for a team: the code GitHub handed back when its owner
-# authorized the App, and the repository whose installation the owner administers. Verifier is
-# the PKCE verifier when the authorization carried a challenge.
-InstallationClaimBody = typing.TypedDict("InstallationClaimBody", {
-    "code": "str",
-    "verifier": "typing.NotRequired[str]",
-    "repository": "str",
-})
-
-# InstallationClaimAnswer is the team's hold on the installation: newly "claimed", or already the
-# team's ("held"), and the workspaces serving the repository that now read it as their source. A
-# replay has no installation to name, and says so with Replayed.
-InstallationClaimAnswer = typing.TypedDict("InstallationClaimAnswer", {
-    "status": "str",
-    "installation_id": "typing.NotRequired[int]",
-    "repository": "typing.NotRequired[str]",
-    "sources": "typing.NotRequired[list[str] | None]",
-    "replayed": "typing.NotRequired[bool]",
-})
-
-# InstallationReleaseAnswer is the team's giving up of an installation it holds: "released", or
-# the same answer a retry reads ("replayed").
-InstallationReleaseAnswer = typing.TypedDict("InstallationReleaseAnswer", {
-    "status": "str",
-    "replayed": "typing.NotRequired[bool]",
-})
-
-# WorkspaceCreateBody makes a team's workspace (#11130, stage 2 design S3): its name, a label that
-# suggests the slug its address takes; the repositories it wants, each with GitHub's id where known;
-# and home, the repository a classic workspace is made for. A body without home is a folder, refused
-# folder-unserved until the release that serves folders. The old body names only repository, read
-# as a classic create of it.
-WorkspaceCreateBody = typing.TypedDict("WorkspaceCreateBody", {
-    "repository": "typing.NotRequired[str]",
-    "name": "typing.NotRequired[str]",
-    "repositories": "typing.NotRequired[list[WorkspaceRepositoryBody] | None]",
-    "home": "typing.NotRequired[str]",
-})
-
-# RepositoriesBody wants more repositories for a workspace, the owner's or the seat's (#11130, stage 2
-# design S3); RepositoriesAnswer is every live want after it.
-RepositoriesBody = typing.TypedDict("RepositoriesBody", {
-    "repositories": "list[WorkspaceRepositoryBody] | None",
-})
-
-RepositoriesAnswer = typing.TypedDict("RepositoriesAnswer", {
-    "repositories": "list[WorkspaceRepositoryDTO] | None",
-    "replayed": "typing.NotRequired[bool]",
-    "position": "int",
-})
-
-# RepositoryReleaseAnswer is a want released by its own id, the owner's alone; the source reading it
-# is retired in the same command.
-RepositoryReleaseAnswer = typing.TypedDict("RepositoryReleaseAnswer", {
-    "want": "str",
-    "status": "str",
-    "replayed": "typing.NotRequired[bool]",
-    "position": "int",
-})
-
-# RepositoryCharterBody chooses a live want as the workspace's charter, the owner's or the seat's;
-# RepositoryCharterAnswer is the choice kept on that want and bound while its source is live.
-RepositoryCharterBody = typing.TypedDict("RepositoryCharterBody", {
-    "want": "str",
-})
-
-RepositoryCharterAnswer = typing.TypedDict("RepositoryCharterAnswer", {
-    "want": "str",
-    "status": "str",
-    "replayed": "typing.NotRequired[bool]",
-    "position": "int",
-})
-
-# WorkspaceRepositoryBody is one repository a workspace is to want, with GitHub's id where the
-# client read it.
-WorkspaceRepositoryBody = typing.TypedDict("WorkspaceRepositoryBody", {
-    "repository": "str",
-    "repository_id": "typing.NotRequired[int]",
-})
-
-# WorkspaceCreateAnswer is the new workspace as access lists it, and its source: "registered" when
-# the team already held the repository's installation, so the source is read from now; empty when
-# Connect GitHub has yet to run for it.
-WorkspaceCreateAnswer = typing.TypedDict("WorkspaceCreateAnswer", {
-    "id": "str",
-    "workspace_id": "str",
-    "team_id": "str",
-    "repo": "str",
-    "address": "str",
-    "source": "typing.NotRequired[str]",
-    "replayed": "typing.NotRequired[bool]",
-})
-
-# TeamNameBody is the name a team's owner gives it; TeamNameAnswer is the name kept, trimmed.
-TeamNameBody = typing.TypedDict("TeamNameBody", {
-    "name": "str",
-})
-
-TeamNameAnswer = typing.TypedDict("TeamNameAnswer", {
-    "name": "str",
-})
-
-# SlugBody is the slug a team's owner moves the team or a workspace to; TeamSlugAnswer is the team's
-# new slug, and WorkspaceAddressAnswer the workspace's new `<team>/<workspace>`.
-SlugBody = typing.TypedDict("SlugBody", {
-    "slug": "str",
-})
-
-TeamSlugAnswer = typing.TypedDict("TeamSlugAnswer", {
-    "slug": "str",
-})
-
-WorkspaceAddressAnswer = typing.TypedDict("WorkspaceAddressAnswer", {
-    "address": "str",
-})
-
-# WorkspaceRetireAnswer names the workspace retired, by the alias it was reached at.
-WorkspaceRetireAnswer = typing.TypedDict("WorkspaceRetireAnswer", {
-    "retired": "str",
-})
-
-# TeamRetireBody is the owner's word for a team's retirement: the team's address, typed.
-TeamRetireBody = typing.TypedDict("TeamRetireBody", {
-    "confirm": "str",
-})
-
-# TeamRetireAnswer names the team retired, by its id; Already when an earlier request retired it.
-TeamRetireAnswer = typing.TypedDict("TeamRetireAnswer", {
-    "retired": "str",
-    "already": "bool",
-})
-
-# TeamIntentBody is an operator's authorization of a team of one's own for a GitHub identity, which
-# need not have signed up yet: its numeric id, and its login for display.
-TeamIntentBody = typing.TypedDict("TeamIntentBody", {
-    "github_id": "int",
-    "login": "str",
-})
-
-# TeamIntentAnswer names the authorization, which the person's access lists as a "team" invitation.
-TeamIntentAnswer = typing.TypedDict("TeamIntentAnswer", {
-    "id": "str",
-    "replayed": "typing.NotRequired[bool]",
-})
-
-# TeamCreateBody creates the team an authorization reserved for the caller, with its first
-# workspace: the repository it serves is the workspace's name. Each takes the address its name
-# suggests, `<team>/<workspace>`.
-TeamCreateBody = typing.TypedDict("TeamCreateBody", {
-    "authorization": "str",
-    "team_name": "str",
-    "workspace_name": "str",
-})
-
-# TeamCreateAnswer is the new team, of which the caller is the owner, and its first workspace.
-TeamCreateAnswer = typing.TypedDict("TeamCreateAnswer", {
-    "id": "str",
-    "workspace": "WorkspaceDTO",
-    "replayed": "typing.NotRequired[bool]",
-})
-
-# InstallationHeld says whether the team holds the App's installation on a repository, which is
-# when its workspaces' sources can be read: what the install engine waits for after the owner is
-# sent to Connect GitHub.
-InstallationHeld = typing.TypedDict("InstallationHeld", {
-    "held": "bool",
-    "installation_id": "typing.NotRequired[int]",
-    "repository": "typing.NotRequired[str]",
-    "refused": "typing.NotRequired[InstallationRefused | None]",
-    "reconciling": "typing.NotRequired[InstallationReconciling | None]",
-    "waiting": "typing.NotRequired[InstallationWaiting | None]",
-})
-
-# WorkspaceRepositories is where each repository a workspace wants stands (stage 2 design S4).
-WorkspaceRepositories = typing.TypedDict("WorkspaceRepositories", {
-    "repositories": "list[WorkspaceRepositoryStanding] | None",
-})
-
-# WorkspaceRepositoryStanding is one want: held, waiting and why, or refused and on what.
-WorkspaceRepositoryStanding = typing.TypedDict("WorkspaceRepositoryStanding", {
-    "id": "str",
-    "repository": "str",
-    "repository_id": "typing.NotRequired[int]",
-    "state": "str",
-    "installation_id": "typing.NotRequired[int]",
-    "why": "typing.NotRequired[str]",
-    "check": "typing.NotRequired[str]",
-    "approver": "typing.NotRequired[str]",
-})
-
-# InstallationWaiting is what a repository not yet held waits on.
-InstallationWaiting = typing.TypedDict("InstallationWaiting", {
-    "check": "str",
-    "approver": "typing.NotRequired[str]",
-    "account": "typing.NotRequired[str]",
-    "installation_id": "typing.NotRequired[int]",
-})
-
-# InstallationReconciling is where the webhook's reconcile of an installation stands.
-InstallationReconciling = typing.TypedDict("InstallationReconciling", {
-    "check": "str",
-    "at": "str",
-    "settled": "typing.NotRequired[bool]",
-})
-
-# InstallationRefused is a Connect GitHub claim coordination refused.
-InstallationRefused = typing.TypedDict("InstallationRefused", {
-    "check": "str",
-    "at": "str",
-    "request": "str",
-})
-
-# PeakWindowRead describes one binding's offering, not an account-wide quota verdict.
-PeakWindowRead = typing.TypedDict("PeakWindowRead", {
-    "state": "str",
-    "binding": "str",
-    "vendor": "str",
-    "account": "str",
-    "offering": "typing.NotRequired[str]",
-    "from": "typing.NotRequired[str | None]",
-    "to": "typing.NotRequired[str | None]",
-    "buffer_start": "typing.NotRequired[str | None]",
-    "factor": "typing.NotRequired[float]",
-    "source": "typing.NotRequired[str]",
-    "source_taken_at": "typing.NotRequired[str | None]",
-    "frozen": "bool",
-    "reason": "typing.NotRequired[str]",
-})
-
-# PeakOverrideBody is the seat or the owner running a vendor's peak through for this workspace's
-# work: builds, gates or both, until an RFC 3339 time or a duration from now (the vendor's known
-# window's end when it names none), and why (#9712).
-PeakOverrideBody = typing.TypedDict("PeakOverrideBody", {
-    "vendor": "str",
-    "work": "str",
-    "until": "typing.NotRequired[str]",
-    "why": "str",
-})
-
-# PeakOverrideEndBody ends the override standing for a vendor, with why when one is given.
-PeakOverrideEndBody = typing.TypedDict("PeakOverrideEndBody", {
-    "vendor": "str",
-    "why": "typing.NotRequired[str]",
-})
-
-# PeakOverrideRead is a peak override as it was recorded: who, by kind (owner or seat), and when.
-PeakOverrideRead = typing.TypedDict("PeakOverrideRead", {
-    "id": "str",
-    "vendor": "str",
-    "work": "str",
-    "until": "str",
-    "why": "str",
-    "by": "str",
-    "at": "str",
-})
-
-# PeakOverrideAnswer is the override a record or an end settled on.
-PeakOverrideAnswer = typing.TypedDict("PeakOverrideAnswer", {
-    "status": "str",
-    "override": "PeakOverrideRead",
-    "replayed": "bool",
-})
-
-# PlacementRead is where the arbiter would place a launch, read without placing it: each judged
-# candidate, the chosen one first and the rest by the order they were ranked by, then the ones a
-# check took out before judging. Reason is why none would be chosen, empty when one would.
-PlacementRead = typing.TypedDict("PlacementRead", {
-    "arbiter_first": "bool",
-    "reason": "typing.NotRequired[str]",
-    "candidates": "list[PlacementCandidate] | None",
-    "filtered": "list[PlacementFiltered] | None",
-})
-
-# PlacementCandidate is one judged machine and account: the account's verdict and number, the
-# host's measured room and worker cap, the launch terms and their weighted order, and the check that
-# passed it over, empty when it was ranked.
-PlacementCandidate = typing.TypedDict("PlacementCandidate", {
-    "machine": "str",
-    "host": "typing.NotRequired[str]",
-    "vendor": "str",
-    "account": "typing.NotRequired[str]",
-    "chosen": "bool",
-    "account_number": "typing.NotRequired[int | None]",
-    "account_sessions": "typing.NotRequired[int | None]",
-    "verdict": "typing.NotRequired[PlacementVerdict | None]",
-    "overloaded": "bool",
-    "load_room": "typing.NotRequired[float | None]",
-    "worker_limit": "typing.NotRequired[int | None]",
-    "worker_used": "typing.NotRequired[int | None]",
-    "terms": "typing.NotRequired[PlacementTerms | None]",
-    "order": "typing.NotRequired[float | None]",
-    "passed": "typing.NotRequired[str]",
-    "model": "typing.NotRequired[str]",
-    "fast": "typing.NotRequired[bool]",
-    "fast_model": "typing.NotRequired[str]",
-    "fast_eligible": "typing.NotRequired[bool]",
-    "fast_kept_by": "typing.NotRequired[str]",
-    "above": "typing.NotRequired[int]",
-    "rung": "typing.NotRequired[str]",
-    "harness": "typing.NotRequired[str]",
-    "harness_from": "typing.NotRequired[str]",
-    "preferred_harness": "typing.NotRequired[str]",
-    "harness_why": "typing.NotRequired[str]",
-    "effort": "typing.NotRequired[str]",
-    "thinking": "typing.NotRequired[str]",
-    "multiplier": "typing.NotRequired[float | None]",
-    "launcher_command": "typing.NotRequired[str]",
-    "draw": "typing.NotRequired[PlacementDraw | None]",
-    "scarcity_bottleneck": "typing.NotRequired[ScarcityBottleneck | None]",
-    "waste": "typing.NotRequired[PlacementWaste | None]",
-    "binding": "typing.NotRequired[str]",
-    "peak": "typing.NotRequired[PlacementPeak | None]",
-    "peak_exception": "typing.NotRequired[str]",
-    "frozen": "typing.NotRequired[bool]",
-})
-
-# PlacementWaste is the largest-window capacity fact a placement candidate was ranked by.
-PlacementWaste = typing.TypedDict("PlacementWaste", {
-    "window": "str",
-    "resets_at": "typing.NotRequired[str | None]",
-    "state": "str",
-    "trigger": "typing.NotRequired[str]",
-    "waste_at_near_peak": "typing.NotRequired[float | None]",
-    "unspent": "typing.NotRequired[float | None]",
-})
-
-# PlacementPeak is a candidate's retained peak evidence as its placement reads answer it (#7503):
-# the reading's wire as capacity_state returned it and when it was taken, the models and offering
-# it read, and the work, buffer and reading-age bound the peak was judged against.
-PlacementPeak = typing.TypedDict("PlacementPeak", {
-    "reading": "typing.NotRequired[PlacementReading | None]",
-    "models": "list[str] | None",
-    "offering": "str",
-    "work_ns": "int",
-    "buffer_ns": "int",
-    "max_reading_age_ns": "int",
-})
-
-# PlacementReading is a reading's wire and when it was taken.
-PlacementReading = typing.TypedDict("PlacementReading", {
-    "wire": "typing.Any",
-    "taken_at": "str",
-})
-
-# PlacementVerdict is the account's verdict as placement judged it.
-PlacementVerdict = typing.TypedDict("PlacementVerdict", {
-    "state": "str",
-    "reason": "typing.NotRequired[str]",
-    "tier": "int",
-    "score": "float",
-})
-
-# PlacementTerms are a launch candidate's terms before weighting.
-PlacementTerms = typing.TypedDict("PlacementTerms", {
-    "scarcity": "typing.NotRequired[float]",
-    "runway": "float",
-    "room": "float",
-    "load": "float",
-    "spread": "float",
-    "share": "float",
-    "dedicated": "float",
-    "on_battery": "typing.NotRequired[float]",
-})
-
-# PlacementFiltered is a candidate a check took out before judging, and the check. NoAccount is
-# the launchers this machine's census said offer nothing, each with its one cause (#6793), on the
-# entries the launcher's absence filtered: what the entry's own machine could have said.
-PlacementFiltered = typing.TypedDict("PlacementFiltered", {
-    "machine": "str",
-    "host": "typing.NotRequired[str]",
-    "vendor": "str",
-    "account": "typing.NotRequired[str]",
-    "reason": "str",
-    "no_account": "typing.NotRequired[list[FleetNoAccount] | None]",
-    "forge_login": "typing.NotRequired[ForgeLogin | None]",
-})
-
-# PlacementDraw is a candidate's measured quota-draw forecast as the decision journal keeps it
-# (#7167, design.md "Journal contract"): version 1, the fleet occupancy the decision read, the
-# team's own allocation count when one paired (absent when none did — a window fitted on the
-# team's basis composes over it, one fitted on the fleet's over the occupancy, each window its
-# own, because the basis travels with the estimate), the meter's age, the calibration applied,
-# the stage, whether the account's draw is measured, the forecast verdict and the per-window
-# fits. Immutable once written.
-PlacementDraw = typing.TypedDict("PlacementDraw", {
-    "version": "int",
-    "occupancy": "int",
-    "team_occupancy": "typing.NotRequired[int | None]",
-    "age_ns": "int",
-    "calibration_percent": "int",
-    "stage": "str",
-    "measured": "bool",
-    "forecast_verdict": "typing.NotRequired[PlacementVerdict | None]",
-    "windows": "list[PlacementDrawWindow] | None",
-})
-
-# PlacementDrawWindow is one window's fitted draw: the current resets_at, the fitted
-# fraction-of-quota per second (absent when unmeasured), where the fit came from, how many
-# retained samples fed it, their reading range, the reset the samples were taken under when a
-# prior supplied the fit, and which count basis the estimate travels with.
-PlacementDrawWindow = typing.TypedDict("PlacementDrawWindow", {
-    "window": "str",
-    "window_minutes": "float",
-    "resets_at": "str",
-    "rate_per_second": "typing.NotRequired[float | None]",
-    "source": "str",
-    "samples": "int",
-    "first_reading": "typing.NotRequired[str | None]",
-    "last_reading": "typing.NotRequired[str | None]",
-    "sample_resets_at": "typing.NotRequired[str | None]",
-    "count_basis": "typing.NotRequired[str]",
-})
-
-# ScarcityBottleneck explains a host's most restricted other standing route. Replay uses only the
-# retained numeric scarcity term, never this explanation or today's topology.
-ScarcityBottleneck = typing.TypedDict("ScarcityBottleneck", {
-    "vendor": "str",
-    "model": "str",
-    "homes": "int",
-})
-
-# PlacementDecisions answers a workspace's recorded placement decisions, newest first (#6655): asked
-# for one launch's, gate round's or session's placement, each run of it; otherwise each placement's
-# newest decision in the last day that was not a wait.
-PlacementDecisions = typing.TypedDict("PlacementDecisions", {
-    "items": "list[PlacementRun] | None",
-})
-
-# PlacementRun is one placement decision, or a run of waiting decisions alike in all but their
-# scores, collapsed into the newest: Count of them, the first at First.
-PlacementRun = typing.TypedDict("PlacementRun", {
-    "id": "str",
-    "work_kind": "str",
-    "work_id": "str",
-    "outcome": "str",
-    "reason": "str | None",
-    "policy": "int",
-    "decided_at": "str",
-    "first": "str",
-    "count": "int",
-    "asked": "PlacementAsk",
-    "candidates": "list[PlacementCandidate] | None",
-    "filtered": "list[PlacementFiltered] | None",
-})
-
-# PlacementAsk is what was asked to be placed: a launch's harness, model or floor, effort and card;
-# a gate round's kind, repository, pull request or branch, and round.
-PlacementAsk = typing.TypedDict("PlacementAsk", {
-    "harness": "typing.NotRequired[str | None]",
-    "model": "typing.NotRequired[str | None]",
-    "floor": "typing.NotRequired[str | None]",
-    "effort": "typing.NotRequired[str | None]",
-    "card": "typing.NotRequired[str | None]",
-    "gate": "typing.NotRequired[str | None]",
-    "repo": "typing.NotRequired[str | None]",
-    "pr": "typing.NotRequired[int | None]",
-    "branch": "typing.NotRequired[str | None]",
-    "round": "typing.NotRequired[int | None]",
-    "fast": "typing.NotRequired[bool]",
-})
-
-# PoolBoxBody is write-only. Its key is never part of an answer or event.
-PoolBoxBody = typing.TypedDict("PoolBoxBody", {
-    "key": "str",
-    "purpose": "typing.NotRequired[str]",
-    "generation": "typing.NotRequired[int]",
-})
-
-# PoolBoxRemovalBody is a removal's body, which the owner's browser may leave empty.
-PoolBoxRemovalBody = typing.TypedDict("PoolBoxRemovalBody", {
-    "generation": "typing.NotRequired[int]",
-})
-
-# PoolBox is a box's entry in the workspace's pool, without its key (doc 220 §3.3).
-PoolBox = typing.TypedDict("PoolBox", {
-    "provider": "str",
-    "machine_id": "str",
-    "hardware": "str",
-    "purpose": "str",
-    "host": "str",
-    "hint": "str",
-    "revision": "int",
-    "set_by": "str",
-    "set_at": "str",
-    "linked_after_seconds": "typing.NotRequired[int | None]",
-    "counted_since": "str",
-    "counted_to": "str",
-    "awake_seconds": "int",
-    "unread_seconds": "int",
-    "judging_seconds": "int",
-})
-
-# PoolBoxList is never null: an empty pool answers an empty list.
-PoolBoxList = typing.TypedDict("PoolBoxList", {
-    "boxes": "list[PoolBox]",
-})
-
-PoolBoxRemoval = typing.TypedDict("PoolBoxRemoval", {
-    "removed": "bool",
-})
-
-# AgentRefusal is the body an agent route's own handler refuses with, as application/json: the
-# incumbent's shape, which the machine's agent reads. A refusal before the handler (admission,
-# routing) is still the Problem.
-AgentRefusal = typing.TypedDict("AgentRefusal", {
-    "refused": "str",
-    "title": "typing.NotRequired[str]",
-    "detail": "typing.NotRequired[str]",
-    "request": "typing.NotRequired[str]",
-})
-
-# Problem is a refusal's body (RFC 9457). Code names the check that refused,
-# never a value; Title is a human sentence and never carries a secret or token.
-Problem = typing.TypedDict("Problem", {
-    "type": "str",
-    "status": "int",
-    "code": "str",
-    "field": "typing.NotRequired[str]",
-    "title": "typing.NotRequired[str]",
-    "detail": "typing.NotRequired[str]",
-    "remedy": "typing.Literal[\"reconnect\", \"fix-input\", \"resend\", \"wait\", \"update-plugin\", \"none\"]",
-    "standing": "typing.NotRequired[AccountSpend | None]",
-    "destinations": "typing.NotRequired[list[AccountCopyTaken] | None]",
-    "wait_seconds": "typing.NotRequired[int]",
-    "request": "typing.NotRequired[str]",
-})
-
-# ProductionHoldBody holds production on the release it serves (documentation/ci/34 §5), fenced by
-# the seat's generation. The authenticated carrier names the holder, never this body.
-ProductionHoldBody = typing.TypedDict("ProductionHoldBody", {
-    "why": "str",
-    "generation": "int",
-})
-
-# ProductionHoldAnswer is the hold as serve wrote it.
-ProductionHoldAnswer = typing.TypedDict("ProductionHoldAnswer", {
-    "by": "str",
-    "generation": "int",
-})
-
-# ProductionReleaseBody releases the seat's hold on production, fenced by the seat's generation.
-ProductionReleaseBody = typing.TypedDict("ProductionReleaseBody", {
-    "generation": "int",
-})
-
-# ProductionReleaseAnswer says whether the seat's hold stood to release, and whether the watch
-# workspace's fleet hold still holds production, which only the fleet's release lifts.
-ProductionReleaseAnswer = typing.TypedDict("ProductionReleaseAnswer", {
-    "released": "bool",
-    "fleet_held": "bool",
-})
-
-# ProductionRetryBody asks the next pass to deploy again the release whose attempt it names,
-# fenced by the seat's generation.
-ProductionRetryBody = typing.TypedDict("ProductionRetryBody", {
-    "attempt": "str",
-    "generation": "int",
-})
-
-# ProductionRetryAnswer is the attempt the retry names.
-ProductionRetryAnswer = typing.TypedDict("ProductionRetryAnswer", {
-    "attempt": "str",
-})
-
-# PushSubscriptionBody is the body of POST /push/subscriptions: the browser's PushSubscription as
-# its toJSON() writes it, whose expiry is taken and not kept; or a phone's native address, its
-# transport (fcm), the build variant it names as a routing hint, and its device token. A body is
-# one shape or the other, never a mixture.
-PushSubscriptionBody = typing.TypedDict("PushSubscriptionBody", {
-    "endpoint": "typing.NotRequired[str]",
-    "expirationTime": "typing.NotRequired[float | None]",
-    "keys": "typing.NotRequired[PushSubscriptionKeys]",
-    "transport": "typing.NotRequired[str]",
-    "variant": "typing.NotRequired[str]",
-    "token": "typing.NotRequired[str]",
-})
-
-# PushSubscriptionKeys are the browser's two keys, base64url: its P-256 public key and its
-# authentication secret.
-PushSubscriptionKeys = typing.TypedDict("PushSubscriptionKeys", {
-    "p256dh": "str",
-    "auth": "str",
-})
-
-# PushSubscriptionAnswer is a registration's answer: the subscription and the revision it now holds.
-PushSubscriptionAnswer = typing.TypedDict("PushSubscriptionAnswer", {
-    "id": "str",
-    "revision": "int",
-    "sign_in_bound": "typing.NotRequired[bool]",
-})
-
-# PushSubscriptionList is GET /push/subscriptions: the reader's own active subscriptions, never
-# where they deliver.
-PushSubscriptionList = typing.TypedDict("PushSubscriptionList", {
-    "subscriptions": "list[PushSubscriptionDTO] | None",
-})
-
-PushSubscriptionDTO = typing.TypedDict("PushSubscriptionDTO", {
-    "id": "str",
-    "revision": "int",
-    "created_at": "str",
-})
-
-# PushRevocationAnswer is a revocation's answer: the subscription it ended.
-PushRevocationAnswer = typing.TypedDict("PushRevocationAnswer", {
-    "id": "str",
-})
-
-# PushKey is the workspace's VAPID public key, base64url of its uncompressed P-256 point: the
-# applicationServerKey a browser subscribes with.
-PushKey = typing.TypedDict("PushKey", {
-    "public_key": "str",
-})
-
-# PushCommandBody is the body of a push command its path names whole: the key's and a
-# revocation's, {}.
-PushCommandBody = typing.TypedDict("PushCommandBody", {})
-
-# PushTestAnswer is a test's answer: the one push it enqueued to the caller's own subscription.
-PushTestAnswer = typing.TypedDict("PushTestAnswer", {
-    "effect": "str",
-})
-
-# PushRaiseBody is the body of POST /sessions/{session}/push/raises: the seat's generation, what
-# the push shows, and the need or session its click lands on.
-PushRaiseBody = typing.TypedDict("PushRaiseBody", {
-    "generation": "int",
-    "title": "str",
-    "text": "str",
-    "need": "typing.NotRequired[str]",
-    "session": "typing.NotRequired[str]",
-})
-
-# PushRaiseAnswer is a raise's answer: the raise and how many pushes it enqueued. Each is sent
-# later; none has been delivered yet.
-PushRaiseAnswer = typing.TypedDict("PushRaiseAnswer", {
-    "raise": "str",
-    "enqueued": "int",
-})
-
-# RebindBody is the seat moving a session to the machine that succeeded its own: the session, and
-# that machine's registration as the session list names it (`machine_registration`).
-RebindBody = typing.TypedDict("RebindBody", {
-    "to": "str",
-    "machine": "str",
-})
-
-# RebindAnswer is the session a rebind moved and the machine registration it now stands on.
-RebindAnswer = typing.TypedDict("RebindAnswer", {
-    "session": "str",
-    "machine": "str",
-    "status": "str",
-    "replayed": "bool",
-})
-
-# Registry is the makers and the account vendors that differ from the default, the model cards, the
-# platform ladder's ratings, the gate catalog's judges, the routes and the vendors' peak rules. Each section is read from the store that holds it today; the document is their one
-# contract, and its version is the digest of its canonical encoding.
-Registry = typing.TypedDict("Registry", {
-    "schema": "int",
-    "makers": "list[str] | None",
-    "vendors": "dict[str, RegistryVendor] | None",
-    "cards": "dict[str, ModelCard] | None",
-    "ladder": "list[RegistryRating] | None",
-    "judges": "list[RegistryJudge] | None",
-    "routes": "list[RegistryRoute] | None",
-    "peaks": "list[RegistryPeak] | None",
-})
-
-# RegistryGold is the gold document: the routes and peak rules a release ships, which the registry reads
-# for a section its store has never been written, and the routes alone a machine routes by until a
-# coordination sends it a part (#10142 slice 7).
-RegistryGold = typing.TypedDict("RegistryGold", {
-    "schema": "int",
-    "routes": "list[RegistryRoute] | None",
-    "peaks": "typing.NotRequired[list[RegistryPeak] | None]",
-})
-
-# RegistryRoute is how a harness reaches a model on a vendor: the id its runtime is handed, the provider
-# template where it has several, and the spec it declares where its own catalog does not list the model.
-RegistryRoute = typing.TypedDict("RegistryRoute", {
-    "harness": "str",
-    "vendor": "str",
-    "model": "str",
-    "wire": "str",
-    "template": "typing.NotRequired[str | None]",
-    "window": "typing.NotRequired[int | None]",
-    "max_output": "typing.NotRequired[int | None]",
-    "roles": "typing.NotRequired[list[str] | None]",
-    "efforts": "typing.NotRequired[list[str] | None]",
-})
-
-# RegistryPeak is one rule of a vendor's peak schedule, keyed by its vendor and name: the hours in
-# which the vendor charges an account's quota at Factor times its usual rate (#10142 slice 6). A rule
-# with a Meter binds only an account whose reading names that limit kind; Models narrow it to work on
-# those canonical models. From and To are clocks in TZ, a fixed offset, and a From after its To wraps
-# past midnight, the window belonging to the day it starts on; a rule giving neither is the whole day. Since and
-# Until are dates in TZ bounding the days a window may start on, Until's own excluded.
-RegistryPeak = typing.TypedDict("RegistryPeak", {
-    "vendor": "str",
-    "name": "str",
-    "meter": "typing.NotRequired[str]",
-    "models": "typing.NotRequired[list[str] | None]",
-    "days": "typing.NotRequired[list[str] | None]",
-    "from": "typing.NotRequired[str]",
-    "to": "typing.NotRequired[str]",
-    "tz": "str",
-    "factor": "float",
-    "since": "typing.NotRequired[str]",
-    "until": "typing.NotRequired[str]",
-})
-
-# RegistryVendor is an account vendor's record where it differs from the default, which carries its own
-# name's maker, resells nothing and lists what it serves (#10142 slice 7k).
-RegistryVendor = typing.TypedDict("RegistryVendor", {
-    "carries": "VendorCarriage",
-    "unrouted": "list[str] | None",
-    "resells": "bool",
-    "lists_more_than_serves": "bool",
-})
-
-# VendorCarriage is which makers a vendor's accounts serve: own, its own name's maker, so a vendor named
-# for no maker carries none; or listed, the makers it names, never empty.
-VendorCarriage = typing.TypedDict("VendorCarriage", {
-    "kind": "str",
-    "makers": "typing.NotRequired[list[str] | None]",
-})
-
-# RegistryRating is one platform ladder row.
-RegistryRating = typing.TypedDict("RegistryRating", {
-    "selector": "str",
-    "rarity": "str",
-    "model": "typing.NotRequired[str]",
-})
-
-# RegistryJudge is one gate catalog row, every column but its policy version.
-RegistryJudge = typing.TypedDict("RegistryJudge", {
-    "vendor": "str",
-    "tier": "str",
-    "final": "bool",
-    "selector": "str",
-    "expected_model": "str",
-    "effort": "str",
-    "deeper": "bool",
-    "observation": "str",
-    "preference": "float",
-    "base_model": "typing.NotRequired[str | None]",
-    "maker": "typing.NotRequired[str | None]",
-})
-
-# RegistryPins are the versions of the stores the document was read from.
-RegistryPins = typing.TypedDict("RegistryPins", {
-    "ladder": "int",
-    "catalog": "int",
-    "catalog_digest": "str",
-    "prices": "str",
-    "routes": "int",
-    "peaks": "int",
-})
-
-# RegistryRead is the registry as it stands, its version and the pins it was read at, and what
-# coordination resolves of each model the document names: derived from the document, so no part of
-# its version.
-RegistryRead = typing.TypedDict("RegistryRead", {
-    "version": "str",
-    "registry": "Registry",
-    "pins": "RegistryPins",
-    "models": "dict[str, RegistryModel] | None",
-})
-
-# RegistryModel is a model the registry names, by its maker and its rung on the platform ladder the
-# read holds; each is absent where nothing resolves it.
-RegistryModel = typing.TypedDict("RegistryModel", {
-    "maker": "typing.NotRequired[str]",
-    "rung": "typing.NotRequired[str]",
-})
-
-# RegistryView is what every member reads of the registry (#10142 slice 6): the routes a brain is
-# seated on, and the platform ladder's rung for each model they or the ladder's rows name. It carries no
-# judge, evidence or held write; those are the platform team's to read.
-RegistryView = typing.TypedDict("RegistryView", {
-    "routes": "list[BrainRoute] | None",
-    "rungs": "dict[str, str] | None",
-})
-
-# BrainRoute is a model a brain runs on in a harness whose brains are routed, and the levels it is
-# launched at, shallowest first.
-BrainRoute = typing.TypedDict("BrainRoute", {
-    "harness": "str",
-    "model": "str",
-    "efforts": "list[str] | None",
-})
-
-# RegistryOp is one change to the document: card.set replaces a model's card and card.delete removes
-# it; ladder.rate rates a selector on the platform ladder at a rung with the model a floor starts, or
-# takes it off with the rarity none; judge.add catalogues a judge with the evidence a harness reported
-# it as its expected model, and judge.end takes the judge its vendor, tier, final and expected model name
-# out of the catalog; route.set writes a route whole, and route.end takes out the route its harness,
-# vendor and model name; peak.set writes a peak rule whole, and peak.end takes out the rule keyed by its
-# vendor and name.
-RegistryOp = typing.TypedDict("RegistryOp", {
-    "op": "str",
-    "model": "typing.NotRequired[str]",
-    "card": "typing.NotRequired[ModelCard | None]",
-    "selector": "typing.NotRequired[str]",
-    "rarity": "typing.NotRequired[str]",
-    "judge": "typing.NotRequired[RegistryJudge | None]",
-    "evidence": "typing.NotRequired[RegistryEvidence | None]",
-    "route": "typing.NotRequired[RegistryRoute | None]",
-    "peak": "typing.NotRequired[RegistryPeak | None]",
-})
-
-# RegistryEvidence is what a judge's harness reported as the reviewer's model, and where it read it.
-RegistryEvidence = typing.TypedDict("RegistryEvidence", {
-    "model": "str",
-    "model_source": "str",
-})
-
-# RegistryBody changes the registry at base, the version the writer read.
-RegistryBody = typing.TypedDict("RegistryBody", {
-    "base": "str",
-    "why": "str",
-    "ops": "list[RegistryOp] | None",
-})
-
-# RegistryAnswer is a write's outcome and the registry read after it.
-RegistryAnswer = typing.TypedDict("RegistryAnswer", {
-    "status": "str",
-    "replayed": "bool",
-    "registry": "RegistryRead",
-})
-
-# RegroupBody is a regroup asked for by hand, by the seat or from the desk: why, and the request id
-# that names this invocation, so a resend returns the regroup the first one raised or joined.
-RegroupBody = typing.TypedDict("RegroupBody", {
-    "reason": "str",
-    "request_id": "str",
-})
-
-# RegroupAnswer is the regroup a request raised or joined, and the episode the brain answers it by.
-RegroupAnswer = typing.TypedDict("RegroupAnswer", {
-    "regroup": "str",
-    "episode": "str",
-    "status": "str",
-    "replayed": "bool",
-})
-
-# RegroupReasonDTO is one occurrence a regroup carries.
-RegroupReasonDTO = typing.TypedDict("RegroupReasonDTO", {
-    "producer": "str",
-    "reason": "str",
-    "at": "str",
-})
-
-# RegroupDTO is a pending regroup with every reason it carries.
-RegroupDTO = typing.TypedDict("RegroupDTO", {
-    "id": "str",
-    "episode": "str",
-    "day": "str",
-    "created_by": "str",
-    "at": "str",
-    "reasons": "list[RegroupReasonDTO] | None",
-})
-
-# RegroupList is the workspace's pending regroups, oldest first, and how many more are pending.
-RegroupList = typing.TypedDict("RegroupList", {
-    "regroups": "list[RegroupDTO] | None",
-    "omitted": "int",
-})
-
-# Releases answers GET /releases (5831-ledger-releases design.md): a page of the workspace's
-# observed releases, newest published first, each with the range of commits it holds over the
-# release before it, its merged commits marked shipped when a published release's tested content
-# holds them, not merely reachable from a tag (doc 202 D9). The first page also answers each
-# repository's tail, what merged after its newest release, and the pull requests open on its
-# default branch. Next is where the page stopped.
-Releases = typing.TypedDict("Releases", {
-    "releases": "list[ReleaseDTO] | None",
-    "next": "typing.NotRequired[str]",
-    "tails": "list[ReleaseRangeDTO] | None",
-    "open": "list[ReleasePullDTO] | None",
-    "red": "typing.NotRequired[list[ReleaseRedDTO] | None]",
-    "runs": "list[ReleaseRunDTO] | None",
-})
-
-# ReleaseRunDTO is one run of the workspace's release workflow as the record keeps it: GitHub's own
-# status and conclusion, never folded away, with Stage the desk's read of them (queued, running,
-# passed, failed or cancelled), its jobs done of total and its failed jobs' names once its read
-# filled them, and the tag a release observed on its head, empty while none matches one.
-ReleaseRunDTO = typing.TypedDict("ReleaseRunDTO", {
-    "repository": "str",
-    "run": "int",
-    "workflow": "str",
-    "event": "str",
-    "head_branch": "str",
-    "head": "str",
-    "url": "str",
-    "status": "str",
-    "conclusion": "typing.NotRequired[str]",
-    "stage": "str",
-    "jobs_done": "int | None",
-    "jobs_total": "int | None",
-    "failed_jobs": "list[str] | None",
-    "started_at": "typing.NotRequired[str | None]",
-    "ended_at": "typing.NotRequired[str | None]",
-    "tag": "typing.NotRequired[str]",
-})
-
-# ReleaseRedDTO is a red streak as CI's read states it, and when it was raised.
-ReleaseRedDTO = typing.TypedDict("ReleaseRedDTO", {
-    "question": "str",
-    "since": "str",
-})
-
-# ReleaseDTO is one published release as its repository's read observed it: Release is GitHub's id,
-# Commit the commit its tag resolved to, and MovedFrom each commit an earlier read found the tag on.
-ReleaseDTO = typing.TypedDict("ReleaseDTO", {
-    "repository": "str",
-    "release": "int",
-    "tag": "str",
-    "name": "str",
-    "url": "str",
-    "prerelease": "bool",
-    "published_at": "str",
-    "commit": "str",
-    "shipped_from": "typing.NotRequired[str]",
-    "committed_at": "str",
-    "moved_from": "list[str] | None",
-    "range": "ReleaseRangeDTO",
-    "deployed": "list[ReleaseDeploymentDTO] | None",
-    "deploying": "typing.NotRequired[ReleaseDeployingDTO | None]",
-})
-
-# ReleaseDeployingDTO is a release's step in the host's deploy: `rehearsing` or `activating` while the
-# pass is in it, `served` once production serves it, `failed` with the pass's own Reason when its
-# attempt failed. At is when the step began, absent when the record does not say.
-ReleaseDeployingDTO = typing.TypedDict("ReleaseDeployingDTO", {
-    "step": "str",
-    "at": "typing.NotRequired[str | None]",
-    "reason": "typing.NotRequired[str]",
-})
-
-# ReleaseDeploymentDTO is an environment a release reached: when the first succeeded deployment
-# holding it there succeeded, and the sha it deployed.
-ReleaseDeploymentDTO = typing.TypedDict("ReleaseDeploymentDTO", {
-    "environment": "str",
-    "at": "str",
-    "sha": "str",
-})
-
-# ReleaseRangeDTO is what the mirror proved a release holds: the commits after From's (the
-# predecessor's tag, empty when there is none) up to ToCommit, as the merged pull requests they are.
-# Unmatched counts the commits no observed pull request merged as. State is `known`, `unknown` with
-# its Reason (`no-predecessor`, `not-on-line`, `commit-not-fetched`, `mirror-behind`,
-# `range-too-large`), or `pending` until the mirror has read it. A tail's ToCommit is its default
-# branch's verified commit.
-ReleaseRangeDTO = typing.TypedDict("ReleaseRangeDTO", {
-    "repository": "str",
-    "from": "str",
-    "to_commit": "str",
-    "state": "str",
-    "reason": "typing.NotRequired[str]",
-    "pulls": "list[ReleasePullDTO] | None",
-    "unmatched": "int",
-})
-
-# ReleasePullDTO is a pull request a release range or the open list names, with the card the keeper
-# joined it to when there is one. MergedAt is absent for one still open.
-#
-# An open one also says where it stands, as the platform observed it: Head and Branch, its head's
-# commit and branch; Review, its newest review round that was not cancelled; Passed, whether a
-# passing review is published on the head it is open at; QueuedAt, when it joined the merge queue
-# on that head, while it waits there; LeftQueueAt, when it left the queue on that head unmerged.
-# Draft says it is a draft. QueuePosition is its place in line as the queue was last read, while it
-# waits; QueueState its entry's state as GitHub's MergeQueueEntryState names it, lowercased, as last
-# read on that stay; LeftReason why it left, as the dequeue said (failed_checks, manual, ...).
-ReleasePullDTO = typing.TypedDict("ReleasePullDTO", {
-    "repository": "str",
-    "number": "int",
-    "title": "str",
-    "merged_at": "str | None",
-    "shipped": "bool",
-    "card": "typing.NotRequired[str]",
-    "head": "typing.NotRequired[str]",
-    "branch": "typing.NotRequired[str]",
-    "review": "typing.NotRequired[GateRow | None]",
-    "passed": "typing.NotRequired[bool]",
-    "queued_at": "typing.NotRequired[str | None]",
-    "left_queue_at": "typing.NotRequired[str | None]",
-    "draft": "typing.NotRequired[bool]",
-    "queue_position": "typing.NotRequired[int]",
-    "queue_state": "typing.NotRequired[str]",
-    "left_reason": "typing.NotRequired[str]",
-})
-
-RoomAuthor = typing.TypedDict("RoomAuthor", {
-    "kind": "str",
-    "id": "str",
-    "name": "typing.NotRequired[str | None]",
-    "title": "typing.NotRequired[str | None]",
-})
-
-RoomRedaction = typing.TypedDict("RoomRedaction", {
-    "by": "RoomAuthor",
-    "at": "str",
-})
-
-# Room's CreatedBy is a RoomAuthor, or the string "platform" for the workspace's default room.
-Room = typing.TypedDict("Room", {
-    "id": "str",
-    "name": "str",
-    "default": "bool",
-    "created_by": "typing.Any",
-    "created_at": "str",
-    "head": "int",
-})
-
-# RoomMessage's Text is null once redacted; ReplyTo and Act are absent when the message has none.
-RoomMessage = typing.TypedDict("RoomMessage", {
-    "id": "str",
-    "seq": "int",
-    "room": "str",
-    "author": "RoomAuthor",
-    "at": "str",
-    "text": "str | None",
-    "reply_to": "typing.NotRequired[str | None]",
-    "act": "typing.NotRequired[typing.Any]",
-    "redacted": "RoomRedaction | None",
-})
-
-RoomRequest = typing.TypedDict("RoomRequest", {
-    "id": "str",
-    "state": "str",
-    "requester": "RoomAuthor",
-    "addressee": "RoomAuthor",
-    "acceptance": "str",
-    "last_seq": "int",
-})
-
-# RoomPage is messages oldest first. Next pages forward, Before back and is null at the room's
-# start; Head is true when nothing newer is committed.
-RoomPage = typing.TypedDict("RoomPage", {
-    "items": "list[RoomMessage] | None",
-    "next": "str",
-    "before": "str | None",
-    "head": "bool",
-})
-
-# SandboxDisposalAnswer is the seat's or the team owner's request that a kept sandbox be disposed of,
-# as it now stands: requested until the machine's census stops naming the launch as held.
-SandboxDisposalAnswer = typing.TypedDict("SandboxDisposalAnswer", {
-    "launch": "str",
-    "status": "str",
-    "replayed": "bool",
-})
-
-# SayBody is the body of POST /sessions/{session}/says (go-session-say-design.md decision 7): the
-# speaker's own occurrence, the session it speaks to (none for the brain) and its words.
-SayBody = typing.TypedDict("SayBody", {
-    "occurrence": "str",
-    "to": "typing.NotRequired[str]",
-    "text": "str",
-    "inform": "typing.NotRequired[bool]",
-})
-
-# SayAnswer is where a say went: `sent` to a session at its epoch, or `unheard`, kept on the
-# brain's queue as the need its id names because nobody holds the seat.
-SayAnswer = typing.TypedDict("SayAnswer", {
-    "id": "str",
-    "state": "str",
-    "to": "typing.NotRequired[str]",
-    "epoch": "typing.NotRequired[int]",
-    "held": "typing.NotRequired[bool]",
-})
-
-# SayReceipt is the agent's report that a say it was written is in its session's hands.
-SayReceipt = typing.TypedDict("SayReceipt", {
-    "session": "str",
-    "id": "str",
-})
-
-# SayReceiptAnswer says whether the say is settled: false when it lapsed first.
-SayReceiptAnswer = typing.TypedDict("SayReceiptAnswer", {
-    "session": "str",
-    "id": "str",
-    "received": "bool",
-})
-
-# SeatBriefRead is the seat's composed brief (doc 229): what the seat holds, read per request from the
-# records the platform keeps and stored nowhere, bounded, with the words every harness shows in Text.
-SeatBriefRead = typing.TypedDict("SeatBriefRead", {
-    "brief": "SeatBrief",
-    "text": "str",
-})
-
-# SeatBrief is the brief's parts. Cut names, in order, each cut that fit it under its bound.
-SeatBrief = typing.TypedDict("SeatBrief", {
-    "seat": "SeatBriefSeat",
-    "note": "typing.NotRequired[SeatBriefNote | None]",
-    "since_note": "list[DigestEntry] | None",
-    "commitments": "list[SeatBriefTimer] | None",
-    "standing": "list[SeatBriefRuling] | None",
-    "cautions": "list[SeatBriefCaution] | None",
-    "withdrawn": "list[SeatBriefLaunch] | None",
-    "waiting": "SeatBriefWaiting",
-    "cut": "typing.NotRequired[list[str] | None]",
-})
-
-# SeatBriefSeat is who holds the seat, or that nobody does, and who held it before.
-SeatBriefSeat = typing.TypedDict("SeatBriefSeat", {
-    "holder": "typing.NotRequired[str]",
-    "generation": "int",
-    "since": "typing.NotRequired[str | None]",
-    "predecessor": "typing.NotRequired[str]",
-    "predecessor_since": "typing.NotRequired[str | None]",
-})
-
-# SeatBriefNote is the workspace's latest checkpoint written while holding the seat. Current holds
-# while no act of the seat came after it; ActsSince counts those that did. Text is shown only to a
-# reader its checkpoint shows it to, and not once expired; TextCut says the bound shortened it.
-SeatBriefNote = typing.TypedDict("SeatBriefNote", {
-    "id": "str",
-    "by": "str",
-    "boundary": "str",
-    "at": "str",
-    "generation": "int",
-    "acts_since": "int",
-    "current": "bool",
-    "text": "typing.NotRequired[str | None]",
-    "expired": "typing.NotRequired[bool]",
-    "pointer": "typing.NotRequired[str]",
-    "text_cut": "typing.NotRequired[bool]",
-})
-
-# SeatBriefTimer is a commitment: a timer that will fire to whoever holds the seat. Moved says it was
-# a session's, moved to the seat when that session's epoch ended.
-SeatBriefTimer = typing.TypedDict("SeatBriefTimer", {
-    "id": "str",
-    "text": "str",
-    "due": "str",
-    "moved": "typing.NotRequired[bool]",
-})
-
-# SeatBriefRuling is a standing ruling in effect, or recorded by the seat and awaiting the owner.
-SeatBriefRuling = typing.TypedDict("SeatBriefRuling", {
-    "id": "str",
-    "text": "str",
-    "given_on": "str",
-    "condition": "str",
-    "expires_at": "typing.NotRequired[str | None]",
-    "state": "str",
-})
-
-# SeatBriefCaution is a live bulletin line a seat posted: where the seat's host changes and standing
-# cautions live.
-SeatBriefCaution = typing.TypedDict("SeatBriefCaution", {
-    "key": "str",
-    "text": "str",
-    "author": "str",
-    "until": "typing.NotRequired[str | None]",
-})
-
-# SeatBriefLaunch is a launch the predecessor asked for that never reached a machine: a seat change
-# withdraws it.
-SeatBriefLaunch = typing.TypedDict("SeatBriefLaunch", {
-    "id": "str",
-    "harness": "typing.NotRequired[str]",
-    "floor": "typing.NotRequired[str]",
-    "reason": "str",
-    "at": "str",
-})
-
-# SeatBriefWaiting counts the needs on the seat's queue, which reach a holder as their own notices.
-SeatBriefWaiting = typing.TypedDict("SeatBriefWaiting", {
-    "backlog": "int",
-})
-
-# SeatGlance is a workspace's seat as the Mac app's row draws it (design open-session §6.2): who holds
-# it, or, while it stands vacant, the brain that held it last. Both are null for a workspace whose
-# seat no session ever took.
-SeatGlance = typing.TypedDict("SeatGlance", {
-    "holder": "GlanceHolder | None",
-    "last": "GlanceLast | None",
-})
-
-# GlanceHolder is the seat's holder as the seat verbs read it, with its session's standing and the
-# form it runs in: cli, vscode or app, or empty where nothing says. Machine is the registration the
-# machine fleet names, the id a machine's own credential holds, empty when none stands.
-GlanceHolder = typing.TypedDict("GlanceHolder", {
-    "session": "str",
-    "machine": "str",
-    "machine_name": "str | None",
-    "harness": "str",
-    "harness_name": "str",
-    "form": "str",
-    "provider_session": "str | None",
-    "activity": "str | None",
-    "since": "str | None",
-    "stuck": "bool",
-})
-
-# GlanceLast is the latest epoch to have held a vacant seat, and when the seat's checkpoint was
-# recorded, null when none was. Its machine and form are empty once the session has enrolled again.
-GlanceLast = typing.TypedDict("GlanceLast", {
-    "session": "str",
-    "machine": "str",
-    "machine_name": "str | None",
-    "harness": "str",
-    "harness_name": "str",
-    "form": "str",
-    "provider_session": "str | None",
-    "checkpoint_at": "str | None",
-})
-
-# DueAnnounce is one engagement's owed announce (doc 203 D3): the card, why a word is owed, and
-# the moment the debt began, which for the initial reason is the engagement's start.
-DueAnnounce = typing.TypedDict("DueAnnounce", {
-    "card": "str",
-    "name": "str",
-    "reason": "str",
-    "since": "str",
-})
-
-# DueRead is the session's own answer to GET /sessions/{session}/due (doc 203 D5): what its
-# engagements owe, what the Stop hook that asked is to do — block the turn's end, tell without
-# blocking, or nothing — and why, in the daemon's text, to which the hook adds only the launcher
-# path it alone knows (D9). Bounded as a checkpoint read is; the daemon decides and logs (D8).
-DueRead = typing.TypedDict("DueRead", {
-    "read_at": "str",
-    "due": "list[DueAnnounce] | None",
-    "answer": "str",
-    "why": "typing.NotRequired[str]",
-})
-
-# SessionForgeTokenRequest asks for the session's GitHub token, with doc 181's permissions, never the
-# caller's. A session no launch started may name the repository of the checkout it works in, by
-# GitHub's id where it has one (stage 2 design S6); a launched session's repository is its launch's
-# whatever it names, and one naming none is given the workspace's own.
-SessionForgeTokenRequest = typing.TypedDict("SessionForgeTokenRequest", {
-    "repo": "typing.NotRequired[str]",
-    "repo_id": "typing.NotRequired[int]",
-})
-
-# SessionForgeTokenAnswer is an App installation token for the repository the session works in, and
-# the seconds of life it had when answered: its launch's card's repository, by the id the launch
-# pinned, or the workspace's own for a session no launch placed elsewhere (#11130).
-SessionForgeTokenAnswer = typing.TypedDict("SessionForgeTokenAnswer", {
-    "token": "str",
-    "repo": "str",
-    "fresh_for": "int",
-})
-
-# KitTool is one tool of a machine's session kit as its census reported it (doc 201): the tool's
-# name, the first line of its own version answer, and where it stands — "kit" (the agent's pinned
-# install, linked in), "host" (an install of the machine's own, which the kit never shadows) or
-# "missing", or "unverified" when a found binary's version probe timed out. A machine-local fact, as LauncherNoAccount is: it keys nothing and composes with
-# nothing across machines.
-KitTool = typing.TypedDict("KitTool", {
-    "tool": "str",
-    "version": "typing.NotRequired[str]",
-    "origin": "str",
-})
-
-# SessionEvent is one event of a session's surface (design §5), scanned for credentials on the
-# machine before it left, all but a delta's text. A page of history carries rows and compactions
-# only, and leaves Seq 0: a seq is a place in the live stream, which the harness's record does not
-# know, so a page is placed by its rows' ids instead.
-SessionEvent = typing.TypedDict("SessionEvent", {
-    "v": "int",
-    "session": "str",
-    "seq": "int",
-    "kind": "str",
-    "row": "typing.NotRequired[SessionRow | None]",
-    "delta": "typing.NotRequired[SessionDelta | None]",
-    "turn": "typing.NotRequired[SessionTurn | None]",
-    "ask": "typing.NotRequired[SessionAsk | None]",
-    "settled": "typing.NotRequired[SessionSettled | None]",
-    "gap": "typing.NotRequired[SessionGap | None]",
-})
-
-# SessionDelta grows a text or thinking block the session is still writing (#8282): Key names the
-# block, and Parts are the runs of text written of it since its last delta, in order. The row that
-# names Key in Replaces stands in for everything streamed of it. Offset counts UTF-8 bytes before
-# Parts, after Unicode replacement; absent on older producers. Stopped ends emission until the row.
-SessionDelta = typing.TypedDict("SessionDelta", {
-    "key": "str",
-    "block": "str",
-    "parts": "typing.NotRequired[list[SessionPart] | None]",
-    "offset": "typing.NotRequired[int | None]",
-    "stopped": "typing.NotRequired[bool]",
-})
-
-# SessionPart is one run of a delta's text.
-SessionPart = typing.TypedDict("SessionPart", {
-    "text": "str",
-})
-
-# SessionTurn is a turn starting or completing; Reason (answered, interrupted, error) says how it
-# completed, and ID is the reach's own name for a turn that started, where its producer knows it:
-# what a stop pressed in the live view against that turn is fenced to (#10725).
-SessionTurn = typing.TypedDict("SessionTurn", {
-    "state": "str",
-    "reason": "typing.NotRequired[str]",
-    "id": "typing.NotRequired[str]",
-})
-
-# SessionAsk is a permission or a question the harness waits on: the tool's input, which for a
-# question is the questions and their options, and the answers the harness offers. Always says a
-# permission's suggestions carry the domain-rule shape the desk may answer as "Always allow"
-# (#4823 unit 3.6).
-SessionAsk = typing.TypedDict("SessionAsk", {
-    "id": "str",
-    "kind": "str",
-    "tool": "typing.NotRequired[str]",
-    "input": "typing.NotRequired[typing.Any]",
-    "options": "typing.NotRequired[list[str] | None]",
-    "always": "typing.NotRequired[bool]",
-})
-
-# SessionSettled is an ask the harness saw answered, by whom and with what.
-SessionSettled = typing.TypedDict("SessionSettled", {
-    "ask": "str",
-    "by": "str",
-    "answer": "typing.NotRequired[typing.Any]",
-})
-
-# SessionGap says the events numbered strictly between From and To are lost, so a reader re-reads
-# history.
-SessionGap = typing.TypedDict("SessionGap", {
-    "from": "int",
-    "to": "int",
-})
-
-# SessionRow is a transcript row: the harness's id for it where it has one, its role, who wrote
-# it (person, console user <handle>, plugin, model or engine) and its blocks. Act is the desk's act
-# that landed it, on a live row of a desk prompt; history has no record of acts. Replaces is the key
-# of the streamed block a live row stands in for.
-SessionRow = typing.TypedDict("SessionRow", {
-    "id": "typing.NotRequired[str]",
-    "role": "str",
-    "origin": "typing.NotRequired[str]",
-    "act": "typing.NotRequired[str]",
-    "blocks": "list[SessionBlock] | None",
-    "replaces": "typing.NotRequired[str]",
-})
-
-# SessionBlock is one part of a row: text, thinking, tool-use (Tool and Input) or tool-result. ID
-# is the harness's id for a tool call, which its use and its result share. Error marks a result
-# the harness recorded as a failed call.
-SessionBlock = typing.TypedDict("SessionBlock", {
-    "type": "str",
-    "id": "typing.NotRequired[str]",
-    "text": "typing.NotRequired[str]",
-    "tool": "typing.NotRequired[str]",
-    "input": "typing.NotRequired[typing.Any]",
-    "error": "typing.NotRequired[bool]",
-    "cut": "typing.NotRequired[SessionCut | None]",
-})
-
-# SessionCut marks a block that left shorter than it was, with the length it had.
-SessionCut = typing.TypedDict("SessionCut", {
-    "full": "int",
-})
-
-# AgentHistoryBody is the agent's answer to a history frame, under the frame's request: a page,
-# oldest first, and the cursor for the page above it ("" at the start); or a refusal, no-such-row
-# or history-unavailable.
-AgentHistoryBody = typing.TypedDict("AgentHistoryBody", {
-    "request": "str",
-    "events": "list[SessionEvent] | None",
-    "next": "str",
-    "refused": "typing.NotRequired[str]",
-})
-
-# AgentHistoryAnswer is the door's word on an agent's history answer.
-AgentHistoryAnswer = typing.TypedDict("AgentHistoryAnswer", {
-    "status": "str",
-})
-
-# HistoryAnswer is a page of a session's history as the machine holding it answered, or why there
-# is none.
-HistoryAnswer = typing.TypedDict("HistoryAnswer", {
-    "events": "list[SessionEvent] | None",
-    "next": "str",
-    "refused": "typing.NotRequired[str]",
-})
-
-# AgentSurfaceBody is a batch of one watched session's live events, from the machine holding it,
-# oldest first.
-AgentSurfaceBody = typing.TypedDict("AgentSurfaceBody", {
-    "session": "str",
-    "producer": "str",
-    "after": "typing.NotRequired[int]",
-    "events": "list[SessionEvent] | None",
-})
-
-# AgentSurfaceAnswer is the door's word on a batch: relayed to the browsers watching, or dropped
-# because none is.
-AgentSurfaceAnswer = typing.TypedDict("AgentSurfaceAnswer", {
-    "status": "str",
-})
-
-# SessionLiveState is whether the machine holding a watched session took its watch, told to the
-# browser as it changes and as a stream opens; Reason is the check that found an offline one so.
-# Turn is the session's turn as the events relayed so far say, idle or running, absent while they
-# have not said, and TurnID the name the running turn's start gave it, absent where it gave none
-# (#10725); Asks are the asks those events left open.
-SessionLiveState = typing.TypedDict("SessionLiveState", {
-    "machine": "str",
-    "reason": "typing.NotRequired[str]",
-    "turn": "typing.NotRequired[str]",
-    "turn_id": "typing.NotRequired[str]",
-    "asks": "typing.NotRequired[list[str] | None]",
-})
-
-# DetachExit is why a session left, kept with the epoch it ended (doc 123 §4): a handover's
-# checkpoint, by its id or, until every client names one (6324-checkpoints plan, unit 9), its
-# comment's URL; or a one-line reason it abandoned or retired.
-DetachExit = typing.TypedDict("DetachExit", {
-    "kind": "str",
-    "text": "str",
-})
-
-# DetachBody is a detachment's body: empty, or why the session left, as an exit's kind and text.
-DetachBody = typing.TypedDict("DetachBody", {
-    "exit": "typing.NotRequired[str]",
-    "text": "typing.NotRequired[str]",
-})
-
-# EnrolSessionBody is an enrolment's body: the session's name and the incarnation it runs in.
-# CreateOnly refuses the enrolment where the name holds a standing epoch, rather than ending that
-# epoch and revoking its credential: an agent enrolling a conversation a launch's hook named sends
-# it, since the files the agent checks that name against are written from inside the launch's cage.
-EnrolSessionBody = typing.TypedDict("EnrolSessionBody", {
-    "name": "str",
-    "harness": "str",
-    "provider_session": "str",
-    "runtime_id": "str",
-    "create_only": "typing.NotRequired[bool]",
-})
-
-# IncarnationBody is an observation's body: what a machine saw of one harness process.
-IncarnationBody = typing.TypedDict("IncarnationBody", {
-    "harness": "str",
-    "provider_session": "str",
-    "runtime_id": "str",
-})
-
-# SessionAnswer is a session command's outcome.
-SessionAnswer = typing.TypedDict("SessionAnswer", {
-    "status": "str",
-})
-
-# EmptyBody is a command whose route says everything: its body is an empty object.
-EmptyBody = typing.TypedDict("EmptyBody", {})
-
-# SessionCredential is the token a session enrolment issues, rendered once to the enrolling
-# machine and again only to its recovery proof.
-SessionCredential = typing.TypedDict("SessionCredential", {
-    "credential": "str",
-    "credential_id": "str",
-    "epoch": "int",
-})
-
-# BindBody is a bind's body: the incarnation the session now runs in, and optionally the account it
-# spends from. The account is the harness's own opaque id for it, claimed by the session and read by
-# the usage join; it names no credential. Codex, Claude Code proxied to an OpenAI login and
-# Antigravity have one.
-BindBody = typing.TypedDict("BindBody", {
-    "harness": "str",
-    "provider_session": "str",
-    "runtime_id": "str",
-    "account_id": "typing.NotRequired[str]",
-})
-
-# SessionList is GET /sessions: the workspace's sessions at their current epochs, by name.
-SessionList = typing.TypedDict("SessionList", {
-    "items": "list[ListedSession] | None",
-})
-
-# ListedSession is one session on the fleet. Machine is the registration holding it, and
-# MachineRegistration its live registration of the session's own login on its host — one the
-# machine fleet also names, empty when none stands. MachineName is the name its owner knows that
-# machine by in this workspace, nil when it reported none.
-# Harness is the provider its incarnation runs. Account is the one its machine reports its
-# directory spends, else the one its bind named, nil when neither names one. Status is
-# what the session last said, at the epoch it said it, or nil when it has said nothing. Observed is
-# what its machine saw this epoch run, newest first; a session that is no longer enrolled lists only the newest, the one every surface of the desk reads (#10894). Cards are the live cards it executes at this
-# epoch, by wire id, first engaged first; CardsDone are those of them it said done for, its part
-# finished (doc 199 §3). CardsBlockedOn are those cards' blocked-on lines (doc 202 D4,
-# work.BlockedOn), aligned with Cards, so one session's row says what it waits on — the gate its
-# round runs on, the queue its pull request sits in — as the board's card rows do; empty where it
-# executes no live card. Presence is the basis of the hold it stands on,
-# "stream" or "reach", or nil when none stands; DetachedSince is since when no uplink has carried
-# that hold, or nil while one does. Vitals is this epoch's latest reading, nil before its first.
-# MachineState is the liveness of the session's own machine login, apart from its presence: a
-# harness that still holds its stream on a machine whose agent is gone can be spoken to, not woken.
-#
-# Lean says the row is a history row: one the `gone=1` list carries for a session no longer enrolled.
-# It is listed with what the history draws of it — its name, machine, harness, status, reading, newest
-# observed model and rarity — and not with what only its card reads: Account, Origin, Checkpoint and
-# Gate are nil on it whatever the session holds. GET sessions/{session} reads the session's full row,
-# which is never lean (#10910).
-ListedSession = typing.TypedDict("ListedSession", {
-    "name": "str",
-    "epoch": "int",
-    "state": "str",
-    "machine": "str",
-    "machine_registration": "str",
-    "machine_name": "str | None",
-    "machine_state": "MachineState",
-    "harness": "str",
-    "presence": "str | None",
-    "detached_since": "str | None",
-    "enrolled_at": "str",
-    "status": "ListedStatus | None",
-    "observed": "list[ObservedReport] | None",
-    "cards": "list[str] | None",
-    "cards_done": "list[str] | None",
-    "cards_blocked_on": "list[BlockedOnDTO] | None",
-    "account": "ListedAccount | None",
-    "vitals": "SessionVitals | None",
-    "origin": "SessionOrigin | None",
-    "standing": "SessionStanding | None",
-    "checkpoint": "ListedCheckpoint | None",
-    "gate": "ListedGate | None",
-    "rarity": "str | None",
-    "stewards": "list[ListedSteward] | None",
-    "capabilities": "list[str] | None",
-    "mine": "bool",
-    "lean": "bool",
-})
-
-# ListedSteward is one goal a session stewards: its id and its current title.
-ListedSteward = typing.TypedDict("ListedSteward", {
-    "goal": "str",
-    "title": "str",
-})
-
-# ListedGate is a session's open gate commission, as its fleet row's pill and its card draw it:
-# the newest it holds, with Open counting every one of them. Phase is one of GateOpenPhases, so
-# the pill clears the moment the commission leaves it — verdict, publication, refusal or
-# cancellation each end it.
-ListedGate = typing.TypedDict("ListedGate", {
-    "id": "str",
-    "kind": "str",
-    "phase": "str",
-    "round": "int",
-    "cap": "int",
-    "open": "int",
-    "repo": "str",
-    "pr": "int | None",
-    "branch": "str | None",
-    "doc": "str | None",
-})
-
-# ListedCheckpoint is a session's current checkpoint: its boundary, its note's URL and when it was
-# recorded.
-ListedCheckpoint = typing.TypedDict("ListedCheckpoint", {
-    "id": "str",
-    "boundary": "str",
-    "note": "str",
-    "at": "str",
-    "expires_at": "str | None",
-})
-
-# SessionStanding is a session's standing as Go reads it (doc 189 §1), so the Fleet draws it rather
-# than deriving its own. It is nil for the seat's holder, and for a session never read that is
-# neither kept nor yet stale. Activity is working, waiting, concluded, idle or dialog — a dialog
-# somebody must answer holding the turn — signed-out where its
-# account's login lapsed, or offline where its machine's agent is gone and it holds no hold of its
-# own (doc 195 §3), nil when the session has not reported one; Since is when its activity began, or its enrolment where it has none. Stale
-# is no sign of life for 30 minutes with no keep standing, whatever the session is doing; a turn's is its
-# harness's last write, and a turn waiting on a dialog is not stale (#5615).
-SessionStanding = typing.TypedDict("SessionStanding", {
-    "activity": "str | None",
-    "live_until": "str | None",
-    "since": "str | None",
-    "stale": "bool",
-    "stuck": "bool",
-    "step_at": "str | None",
-    "keep": "StandingKeep | None",
-    "park": "StandingPark | None",
-    "cache": "StandingCache | None",
-    "dead": "typing.NotRequired[StandingDead | None]",
-})
-
-# StandingDead is why a session reads dead and since when: the machine's answer for a failed resume,
-# its liveness for a machine offline.
-StandingDead = typing.TypedDict("StandingDead", {
-    "cause": "str",
-    "since": "str",
-})
-
-# StandingPark is the seat's park on a session: its process stopped, its enrolment kept, why — its
-# action's reason — until when, and Over once that has passed with no wake (#5907 slice 5).
-StandingPark = typing.TypedDict("StandingPark", {
-    "reason": "str",
-    "until": "str",
-    "over": "bool",
-})
-
-# StandingKeep is the seat's keep on a session: why, until when, and Over once that has passed with
-# nothing placed.
-StandingKeep = typing.TypedDict("StandingKeep", {
-    "reason": "str",
-    "until": "str",
-    "over": "bool",
-})
-
-# StandingCache is where a session's prompt cache stands, for a vendor whose lifetime is stated:
-# when it lapses, and its phase, warm, lapsing or lapsed.
-StandingCache = typing.TypedDict("StandingCache", {
-    "lapses_at": "str",
-    "phase": "str",
-})
-
-# RetireStanding is what Go read of a session as it admitted the seat's retire of it (#5666): its
-# standing, nil when it was not enrolled at that epoch, the notices that standing raised, and the
-# cards it still executed with what Go read of their landing.
-RetireStanding = typing.TypedDict("RetireStanding", {
-    "at": "str",
-    "standing": "SessionStanding | None",
-    "notices": "list[str] | None",
-    "cards": "list[RetireCard] | None",
-})
-
-# RetireCard is a card the retired session still executed, by its wire id, and its landing's verdict.
-RetireCard = typing.TypedDict("RetireCard", {
-    "card": "str",
-    "landing": "str",
-    "landed_at": "str | None",
-})
-
-# RetireList is the workspace's retires over a window, newest first.
-RetireList = typing.TypedDict("RetireList", {
-    "retires": "list[RetireRecord] | None",
-})
-
-# RetireRecord is one retire: whom, at which epoch, who asked and why, how it settled, and the
-# standing Go recorded when it admitted it, nil for one recorded before that or the daemon's own
-# teardown. Outcome is "" while the retire is unsettled.
-RetireRecord = typing.TypedDict("RetireRecord", {
-    "id": "str",
-    "session": "str",
-    "epoch": "int",
-    "by_kind": "str",
-    "by": "str | None",
-    "reason": "str",
-    "successor": "str | None",
-    "outcome": "str",
-    "requested_at": "str",
-    "settled_at": "str | None",
-    "standing": "RetireStanding | None",
-})
-
-# SessionOrigin is where a session epoch runs and what launched it (#5026), read from its launch
-# and its current incarnation's targeting record. LaunchedBy is nil when no launch started it;
-# Tmux, VSCode and App are nil where no current record says the session runs there.
-SessionOrigin = typing.TypedDict("SessionOrigin", {
-    "launched_by": "OriginLauncher | None",
-    "provenance": "str",
-    "tmux": "OriginTmux | None",
-    "vscode": "OriginVSCode | None",
-    "app": "typing.NotRequired[OriginApp | None]",
-})
-
-# OriginLauncher is who asked for the launch: the seat or a goal's steward, by its session's name,
-# or the owner.
-OriginLauncher = typing.TypedDict("OriginLauncher", {
-    "kind": "str",
-    "session": "typing.NotRequired[str]",
-    "launch": "typing.NotRequired[str]",
-})
-
-# OriginTmux is the pane a session runs in, and whether a window was on its tmux session when the
-# session last stopped; Attached is nil when that was not measured.
-OriginTmux = typing.TypedDict("OriginTmux", {
-    "socket": "str",
-    "pane": "str",
-    "attached": "bool | None",
-})
-
-# OriginVSCode is the VS Code a session runs in, by the base name of its user data directory.
-OriginVSCode = typing.TypedDict("OriginVSCode", {
-    "app": "str",
-})
-
-# OriginApp is the desktop app a session runs under, by its bundle identifier, as its machine's
-# agent read it off the session's process chain: one of AppBundles.
-OriginApp = typing.TypedDict("OriginApp", {
-    "bundle": "str",
-})
-
-# SessionVitals is what a session epoch's latest reading says of it (#4756). ObservedAt is when its
-# harness took it, and ActiveAt when the machine last saw that harness write; Turn is open, ended
-# or aborted, and TurnSince when the reading that first said so was taken. Each is nil when no
-# reading stated it, which a client draws as unreported, never idle. Tool and ToolSince name the
-# tool in flight and when it began, and ThinkingSince when the model took the turn with no tool
-# between (#7465): stated by Claude Code's tool hooks and by a ZCode reading's pane, each nil
-# when neither said.
-SessionVitals = typing.TypedDict("SessionVitals", {
-    "management": "typing.NotRequired[ManagementReading | None]",
-    "management_failure": "typing.NotRequired[ManagementFailure | None]",
-    "management_until": "typing.NotRequired[str | None]",
-    "management_state": "typing.NotRequired[str]",
-    "observed_at": "str | None",
-    "active_at": "str | None",
-    "turn": "str | None",
-    "turn_since": "str | None",
-    "turn_id": "typing.NotRequired[str | None]",
-    "model": "str | None",
-    "model_maker": "typing.NotRequired[str | None]",
-    "effort": "str | None",
-    "context": "SessionContext",
-    "entrypoint": "str | None",
-    "background": "int | None",
-    "background_progress": "typing.NotRequired[list[BackgroundProgress] | None]",
-    "tool": "str | None",
-    "tool_since": "str | None",
-    "thinking_since": "str | None",
-    "step_at": "str | None",
-    "steps": "bool",
-    "overflow_at": "str | None",
-    "files_max": "typing.NotRequired[int | None]",
-    "app_closed_since": "typing.NotRequired[str | None]",
-    "live_until": "str",
-})
-
-# SessionContext is the tokens a session's context holds, against the window its reading states:
-# where its launch set it to compact (#8523), else the window its harness itself resolves, a model's.
-# Window is nil when neither states one, as a Claude Code session no launch pinned does; a client
-# then guesses a nominal one, which is the 200K that read a 400K worker as full. Share is the share
-# of its window the harness itself states the context holds, a whole percent (#7489): ZCode's pane
-# states one, and it is drawn over a share derived from Used, into which a ZCode provider counts the
-# cache; nil when the harness states none.
-SessionContext = typing.TypedDict("SessionContext", {
-    "used": "int | None",
-    "window": "int | None",
-    "share": "int | None",
-})
-
-# ListedAccount is the account a session's last bind said it spends from, nil when it named none.
-# Vendor is whose account it is; AccountID is that vendor's own opaque id for it, the key a reading carries.
-# Number is the team's number for it, the one a seat names it by, nil until a machine of the team reports it.
-ListedAccount = typing.TypedDict("ListedAccount", {
-    "vendor": "str",
-    "account_id": "str",
-    "number": "int | None",
-    "label": "str | None",
-    "team_owner_label": "str | None",
-})
-
-# ObservedReport is one model a session's machine observed it run. Vendor is its maker, empty when
-# the model names none; a client draws it and never derives one.
-ObservedReport = typing.TypedDict("ObservedReport", {
-    "model": "str",
-    "provider": "str",
-    "vendor": "str",
-    "observed_at": "str",
-})
-
-# ListedStatus is a session's folded status as the fleet reads it.
-ListedStatus = typing.TypedDict("ListedStatus", {
-    "epoch": "int",
-    "work": "str | None",
-    "on": "str | None",
-    "blocked_on": "str | None",
-    "done": "str | None",
-    "at": "str",
-})
-
-# Setting is one key of a team's settings as a workspace reads it: what the key is, its effective
-# value and where that came from (internal/settings).
-Setting = typing.TypedDict("Setting", {
-    "key": "str",
-    "kind": "str",
-    "unit": "typing.NotRequired[str]",
-    "title": "str",
-    "says": "str",
-    "min": "typing.NotRequired[int | None]",
-    "max": "typing.NotRequired[int | None]",
-    "options": "typing.NotRequired[list[SettingOption] | None]",
-    "value": "typing.Any",
-    "default": "typing.Any",
-    "source": "str",
-    "version": "int",
-    "changed_by": "typing.NotRequired[str | None]",
-    "changed_by_kind": "typing.NotRequired[str]",
-    "changed_at": "typing.NotRequired[str | None]",
-    "on_machine": "typing.NotRequired[SettingOnMachine | None]",
-    "class": "str",
-    "decided_by": "str",
-    "scope": "str",
-    "may_change": "bool",
-    "inherited": "SettingInherited",
-    "pushed": "bool",
-    "ignored": "typing.NotRequired[list[SettingIgnored] | None]",
-})
-
-# SettingIgnored is one value of a host key that the files of Logins state, none for a value that
-# cannot be shown, and the sentence that says so.
-SettingIgnored = typing.TypedDict("SettingIgnored", {
-    "logins": "list[str] | None",
-    "value": "typing.NotRequired[typing.Any]",
-    "says": "str",
-})
-
-# SettingInherited is the value a row inherits and its source: a workspace's or a machine's from its
-# team, else the default; a team's and a host's the default.
-SettingInherited = typing.TypedDict("SettingInherited", {
-    "value": "typing.Any",
-    "source": "str",
-})
-
-# SettingOption is one value a choice takes, and its name in the console.
-SettingOption = typing.TypedDict("SettingOption", {
-    "value": "str",
-    "title": "str",
-})
-
-# SettingOnMachine is a machine's answer to its policy for one key (2395-machine-policy design,
-# decision 7): applied, waiting for the machine to answer this version, refused with why, or
-# offline since seen_at, holding the policy it answered at held_at. A host's key is shadowed where
-# it applied but a login's own file still sets it.
-SettingOnMachine = typing.TypedDict("SettingOnMachine", {
-    "state": "str",
-    "why": "typing.NotRequired[str]",
-    "seen_at": "typing.NotRequired[str | None]",
-    "held_at": "typing.NotRequired[str | None]",
-})
-
-# SettingList is a workspace's settings, and whether the reader may change them.
-SettingList = typing.TypedDict("SettingList", {
-    "settings": "list[Setting] | None",
-    "may_change": "bool",
-    "team": "typing.NotRequired[str | None]",
-})
-
-# HostSettingList is a host's settings, whether the reader is its owner and so may change them, and
-# its workers: a count of every team's, never any team's work (7637-settings design, decision 4).
-HostSettingList = typing.TypedDict("HostSettingList", {
-    "settings": "list[Setting] | None",
-    "may_change": "bool",
-    "workers": "typing.NotRequired[HostWorkers | None]",
-})
-
-# DelegationClaims is what the console signs a seated session's delegated token with: the live
-# grant of its workspace, who granted it, and the seat's session and epoch the token acts as
-# (7601-seat-settings design, decision 2). Seat is the workspace's id, which an alias never is.
-# Classes are the grant's, for the client only.
-DelegationClaims = typing.TypedDict("DelegationClaims", {
-    "seat": "str",
-    "grantor": "str",
-    "delegation": "str",
-    "session": "str",
-    "epoch": "int",
-    "classes": "list[str] | None",
-    "reach": "str",
-})
-
-# DelegationList is each live workspace of a team with its live grant to the seat, or none
-# (7601-seat-settings plan, Task 6).
-DelegationList = typing.TypedDict("DelegationList", {
-    "workspaces": "list[WorkspaceDelegation] | None",
-})
-
-# WorkspaceDelegation is one workspace and the grant its seat holds, nil where it holds none.
-WorkspaceDelegation = typing.TypedDict("WorkspaceDelegation", {
-    "workspace": "str",
-    "name": "str",
-    "grant": "Delegation | None",
-})
-
-# Delegation is a grant as the Team dialog draws it. Lapsed is true once its grantor no longer owns
-# the team: it then admits nothing until the owner revokes it or grants anew. GrantorLogin is drawn
-# in place of the id where Go holds one, and is never authority.
-Delegation = typing.TypedDict("Delegation", {
-    "id": "str",
-    "grantor": "str",
-    "grantor_login": "str | None",
-    "classes": "list[str] | None",
-    "reach": "str",
-    "granted_at": "str",
-    "lapsed": "bool",
-})
-
-# DelegationBody is the owner's grant: the classes the seat may change, and its reach, workspace
-# or grantor.
-DelegationBody = typing.TypedDict("DelegationBody", {
-    "classes": "list[str] | None",
-    "reach": "str",
-})
-
-# DelegationRevokeAnswer is revoked, or unchanged where no grant was live.
-DelegationRevokeAnswer = typing.TypedDict("DelegationRevokeAnswer", {
-    "status": "str",
-})
-
-# HostWorkers is how many workers run on a host now, of every team, and the cap it enforces: the
-# one it last applied, which stands while a change waits for its agents. Unknown is true where a
-# login's census states no observation — a capture that failed — so Used is no count of zero then.
-HostWorkers = typing.TypedDict("HostWorkers", {
-    "used": "int",
-    "of": "int",
-    "unknown": "typing.NotRequired[bool]",
-})
-
-# SettingBody changes a setting from the version its writer read: value null sets it back to what it
-# inherits. Why is the reason for the change, and required for a delegated write.
-SettingBody = typing.TypedDict("SettingBody", {
-    "value": "typing.Any",
-    "version": "int",
-    "why": "typing.NotRequired[str]",
-})
-
-# SignalAnswerBody is the seat's answer to a snapshot it was told: whether it acted on it or
-# considered it and chose not to, and why, at most 2000 characters. Choosing not to act is an
-# answer; the why runs as long as a review paragraph.
-SignalAnswerBody = typing.TypedDict("SignalAnswerBody", {
-    "verdict": "str",
-    "disposition": "str",
-})
-
-# SignalAnswer is what the answer recorded: applied when it answered the seat's current snapshot,
-# superseded when it answered an older one, which is recorded and changes nothing.
-SignalAnswer = typing.TypedDict("SignalAnswer", {
-    "episode": "str",
-    "status": "str",
-    "replayed": "bool",
-})
-
-# SourceState is what the board is told of a source: when it was last read whole or in part,
-# whether a failure since has made it stale and why, whether its last good read is past its expiry,
-# and the gaps that read left. A source is named by its UUID.
-SourceState = typing.TypedDict("SourceState", {
-    "id": "str",
-    "repository": "str",
-    "swept": "str | None",
-    "stale": "bool",
-    "stale_because": "str | None",
-    "expired": "bool",
-    "partial": "bool",
-    "gaps": "list[str] | None",
-})
-
-# BodySpeakBody is the body of POST /sessions/{session}/body/speaks: the seat's generation and
-# the line the room hears.
-BodySpeakBody = typing.TypedDict("BodySpeakBody", {
-    "generation": "int",
-    "text": "str",
-})
-
-# BodySpoken is what one serving unit did with a speak: which of its say and show were accepted,
-# and, where one was not, the reason it was not.
-BodySpoken = typing.TypedDict("BodySpoken", {
-    "unit": "str",
-    "said": "bool",
-    "shown": "bool",
-    "refusal": "typing.NotRequired[str]",
-})
-
-# BodySpeakAnswer is a speak's answer: the speak and what each linked body did. It never says
-# "sent": a body that heard nothing is answered with its reason.
-BodySpeakAnswer = typing.TypedDict("BodySpeakAnswer", {
-    "speak": "str",
-    "bodies": "list[BodySpoken] | None",
-})
-
-# StatusAnswer answers a status: its state, and for an announce naming a branch what its claim bound,
-# or why it bound nothing (#5084).
-StatusAnswer = typing.TypedDict("StatusAnswer", {
-    "status": "str",
-    "bound": "typing.NotRequired[BranchBound | None]",
-    "unbound": "typing.NotRequired[str]",
-    "done": "typing.NotRequired[str]",
-    "waiting": "typing.NotRequired[str]",
-    "wait": "typing.NotRequired[str]",
-})
-
-# BranchBound is the card an announce's branch claim gave the branch, by its wire id, and the branch
-# that claim displaced from it.
-BranchBound = typing.TypedDict("BranchBound", {
-    "card": "str",
-    "branch": "str",
-    "displaced": "typing.NotRequired[str]",
-})
-
-# SessionStatus is what a session says of itself (steering/verb_grammar.py parse_status): announce
-# what it is doing, and on which branch; blocked, by what; done, with what; unblocked, that the
-# block is over and why. A turn is the machine's neutral record of one ending, never the worker's
-# done. The incumbent's line says `on` for both a branch and a blocker; the wire names them apart.
-#
-# An announce's repo is the repository its branch is in, which binds the branch to the card the
-# session executes; its harness and account are the incumbent's `as <harness>/<account>`, a claim
-# shown as one and never trusted (go-el1a-work-design.md §10).
-SessionStatus = typing.TypedDict("SessionStatus", {
-    "state": "str",
-    "doing": "typing.NotRequired[str]",
-    "branch": "typing.NotRequired[str]",
-    "repo": "typing.NotRequired[str]",
-    "harness": "typing.NotRequired[str]",
-    "account": "typing.NotRequired[str]",
-    "blocker": "typing.NotRequired[str]",
-    "by": "typing.NotRequired[str]",
-    "what": "typing.NotRequired[str]",
-    "card": "typing.NotRequired[str]",
-})
-
-# StewardBody appoints a goal's steward, or changes its bounds. Steward is the session's name;
-# accounts are `vendor/account`, and machines are named as a launch's `machine_name` is. Until is an
-# RFC 3339 time, empty for none.
-StewardBody = typing.TypedDict("StewardBody", {
-    "steward": "str",
-    "ceiling": "str",
-    "concurrency": "int",
-    "accounts": "typing.NotRequired[list[str] | None]",
-    "machines": "typing.NotRequired[list[str] | None]",
-    "until": "typing.NotRequired[str]",
-    "reason": "str",
-})
-
-# UnstewardBody ends a goal's stewardship, by the seat, the owner or the steward handing it back.
-UnstewardBody = typing.TypedDict("UnstewardBody", {
-    "reason": "str",
-})
-
-# StewardshipDTO is a stewardship as it stands. GrantedBy is `owner` or `seat`; EndedByKind is who
-# or what ended it: `owner`, `seat`, `steward`, `epoch` or `until`.
-StewardshipDTO = typing.TypedDict("StewardshipDTO", {
-    "id": "str",
-    "goal": "str",
-    "steward": "str",
-    "steward_epoch": "int",
-    "granted_by": "str",
-    "revision": "int",
-    "ceiling": "str",
-    "concurrency": "int",
-    "accounts": "list[str] | None",
-    "machines": "list[str] | None",
-    "until": "typing.NotRequired[str]",
-    "reason": "str",
-    "created_at": "str",
-    "ended_at": "typing.NotRequired[str]",
-    "ended_by_kind": "typing.NotRequired[str]",
-    "ended_reason": "typing.NotRequired[str]",
-})
-
-# StewardshipAnswer is the stewardship a command settled on.
-StewardshipAnswer = typing.TypedDict("StewardshipAnswer", {
-    "stewardship": "StewardshipDTO",
-    "replayed": "bool",
-    "position": "int",
-})
-
-# StewardshipRead is a goal's standing stewardship, absent when none stands.
-StewardshipRead = typing.TypedDict("StewardshipRead", {
-    "stewardship": "StewardshipDTO | None",
-})
-
-# StreamFeed is one feed a stream follows and the position it has reached on it.
-StreamFeed = typing.TypedDict("StreamFeed", {
-    "kind": "str",
-    "id": "str",
-    "position": "int",
-})
-
-# StreamCursor is where a stream stands on every feed it follows, at once: a snapshot answers
-# one, each event carries the next, and a reconnect sends the last it received.
-StreamCursor = typing.TypedDict("StreamCursor", {
-    "v": "int",
-    "kind": "str",
-    "tenant": "str",
-    "workspace": "str",
-    "recovery": "str",
-    "feeds": "list[StreamFeed] | None",
-})
-
-# SnapshotFeed is a feed as a client names it, `workspace` or `room:<rm_…>`, and its head.
-SnapshotFeed = typing.TypedDict("SnapshotFeed", {
-    "feed": "str",
-    "position": "int",
-})
-
-SnapshotSession = typing.TypedDict("SnapshotSession", {
-    "name": "str",
-    "epoch": "int",
-    "state": "str",
-})
-
-SnapshotSections = typing.TypedDict("SnapshotSections", {
-    "rooms": "list[Room] | None",
-    "sessions": "typing.NotRequired[list[SnapshotSession] | None]",
-    "machines": "typing.NotRequired[MachineFleetPage | None]",
-})
-
-SnapshotProvenance = typing.TypedDict("SnapshotProvenance", {
-    "recovery_epoch": "str",
-    "read_at": "str",
-})
-
-# StreamEvent is a fact event's data on the workspace feed (`GET …/events`): one entry of a feed,
-# rendered as /facts renders it.
-StreamEvent = typing.TypedDict("StreamEvent", {
-    "feed": "str",
-    "position": "int",
-    "fact": "Fact",
-})
-
-# StampsFrame is a frame of the workspace's stamps (`GET …/stamps`): a stamp per projection the
-# desk reads, named as its loaders name them, which moves when the projection may have.
-StampsFrame = typing.TypedDict("StampsFrame", {
-    "pending": "str",
-    "work": "str",
-    "ledger": "str",
-    "brain": "str",
-    "machines": "str",
-    "gates": "str",
-    "momentum": "str",
-    "digest": "str",
-    "knowledge": "str",
-    "accounts": "str",
-    "bulletin": "str",
-    "timers": "str",
-    "bodies": "str",
-    "foreman": "str",
-    "ci-runners": "str",
-})
-
-# Snapshot is the workspace's state and the cursor that resumes after it, read in one transaction.
-Snapshot = typing.TypedDict("Snapshot", {
-    "sections": "SnapshotSections",
-    "feeds": "list[SnapshotFeed] | None",
-    "cursor": "str",
-    "provenance": "SnapshotProvenance",
-})
-
-# TargetingRecord is where a session runs, as its machine observed it.
-TargetingRecord = typing.TypedDict("TargetingRecord", {
-    "harness": "str",
-    "provider_session": "str",
-    "runtime_id": "str",
-    "entrypoint": "str",
-    "pid": "int",
-    "cwd": "str",
-    "tmux_socket": "typing.NotRequired[str]",
-    "tmux_pane": "typing.NotRequired[str]",
-    "user_data_dir": "typing.NotRequired[str]",
-    "app_pid": "typing.NotRequired[int]",
-    "tmux_attached": "typing.NotRequired[bool | None]",
-    "app_bundle": "typing.NotRequired[str]",
-})
-
-TargetingAnswer = typing.TypedDict("TargetingAnswer", {
-    "stored": "bool",
-})
-
-# TimerWhen is one absolute time or a duration anchored once by admission.
-TimerWhen = typing.TypedDict("TimerWhen", {
-    "at": "typing.NotRequired[str | None]",
-    "after_seconds": "typing.NotRequired[int | None]",
-})
-
-TimerTarget = typing.TypedDict("TimerTarget", {
-    "kind": "str",
-    "session": "typing.NotRequired[str]",
-})
-
-TimerLodge = typing.TypedDict("TimerLodge", {
-    "text": "str",
-    "target": "TimerTarget",
-    "when": "TimerWhen",
-})
-
-TimerActor = typing.TypedDict("TimerActor", {
-    "session": "str",
-    "epoch": "int",
-})
-
-TimerRecipient = typing.TypedDict("TimerRecipient", {
-    "kind": "str",
-    "session": "typing.NotRequired[str | None]",
-    "epoch": "typing.NotRequired[int | None]",
-})
-
-Timer = typing.TypedDict("Timer", {
-    "id": "str",
-    "revision": "int",
-    "text": "str",
-    "creator": "TimerActor",
-    "target": "TimerRecipient",
-    "shape": "str",
-    "due_at": "str",
-    "state": "str",
-    "pending_firing": "typing.NotRequired[str | None]",
-    "held_until": "typing.NotRequired[str | None]",
-    "created_at": "str",
-    "changed_at": "str",
-})
-
-TimerList = typing.TypedDict("TimerList", {
-    "timers": "list[Timer] | None",
-    "next": "typing.NotRequired[str]",
-})
-
-TimerDelivery = typing.TypedDict("TimerDelivery", {
-    "notice": "str",
-    "recipient": "TimerRecipient",
-    "seat_generation": "typing.NotRequired[int | None]",
-    "state": "str",
-    "delivery": "typing.NotRequired[str | None]",
-    "held_until": "typing.NotRequired[str | None]",
-    "created_at": "str",
-    "settled_at": "typing.NotRequired[str | None]",
-    "ended_why": "typing.NotRequired[str | None]",
-})
-
-TimerFiring = typing.TypedDict("TimerFiring", {
-    "id": "str",
-    "timer": "str",
-    "text": "str",
-    "due_at": "str",
-    "fired_at": "str",
-    "state": "str",
-    "predecessor": "typing.NotRequired[str | None]",
-    "withdrawn_at": "typing.NotRequired[str | None]",
-    "withdrawn_why": "typing.NotRequired[str | None]",
-    "deliveries": "list[TimerDelivery] | None",
-    "answer": "typing.NotRequired[TimerAnswerRecord | None]",
-})
-
-TimerHistory = typing.TypedDict("TimerHistory", {
-    "firings": "list[TimerFiring] | None",
-    "next": "typing.NotRequired[str]",
-})
-
-# SeatTimerLodge carries the generation the seat command must still hold.
-SeatTimerLodge = typing.TypedDict("SeatTimerLodge", {
-    "generation": "int",
-    "text": "str",
-    "target": "TimerTarget",
-    "when": "TimerWhen",
-})
-
-TimerChange = typing.TypedDict("TimerChange", {
-    "revision": "int",
-    "action": "str",
-    "when": "typing.NotRequired[TimerWhen | None]",
-    "because": "typing.NotRequired[str]",
-})
-
-SeatTimerChange = typing.TypedDict("SeatTimerChange", {
-    "generation": "int",
-    "revision": "int",
-    "action": "str",
-    "when": "typing.NotRequired[TimerWhen | None]",
-    "because": "typing.NotRequired[str]",
-})
-
-TimerAnswer = typing.TypedDict("TimerAnswer", {
-    "delivery": "str",
-    "verdict": "str",
-    "because": "str",
-})
-
-TimerAnswerRecord = typing.TypedDict("TimerAnswerRecord", {
-    "delivery": "str",
-    "verdict": "str",
-    "because": "str",
-    "actor": "TimerActor",
-    "seat_generation": "typing.NotRequired[int | None]",
-    "at": "str",
-})
-
-SeatTimerAnswer = typing.TypedDict("SeatTimerAnswer", {
-    "generation": "int",
-    "delivery": "str",
-    "verdict": "str",
-    "because": "str",
-})
-
-# UnderstudyCastBody is the seat's cast of a model for a rung (4754-night-shift design §2): how
-# many rounds it contends for, and the reason the model qualifies. A cost or free basis may be sent
-# empty: Go computes its rung and figures from the platform's model cards (#10508), and a cost basis's
-# figures as sent are ignored.
-UnderstudyCastBody = typing.TypedDict("UnderstudyCastBody", {
-    "model": "str",
-    "tier": "str",
-    "rounds": "int",
-    "basis": "typing.Any",
-})
-
-# UnderstudyFreeBasis is a free promotion the seat cast the model on, and when the promotion ends;
-# a model the catalog itself marks free, or whose id ends -free or :free, has no until.
-UnderstudyFreeBasis = typing.TypedDict("UnderstudyFreeBasis", {
-    "until": "str | None",
-})
-
-# UnderstudyMate is one rated model of the rung the candidate is measured beside.
-UnderstudyMate = typing.TypedDict("UnderstudyMate", {
-    "model": "str",
-    "index": "float",
-    "price": "float",
-    "source": "str",
-    "as_of": "str",
-})
-
-# UnderstudyCostBasis is the candidate's published index and blended price beside the rung's rated
-# models', each figure with the card it was read from and that card's date. The mates run from the
-# highest index per blended dollar down, the first the one the rung was reached against; a stored basis
-# keeps as many as its bound holds.
-UnderstudyCostBasis = typing.TypedDict("UnderstudyCostBasis", {
-    "index": "float",
-    "price": "float",
-    "source": "str",
-    "as_of": "str",
-    "mates": "list[UnderstudyMate] | None",
-})
-
-# UnderstudyBasis is the shape a cast's basis takes: the rung it qualifies for, and exactly one of
-# a free promotion, a cost case, the owner's naming, or a rated model's calibration.
-UnderstudyBasis = typing.TypedDict("UnderstudyBasis", {
-    "tier": "str",
-    "free": "UnderstudyFreeBasis | None",
-    "cost": "UnderstudyCostBasis | None",
-    "allowed": "bool",
-    "calibration": "bool",
-})
-
-# UnderstudyCastAnswer is the cast the seat opened.
-UnderstudyCastAnswer = typing.TypedDict("UnderstudyCastAnswer", {
-    "cast": "str",
-    "model": "str",
-    "tier": "str",
-    "rounds": "int",
-    "status": "str",
-    "replayed": "bool",
-})
-
-# UnderstudyCloseAnswer is the cast the seat closed.
-UnderstudyCloseAnswer = typing.TypedDict("UnderstudyCloseAnswer", {
-    "cast": "str",
-    "status": "str",
-    "replayed": "bool",
-})
-
-# Understudies answers GET /understudies: the workspace's casts and their runs, each pair laid open,
-# and per model the design's five observations beside its rung's calibration, computed at read time
-# (documentation/architecture/plans/4754-night-shift/design.md §5).
-Understudies = typing.TypedDict("Understudies", {
-    "casts": "list[UnderstudyCast] | None",
-    "models": "list[UnderstudyModel] | None",
-})
-
-# UnderstudyCast is one cast: the model, the rung it is cast for, its rounds and basis as the seat
-# gave them, and its runs, newest first. Calibration is a rated model cast for its own rung.
-UnderstudyCast = typing.TypedDict("UnderstudyCast", {
-    "id": "str",
-    "model": "str",
-    "tier": "str",
-    "rounds": "int",
-    "basis": "typing.Any",
-    "calibration": "bool",
-    "at": "str",
-    "closed_at": "str | None",
-    "runs": "list[UnderstudyRun] | None",
-})
-
-# UnderstudyRun is one run and its pair. State is the outcome's, `answer` or `failed`, or `running`
-# while it has none; a failed run carries its reason and class. Stratum is the round's, `hold` or
-# `pass`, empty when the series proved neither. Landed is that the round's pull request merged.
-UnderstudyRun = typing.TypedDict("UnderstudyRun", {
-    "id": "str",
-    "twin_commission": "str",
-    "repository": "str",
-    "pr": "int",
-    "round": "int",
-    "at": "str",
-    "state": "str",
-    "reason": "typing.NotRequired[str]",
-    "class": "typing.NotRequired[str]",
-    "stratum": "typing.NotRequired[str]",
-    "landed": "bool",
-    "twin_model": "str",
-    "twin_verdict": "str",
-    "verdict": "typing.NotRequired[str]",
-    "matches": "list[UnderstudyMatch] | None",
-    "unconfirmed": "list[UnderstudyUnconfirmed] | None",
-    "missed": "list[UnderstudyFinding] | None",
-    "caught_earlier": "list[UnderstudyMatch] | None",
-    "spent": "UnderstudySpent",
-    "twin_spent": "UnderstudySpent",
-})
-
-# UnderstudyFinding is a finding as a pair shows it.
-UnderstudyFinding = typing.TypedDict("UnderstudyFinding", {
-    "severity": "str",
-    "file": "str",
-    "line": "str",
-    "claim": "str",
-})
-
-# UnderstudyMatch is a twin's finding, or a later round's, and the understudy's matched to it by
-# place, with both claims to read side by side.
-UnderstudyMatch = typing.TypedDict("UnderstudyMatch", {
-    "twin": "UnderstudyFinding",
-    "understudy": "UnderstudyFinding",
-})
-
-# UnderstudyUnconfirmed is an understudy's finding matched to none of the twin's; corroborated when
-# another model's understudy of the round raised it too.
-UnderstudyUnconfirmed = typing.TypedDict("UnderstudyUnconfirmed", {
-    "severity": "str",
-    "file": "str",
-    "line": "str",
-    "claim": "str",
-    "corroborated": "bool",
-})
-
-# UnderstudySpent is what a run's machine measured of it (run_record).
-UnderstudySpent = typing.TypedDict("UnderstudySpent", {
-    "seconds": "int | None",
-    "tokens_input": "int | None",
-    "tokens_output": "int | None",
-})
-
-# UnderstudyModel is one model at the rung it was cast for: its runs and how many answered, the
-# fastest and slowest answer, and its observations beside the rung's own over its calibration casts.
-UnderstudyModel = typing.TypedDict("UnderstudyModel", {
-    "model": "str",
-    "tier": "str",
-    "runs": "int",
-    "answered": "UnderstudyRate",
-    "seconds_min": "int | None",
-    "seconds_max": "int | None",
-    "observations": "UnderstudyObservations",
-    "rung": "UnderstudyObservations",
-})
-
-# UnderstudyObservations are the design's five.
-UnderstudyObservations = typing.TypedDict("UnderstudyObservations", {
-    "holds": "UnderstudyRate",
-    "passes": "UnderstudyRate",
-    "finds": "UnderstudyRate",
-    "unconfirmed": "UnderstudyRate",
-    "caught_earlier": "UnderstudyRate",
-})
-
-# UnderstudyRate is count of of, with its 95% Wilson interval when of is above zero.
-UnderstudyRate = typing.TypedDict("UnderstudyRate", {
-    "count": "int",
-    "of": "int",
-    "low": "float | None",
-    "high": "float | None",
-})
-
-# SessionWait is what a session waits for (steering/verb_grammar.py parse_status): a pull
-# request's merge or its next gate verdict, a time, or a workflow run it dispatched on a head of a
-# branch (documentation/ci/14); told once it holds, or at its recheck that it has not, except a
-# merge observed still open, which keeps waiting. Recheck 0 is the default.
-SessionWait = typing.TypedDict("SessionWait", {
-    "kind": "str",
-    "repo": "typing.NotRequired[str]",
-    "pr": "typing.NotRequired[int]",
-    "at": "typing.NotRequired[str]",
-    "run": "typing.NotRequired[int]",
-    "head": "typing.NotRequired[str]",
-    "branch": "typing.NotRequired[str]",
-    "recheck": "typing.NotRequired[int]",
-    "card": "typing.NotRequired[str]",
-})
-
-# WaitAnswer names the wait registered.
-WaitAnswer = typing.TypedDict("WaitAnswer", {
-    "id": "str",
-})
-
-# WaitCancel is the body of a wait's cancellation: the wait is named by the route, so it has no fields.
-WaitCancel = typing.TypedDict("WaitCancel", {})
-
-# WaitCancelAnswer names the wait cancelled and the state it was in: `open` when the cancel ended it,
-# `ended` or `told` when it had been already.
-WaitCancelAnswer = typing.TypedDict("WaitCancelAnswer", {
-    "id": "str",
-    "from": "str",
-})
-
-# WakeBody is a member's registration of a routine woken by a collaborator's room
-# (documentation/architecture/go-room-deliveries-design.md, decision 8). Key is the routine's bearer
-# key, sealed and never answered.
-WakeBody = typing.TypedDict("WakeBody", {
-    "room": "str",
-    "url": "str",
-    "key": "str",
-})
-
-# WakeAnswer names the wake a registration made.
-WakeAnswer = typing.TypedDict("WakeAnswer", {
-    "id": "str",
-})
-
-# WakeDTO is a live wake: the room it watches and the host it posts to, never the path or the key.
-WakeDTO = typing.TypedDict("WakeDTO", {
-    "id": "str",
-    "room": "str",
-    "host": "str",
-    "created_at": "str",
-})
-
-# WakeList is a collaborator's live wakes in a workspace.
-WakeList = typing.TypedDict("WakeList", {
-    "wakes": "list[WakeDTO] | None",
-})
-
-# WakeResumeRequest asks coordination to authorize one delivered wake's contingent process start.
-WakeResumeRequest = typing.TypedDict("WakeResumeRequest", {
-    "uplink": "str",
-    "attempt": "str",
-})
-
-# WakeResumeAuthorization is coordination's decision on a contingent resume of one delivered wake.
-# Account and model are resolved evidence, not values the agent supplies to make a start fit.
-WakeResumeAuthorization = typing.TypedDict("WakeResumeAuthorization", {
-    "attempt": "str",
-    "offered": "bool",
-    "binding": "typing.NotRequired[str]",
-    "vendor": "typing.NotRequired[str]",
-    "account": "typing.NotRequired[str]",
-    "model": "typing.NotRequired[str]",
-    "prove_model": "typing.NotRequired[list[str] | None]",
-    "standing": "typing.NotRequired[AccountSpend | None]",
-})
-
-IntentCreateBody = typing.TypedDict("IntentCreateBody", {
-    "title": "str",
-    "context": "typing.NotRequired[str]",
-})
-
-IntentDispositionBody = typing.TypedDict("IntentDispositionBody", {
-    "disposition": "str",
-    "reason": "str",
-})
-
-IssueRef = typing.TypedDict("IssueRef", {
-    "repo": "str",
-    "n": "int",
-})
-
-AnchorBody = typing.TypedDict("AnchorBody", {
-    "verb": "str",
-    "repo": "str",
-    "n": "int",
-})
-
-BranchBody = typing.TypedDict("BranchBody", {
-    "repo": "str",
-    "branch": "str",
-})
-
-# CardCreateBody makes a card. ID is the client's own 24-hex id when it minted one.
-CardCreateBody = typing.TypedDict("CardCreateBody", {
-    "id": "typing.NotRequired[str]",
-    "name": "str",
-    "major": "typing.NotRequired[bool]",
-    "intents": "typing.NotRequired[list[str] | None]",
-    "anchors": "typing.NotRequired[list[AnchorBody] | None]",
-    "track": "typing.NotRequired[str]",
-    "triage": "typing.NotRequired[TriageBody | None]",
-    "goal": "typing.NotRequired[GoalContributionBody | None]",
-    "executor": "typing.NotRequired[str]",
-    "repo": "typing.NotRequired[str]",
-})
-
-# GoalContributionBody names the goal a card is born contributing to: its UUID, the caller's
-# reason, and where that reason rests when it names somewhere.
-GoalContributionBody = typing.TypedDict("GoalContributionBody", {
-    "id": "str",
-    "why": "str",
-    "source": "typing.NotRequired[str]",
-})
-
-# CardTriage is a card's latest triage: its answers, the floor each stage is held to (a stage it does
-# not name takes the build floor, or the review floor for a judged stage), whether triage advises a
-# split, where the policy it applied was set, and who triaged it, when and why.
-CardTriage = typing.TypedDict("CardTriage", {
-    "criticality": "str",
-    "size": "str",
-    "floors": "dict[str, str] | None",
-    "split_advised": "bool",
-    "policy_source": "str",
-    "by": "str",
-    "why": "str | None",
-    "at": "str",
-})
-
-# TriageBody is what triage says of a card: its criticality and size, the floors it names beyond the
-# team's policy, and why. A card's later triage always says why.
-TriageBody = typing.TypedDict("TriageBody", {
-    "criticality": "str",
-    "size": "str",
-    "floors": "typing.NotRequired[dict[str, str]]",
-    "why": "typing.NotRequired[str]",
-})
-
-# AssociationBody names one anchor or one branch. A dissociation says why.
-AssociationBody = typing.TypedDict("AssociationBody", {
-    "anchor": "typing.NotRequired[AnchorBody | None]",
-    "branch": "typing.NotRequired[BranchBody | None]",
-    "why": "typing.NotRequired[str]",
-})
-
-# ReanchorBody moves a card to the anchor set its sender wants, in one command (#11130): the live
-# anchors it ends, saying why, and those it adds. Repo names the repository the card must work in once
-# they have, when the sender's declaration names one.
-ReanchorBody = typing.TypedDict("ReanchorBody", {
-    "add": "typing.NotRequired[list[AnchorBody] | None]",
-    "end": "typing.NotRequired[list[AnchorBody] | None]",
-    "set": "typing.NotRequired[list[AnchorBody] | None]",
-    "why": "typing.NotRequired[str]",
-    "repo": "typing.NotRequired[str]",
-})
-
-# EngagementBody names a session of the workspace. A disengagement says why; an executor
-# engagement may name the lifecycle stage it begins (#6499), with the reason it hands off at.
-EngagementBody = typing.TypedDict("EngagementBody", {
-    "session": "str",
-    "role": "typing.NotRequired[str]",
-    "stage": "typing.NotRequired[str]",
-    "why": "typing.NotRequired[str]",
-})
-
-# StageRetierBody raises the floor a card's stage is held to (#6499), saying why.
-StageRetierBody = typing.TypedDict("StageRetierBody", {
-    "floor": "str",
-    "why": "str",
-})
-
-# LinkBody names exactly one target: a card by its id or an issue a card requires, or a goal by its
-# id that a card or a goal is part of.
-LinkBody = typing.TypedDict("LinkBody", {
-    "kind": "str",
-    "to_card": "typing.NotRequired[str]",
-    "to_issue": "typing.NotRequired[IssueRef | None]",
-    "to_goal": "typing.NotRequired[str]",
-    "why": "str",
-    "source": "typing.NotRequired[str]",
-})
-
-# SourceRowBody is one row of an imported register: its key in the source, what it says there, the
-# disposition the source itself gives it, and the criteria it maps to, none for an unmapped row.
-SourceRowBody = typing.TypedDict("SourceRowBody", {
-    "key": "str",
-    "statement": "str",
-    "disposition": "typing.NotRequired[str]",
-    "criteria": "typing.NotRequired[list[str] | None]",
-})
-
-# SourceImportBody imports one revision of a source against a goal, its rows in the source's order.
-# The register is declared input: the import does not read the source to verify it. It expects the
-# goal revision the register was mapped against.
-SourceImportBody = typing.TypedDict("SourceImportBody", {
-    "expected_goal_revision": "int",
-    "source": "str",
-    "revision": "str",
-    "rows": "list[SourceRowBody] | None",
-})
-
-UnlinkBody = typing.TypedDict("UnlinkBody", {
-    "kind": "str",
-    "to_card": "typing.NotRequired[str]",
-    "to_issue": "typing.NotRequired[IssueRef | None]",
-    "to_goal": "typing.NotRequired[str]",
-    "how": "str",
-    "why": "str",
-})
-
-ConclusionBody = typing.TypedDict("ConclusionBody", {
-    "evidence": "typing.NotRequired[str]",
-    "keep_branch": "typing.NotRequired[bool]",
-})
-
-CorrectionBody = typing.TypedDict("CorrectionBody", {
-    "field": "str",
-    "after": "str",
-    "why": "str",
-})
-
-RetirementBody = typing.TypedDict("RetirementBody", {
-    "why": "str",
-})
-
-# UnconclusionBody takes back a card's conclusion, saying why, as every ending does.
-UnconclusionBody = typing.TypedDict("UnconclusionBody", {
-    "why": "str",
-})
-
-# RevivalBody takes a card the keeper retired back to live.
-RevivalBody = typing.TypedDict("RevivalBody", {
-    "why": "str",
-})
-
-# TrackBody declares a card's lane, by id, or "off-track" for repository upkeep.
-TrackBody = typing.TypedDict("TrackBody", {
-    "track": "str",
-    "why": "str",
-})
-
-# WorkActor is who a transition records: `owner` for a member, the `seat` or a `session` by the
-# session's name, or the `system`, naming no one, for a claim ended with its epoch.
-WorkActor = typing.TypedDict("WorkActor", {
-    "kind": "str",
-    "session": "typing.NotRequired[str]",
-    "login": "str | None",
-})
-
-WorkEnding = typing.TypedDict("WorkEnding", {
-    "by": "WorkActor",
-    "at": "str",
-    "why": "str",
-})
-
-IntentDTO = typing.TypedDict("IntentDTO", {
-    "id": "str",
-    "title": "str",
-    "context": "str",
-    "disposition": "str",
-    "by": "WorkActor",
-    "at": "str",
-    "disposed": "typing.NotRequired[WorkEnding | None]",
-    "cards": "list[str] | None",
-})
-
-AnchorDTO = typing.TypedDict("AnchorDTO", {
-    "verb": "str",
-    "repo": "str",
-    "n": "int",
-    "by": "WorkActor",
-    "at": "str",
-    "ended": "typing.NotRequired[WorkEnding | None]",
-})
-
-BranchDTO = typing.TypedDict("BranchDTO", {
-    "repo": "str",
-    "branch": "str",
-    "match": "typing.NotRequired[str]",
-    "by": "WorkActor",
-    "at": "str",
-    "ended": "typing.NotRequired[WorkEnding | None]",
-})
-
-AliasDTO = typing.TypedDict("AliasDTO", {
-    "kind": "str",
-    "repo": "str",
-    "value": "str",
-    "owner": "typing.NotRequired[str]",
-})
-
-ExecutorDTO = typing.TypedDict("ExecutorDTO", {
-    "session": "str",
-    "role": "str",
-    "epoch": "int",
-    "live": "bool",
-    "by": "WorkActor",
-    "at": "str",
-    "ended": "typing.NotRequired[WorkEnding | None]",
-    "done": "typing.NotRequired[str | None]",
-})
-
-CorrectionDTO = typing.TypedDict("CorrectionDTO", {
-    "field": "str",
-    "before": "str",
-    "after": "str",
-    "by": "WorkActor",
-    "at": "str",
-    "why": "str",
-})
-
-ConclusionDTO = typing.TypedDict("ConclusionDTO", {
-    "evidence": "typing.NotRequired[str]",
-    "keep_branch": "bool",
-    "by": "WorkActor",
-    "at": "str",
-})
-
-UnlinkedDTO = typing.TypedDict("UnlinkedDTO", {
-    "by": "WorkActor",
-    "at": "str",
-    "how": "str",
-    "why": "str",
-})
-
-# LinkDTO is a link the card declared, live or ended: its own history. On, and each card or issue
-# the board names, is a card's id or an issue as owner/repo#n.
-LinkDTO = typing.TypedDict("LinkDTO", {
-    "kind": "str",
-    "on": "str",
-    "why": "str",
-    "source": "typing.NotRequired[str]",
-    "by": "WorkActor",
-    "at": "str",
-    "ended": "typing.NotRequired[UnlinkedDTO | None]",
-})
-
-# CardDTO is a card's own recorded state. What other cards and the forge make of it is its Board.
-CardDTO = typing.TypedDict("CardDTO", {
-    "id": "str",
-    "name": "str",
-    "major": "bool",
-    "repo": "str",
-    "priority": "str",
-    "state": "str",
-    "sign": "typing.NotRequired[str]",
-    "track": "typing.NotRequired[str]",
-    "lane": "str",
-    "placed": "str",
-    "low": "bool",
-    "by": "WorkActor",
-    "at": "str",
-    "retired": "typing.NotRequired[WorkEnding | None]",
-    "intents": "list[str] | None",
-    "anchors": "list[AnchorDTO] | None",
-    "branches": "list[BranchDTO] | None",
-    "aliases": "list[AliasDTO] | None",
-    "executors": "list[ExecutorDTO] | None",
-    "links": "list[LinkDTO] | None",
-    "corrections": "list[CorrectionDTO] | None",
-    "conclusion": "typing.NotRequired[ConclusionDTO | None]",
-    "board": "BoardDTO",
-    "gates": "typing.NotRequired[CardGates | None]",
-    "released": "typing.NotRequired[CardReleased | None]",
-    "knowledge": "typing.NotRequired[CardKnowledge | None]",
-    "triage": "typing.NotRequired[CardTriage | None]",
-    "relaunch": "typing.NotRequired[CardRelaunch | None]",
-    "rescue": "typing.NotRequired[CardRescue | None]",
-    "red": "typing.NotRequired[CardRed | None]",
-})
-
-# CardRelaunch is a relaunch in flight (doc 202 D5, D6): the card's recovery lease, fired by its
-# Trigger — a dead or stale executor, the foreman, or the seat — taken At and lapsing at Until. The
-# foreman's relaunch, when it is the foreman's, has reached State: `rescuing` the old executor's
-# work, `placing` a successor, or `placed` and waiting for its session to take the card.
-CardRelaunch = typing.TypedDict("CardRelaunch", {
-    "trigger": "str",
-    "state": "typing.NotRequired[str]",
-    "at": "str",
-    "until": "str",
-})
-
-# CardRescue is a rescue of the card's unpushed work: the wip/ branch it was committed and pushed
-# to, and when the engagement that ended closed on it.
-CardRescue = typing.TypedDict("CardRescue", {
-    "branch": "str",
-    "at": "str",
-})
-
-# CardRed is a red the foreman classified (doc 202 D11, E2): the Verdict it answered — `change`, the
-# worker's to fix, or `flake`, the guard's defect — the Guard it names, the Run that found it with
-# its URL, how the carrying ended in Outcome (`acted`, `escalated` or `budget-spent`), and when.
-CardRed = typing.TypedDict("CardRed", {
-    "verdict": "str",
-    "guard": "str",
-    "run": "int",
-    "url": "typing.NotRequired[str]",
-    "outcome": "str",
-    "at": "str",
-})
-
-# CardReleased is the release that shipped a card's merge: its tag, when it was published, and where
-# it runs.
-CardReleased = typing.TypedDict("CardReleased", {
-    "tag": "str",
-    "at": "str",
-    "deployed": "typing.NotRequired[list[ReleaseDeploymentDTO] | None]",
-})
-
-# CardKnowledge is a card's three knowledge stages at the applied knowledge commit.
-CardKnowledge = typing.TypedDict("CardKnowledge", {
-    "commit": "str",
-    "spec": "KnowledgeStage",
-    "record": "KnowledgeStage",
-    "harvest": "KnowledgeStage",
-})
-
-# KnowledgeStage is one stage: `met`, `none`, `unknown`, or the obligation's name while it stands. A
-# met spec names its unit; an owed record names the documents owed and the changed paths that owe them.
-KnowledgeStage = typing.TypedDict("KnowledgeStage", {
-    "state": "str",
-    "unit": "typing.NotRequired[str]",
-    "units": "typing.NotRequired[list[str] | None]",
-    "moved": "typing.NotRequired[list[str] | None]",
-})
-
-# CardGates is a card's gate: every round of the series on its branches and their pull requests,
-# oldest first, and for a major card whether a review may be commissioned. Critique is `met` when a
-# critique of the card ended `build it`, `waived` when not but a review series of the card was
-# lifted, and `owed` otherwise; Waiver is the newest such lift.
-CardGates = typing.TypedDict("CardGates", {
-    "critique": "typing.NotRequired[str]",
-    "waiver": "typing.NotRequired[GateWaiver | None]",
-    "rounds": "list[GateRow] | None",
-})
-
-# GateWaiver is the lift that waives a major card's critique: who gave it, why and when.
-GateWaiver = typing.TypedDict("GateWaiver", {
-    "by": "str",
-    "why": "str",
-    "at": "str",
-})
-
-# DepDTO is one live prerequisite as the board reads it now: declared or observed, and open.
-DepDTO = typing.TypedDict("DepDTO", {
-    "on": "str",
-    "provenance": "str",
-    "open": "bool",
-    "to": "typing.NotRequired[list[str] | None]",
-    "at": "str",
-})
-
-AnomalyDTO = typing.TypedDict("AnomalyDTO", {
-    "kind": "str",
-    "detail": "str",
-})
-
-# PushDTO is what one machine's checkout says of a branch; a null probe is unknown, not clean.
-PushDTO = typing.TypedDict("PushDTO", {
-    "machine": "str",
-    "head": "str",
-    "dirty": "bool | None",
-    "on_origin": "bool | None",
-})
-
-# BoardDTO is what the card's state means beside every other card's and the forge's, folded at
-# AsOf: the workspace feed's head in the same read. A source's observation publishes no feed entry
-# before EL5, so the board can move while AsOf does not.
-BoardDTO = typing.TypedDict("BoardDTO", {
-    "as_of": "int",
-    "deps": "list[DepDTO] | None",
-    "waiting": "bool",
-    "waiting_since": "str | None",
-    "fanout": "int",
-    "unsourced": "list[str] | None",
-    "anomalies": "list[AnomalyDTO] | None",
-    "ending": "typing.NotRequired[str]",
-    "landed": "typing.NotRequired[bool]",
-    "executing": "list[str] | None",
-    "push": "dict[str, list[PushDTO] | None] | None",
-    "blocked_on": "BlockedOnDTO",
-})
-
-# BlockedOnDTO is a card's blocked-on line as the wire answers it. WaitsOn is one of `worker`,
-# `queue`, `gate`, `foreman`, `seat`, `owner` or `nobody`; What is the step in that party's own
-# terms; Since is when the wait began, absent where the facts date nothing; Line is the two as the
-# desk and the seat read them: `waits on the worker: round 2's findings`. A card read, a card list,
-# a goal reading and the seat's snapshot carry it; a read that folds its cards into an answer of its
-# own — the momentum, the shared board — leaves it unset, so an empty WaitsOn is absent, never a party.
-BlockedOnDTO = typing.TypedDict("BlockedOnDTO", {
-    "waits_on": "str",
-    "what": "str",
-    "since": "typing.NotRequired[str | None]",
-    "line": "str",
-})
-
-# IntentAnswer and CardAnswer are a work command's answer: the resource as it stands after it,
-# whether the request was a retry answered from its first attempt, and the workspace feed position
-# its transition was published at; 0 when it changed nothing.
-IntentAnswer = typing.TypedDict("IntentAnswer", {
-    "intent": "IntentDTO",
-    "replayed": "bool",
-    "position": "int",
-})
-
-CardAnswer = typing.TypedDict("CardAnswer", {
-    "card": "CardDTO",
-    "replayed": "bool",
-    "position": "int",
-    "warning": "typing.NotRequired[str]",
-})
-
-# CriterionBody is one criterion of a goal's revision, in its order: a criterion of the goal's
-# current revision by its id, kept with its statement, or a new statement, which may carry the
-# name its new identity is given. A name beside a retained criterion is refused.
-CriterionBody = typing.TypedDict("CriterionBody", {
-    "criterion": "typing.NotRequired[str]",
-    "statement": "typing.NotRequired[str]",
-    "name": "typing.NotRequired[str | None]",
-})
-
-# GoalCreateBody makes a goal at its first revision, whose criteria may be empty.
-GoalCreateBody = typing.TypedDict("GoalCreateBody", {
-    "title": "str",
-    "context": "typing.NotRequired[str]",
-    "criteria": "list[CriterionBody] | None",
-    "due": "typing.NotRequired[str | None]",
-})
-
-# GoalScheduleBody moves the goal's expected deadline. It expects no revision, writes none and
-# reopens no judgment.
-GoalScheduleBody = typing.TypedDict("GoalScheduleBody", {
-    "due": "str",
-})
-
-# GoalRevisionBody replaces the goal's title, context and criteria, from the revision it expects.
-GoalRevisionBody = typing.TypedDict("GoalRevisionBody", {
-    "expected_revision": "int",
-    "title": "str",
-    "context": "typing.NotRequired[str]",
-    "criteria": "list[CriterionBody] | None",
-    "why": "str",
-})
-
-# CriterionDTO is one member of a revision, in its adopted order. Name is the criterion's current
-# name, joined at read: it belongs to the identity, not to the revision or its digest, and is
-# omitted while the criterion has none.
-CriterionDTO = typing.TypedDict("CriterionDTO", {
-    "id": "str",
-    "statement": "str",
-    "name": "typing.NotRequired[str | None]",
-})
-
-# GoalRevisionDTO is one immutable revision of a goal. CriteriaDigest pins its title, context and
-# ordered criteria, in hex.
-GoalRevisionDTO = typing.TypedDict("GoalRevisionDTO", {
-    "revision": "int",
-    "title": "str",
-    "context": "str",
-    "criteria_digest": "str",
-    "criteria": "list[CriterionDTO] | None",
-    "why": "typing.NotRequired[str]",
-    "by": "WorkActor",
-    "at": "str",
-})
-
-# ContributionDTO is one occurrence of a card, by its id, or a goal being part of a goal, live or
-# ended. Workspace names the far end's workspace when it is not the goal's own.
-ContributionDTO = typing.TypedDict("ContributionDTO", {
-    "goal": "str",
-    "card": "typing.NotRequired[str]",
-    "from_goal": "typing.NotRequired[str]",
-    "workspace": "typing.NotRequired[str]",
-    "why": "str",
-    "source": "typing.NotRequired[str]",
-    "by": "WorkActor",
-    "at": "str",
-    "ended": "typing.NotRequired[UnlinkedDTO | None]",
-})
-
-# EvidenceBody names one piece of a judgment's evidence: a card of the goal's workspace by its id, or a
-# pull request a live source of the workspace observed.
-EvidenceBody = typing.TypedDict("EvidenceBody", {
-    "card": "typing.NotRequired[str]",
-    "pull": "typing.NotRequired[IssueRef | None]",
-})
-
-# CriterionJudgmentBody judges one criterion of the revision it expects.
-CriterionJudgmentBody = typing.TypedDict("CriterionJudgmentBody", {
-    "expected_revision": "int",
-    "verdict": "str",
-    "rationale": "str",
-    "evidence": "list[EvidenceBody] | None",
-})
-
-# CriterionNameBody names or renames one criterion of the goal's current revision. Naming is
-# presentation: it expects no revision, writes none and reopens no judgment.
-CriterionNameBody = typing.TypedDict("CriterionNameBody", {
-    "name": "str",
-})
-
-# GoalJudgmentBody judges the goal in the revision it expects, over the criterion judgments it names:
-# exactly those now effective.
-GoalJudgmentBody = typing.TypedDict("GoalJudgmentBody", {
-    "expected_revision": "int",
-    "criterion_judgments": "list[str] | None",
-    "verdict": "str",
-    "rationale": "str",
-    "evidence": "list[EvidenceBody] | None",
-})
-
-# PulledEvidenceDTO is a pull request as the source read that observed it recorded it when the
-# judgment admitted it.
-PulledEvidenceDTO = typing.TypedDict("PulledEvidenceDTO", {
-    "repo": "str",
-    "n": "int",
-    "state": "str",
-    "head": "typing.NotRequired[str]",
-    "merge_commit": "typing.NotRequired[str]",
-})
-
-# CardEvidenceDTO is a card as it stood when the judgment admitted it; Position is its newest entry
-# in the workspace's journal then.
-CardEvidenceDTO = typing.TypedDict("CardEvidenceDTO", {
-    "id": "str",
-    "name": "str",
-    "state": "str",
-    "concluded": "bool",
-    "position": "int",
-})
-
-EvidenceDTO = typing.TypedDict("EvidenceDTO", {
-    "card": "typing.NotRequired[CardEvidenceDTO | None]",
-    "pull": "typing.NotRequired[PulledEvidenceDTO | None]",
-})
-
-# JudgmentDTO is one explicit judgment of a criterion, or of the goal when Criterion is empty, with the
-# policy state it was judged under. Omitted counts the evidence the reader may no longer see.
-JudgmentDTO = typing.TypedDict("JudgmentDTO", {
-    "id": "str",
-    "revision": "int",
-    "criterion": "typing.NotRequired[str]",
-    "verdict": "str",
-    "rationale": "str",
-    "evidence": "list[EvidenceDTO] | None",
-    "omitted": "typing.NotRequired[int]",
-    "considered": "typing.NotRequired[list[str] | None]",
-    "policy_state": "str",
-    "by": "WorkActor",
-    "at": "str",
-})
-
-# SelectionBody is one selection of a plan, in its order: a card by its id, or an issue for an
-# exclusion, with the brain's stated reason.
-SelectionBody = typing.TypedDict("SelectionBody", {
-    "card": "typing.NotRequired[str]",
-    "issue": "typing.NotRequired[IssueRef | None]",
-    "role": "str",
-    "statement": "str",
-})
-
-# CriterionWorkChangeBody adds a criterion-to-card association to the plan's map or removes one.
-CriterionWorkChangeBody = typing.TypedDict("CriterionWorkChangeBody", {
-    "change": "str",
-    "criterion": "str",
-    "card": "str",
-})
-
-# PlanBody adopts the goal's next plan from the goal, plan, policy and inputs it expects. The inputs
-# are the plan_inputs the goal read answered.
-PlanBody = typing.TypedDict("PlanBody", {
-    "expected_goal_revision": "int",
-    "expected_plan_revision": "int",
-    "policy": "str",
-    "expected_policy_revision": "str",
-    "expected_input_digest": "str",
-    "purpose": "str",
-    "cutoff": "typing.NotRequired[str]",
-    "selections": "list[SelectionBody] | None",
-    "associations": "list[CriterionWorkChangeBody] | None",
-})
-
-SelectionDTO = typing.TypedDict("SelectionDTO", {
-    "position": "int",
-    "card": "typing.NotRequired[str]",
-    "issue": "typing.NotRequired[IssueRef | None]",
-    "role": "str",
-    "statement": "str",
-})
-
-CriterionWorkDTO = typing.TypedDict("CriterionWorkDTO", {
-    "criterion": "str",
-    "card": "str",
-})
-
-# PlanStale is one pin of an adopted plan that no longer holds: "scope" when the goal has revised
-# its criteria since, "policy" when the policy unit has moved or gone, "retired" when a card the
-# plan still selects has retired, naming each such card by its wire id, in its selections and its
-# criterion work alike (#8682).
-PlanStale = typing.TypedDict("PlanStale", {
-    "kind": "str",
-    "cards": "typing.NotRequired[list[str] | None]",
-})
-
-# PlanDTO is one adopted plan revision. Stale names each pin that no longer holds, as PlanStale.
-# PolicyNow is the policy unit's revision now, the one a plan adopted under it must expect; empty
-# when the unit is no longer an active decision.
-PlanDTO = typing.TypedDict("PlanDTO", {
-    "revision": "int",
-    "criteria_revision": "int",
-    "policy": "str",
-    "policy_revision": "str",
-    "input_digest": "str",
-    "purpose": "str",
-    "cutoff": "str",
-    "selections": "list[SelectionDTO] | None",
-    "criterion_work": "list[CriterionWorkDTO] | None",
-    "stale": "list[PlanStale] | None",
-    "policy_now": "str",
-    "by": "WorkActor",
-    "at": "str",
-})
-
-# GoalDTO is a goal: its current revision, the earlier ones oldest first, what contributes to it, what
-# it is part of, its judgments and plans oldest first, and the inputs a plan adopted now must expect.
-# Accepted holds only while the newest goal judgment of the current revision accepted it over the
-# criterion judgments now effective; Withdrawn while that judgment dropped the goal on purpose.
-GoalDTO = typing.TypedDict("GoalDTO", {
-    "id": "str",
-    "by": "WorkActor",
-    "at": "str",
-    "due": "str",
-    "current": "GoalRevisionDTO",
-    "earlier": "list[GoalRevisionDTO] | None",
-    "contributions": "list[ContributionDTO] | None",
-    "part_of": "list[ContributionDTO] | None",
-    "judgments": "list[JudgmentDTO] | None",
-    "accepted": "bool",
-    "withdrawn": "bool",
-    "plans": "list[PlanDTO] | None",
-    "plan_inputs": "str",
-})
-
-# EffectiveJudgmentDTO is a criterion's newest judgment in the current revision.
-EffectiveJudgmentDTO = typing.TypedDict("EffectiveJudgmentDTO", {
-    "id": "str",
-    "verdict": "str",
-    "at": "str",
-})
-
-# CriterionReadingDTO is a criterion of the goal's current revision, in its order, as the reading
-# shows it: its effective judgment, null before one, the cards the plan's map names under it, and
-# its current name, omitted while it has none.
-CriterionReadingDTO = typing.TypedDict("CriterionReadingDTO", {
-    "id": "str",
-    "statement": "str",
-    "name": "typing.NotRequired[str | None]",
-    "judgment": "EffectiveJudgmentDTO | None",
-    "cards": "list[str] | None",
-})
-
-# PriorScopeDTO is the newest plan's map when no plan maps the current criteria: the map of an earlier
-# criteria revision, for explicit re-adoption.
-PriorScopeDTO = typing.TypedDict("PriorScopeDTO", {
-    "plan": "int",
-    "criteria_revision": "int",
-    "criterion_work": "list[CriterionWorkDTO] | None",
-})
-
-# CardElsewhereDTO is a card the reading names that another workspace holds, by its id and workspace.
-CardElsewhereDTO = typing.TypedDict("CardElsewhereDTO", {
-    "id": "str",
-    "workspace": "str",
-})
-
-# ImportDTO is a source's newest import against the goal.
-ImportDTO = typing.TypedDict("ImportDTO", {
-    "id": "str",
-    "source": "str",
-    "revision": "str",
-    "criteria_revision": "int",
-    "at": "str",
-    "rows": "int",
-    "unmapped": "int",
-})
-
-# GoalReading is a goal's working sheet: the goal; its current criteria with their judgments and
-# work; the plan revision whose map is that work, null before one, and the earlier map then; the
-# live contributors no criterion names; the workspace's cards it names as the board renders them,
-# and those another workspace holds by reference; each source's newest import; and the workspace's
-# sources as last read.
-GoalReading = typing.TypedDict("GoalReading", {
-    "goal": "GoalDTO",
-    "criteria": "list[CriterionReadingDTO] | None",
-    "work_from": "int | None",
-    "prior_scope": "PriorScopeDTO | None",
-    "unassociated": "list[str] | None",
-    "cards": "list[CardDTO] | None",
-    "elsewhere": "list[CardElsewhereDTO] | None",
-    "imports": "list[ImportDTO] | None",
-    "sources": "list[SourceState] | None",
-})
-
-# RegisterRowDTO is one row of a source's newest import, with the criteria it maps to, none for an
-# unmapped row.
-RegisterRowDTO = typing.TypedDict("RegisterRowDTO", {
-    "import": "str",
-    "source": "str",
-    "revision": "str",
-    "criteria_revision": "int",
-    "position": "int",
-    "key": "str",
-    "statement": "str",
-    "disposition": "str",
-    "criteria": "list[str] | None",
-})
-
-# GoalRegister is a page of the goal's register, in a stable order.
-GoalRegister = typing.TypedDict("GoalRegister", {
-    "rows": "list[RegisterRowDTO] | None",
-    "next": "typing.NotRequired[str]",
-})
-
-# GoalExecutionOmitted is what the bounded read left out, exactly counted: the units beyond its
-# cap. Per-unit excerpts carry their own omitted counts. Nothing here reads as complete: an
-# omission is a fact, not an all-clear.
-GoalExecutionOmitted = typing.TypedDict("GoalExecutionOmitted", {
-    "units": "int",
-})
-
-# GoalExecutionValidity is the working plan's pins as they stand: which no longer hold, where its
-# policy is now, and whether the inputs it was adopted under have moved. Stale describes the plan's
-# scope, policy and selected cards alone, each pin as PlanStale; an empty array says nothing of the
-# inputs, which InputsMoved names separately, and InputsDelta names what moved — the canonical input
-# lines added and removed since adoption, omitted when the plan recorded none or nothing moved
-# (#7012).
-GoalExecutionValidity = typing.TypedDict("GoalExecutionValidity", {
-    "stale": "list[PlanStale] | None",
-    "policy_now": "str",
-    "inputs_moved": "bool",
-    "inputs_delta": "typing.NotRequired[GoalPlanInputsDelta | None]",
-})
-
-# GoalPlanInputsDelta is the diff of the working plan's input lines as the reading workspace may
-# see it: its own cards' canonical lines added and removed since adoption, sorted, and other
-# workspaces' cards' moved lines counted — a wire is that workspace's own name for its card,
-# which this read carries no further than its elsewhere reference. A line added beside its remove
-# is one change — a state, conclusion or wait that moved; a line alone is a contributor or a
-# judgment that came or went. The pairs carry no cause and no attribution.
-GoalPlanInputsDelta = typing.TypedDict("GoalPlanInputsDelta", {
-    "added": "list[str] | None",
-    "removed": "list[str] | None",
-    "elsewhere_added": "int",
-    "elsewhere_removed": "int",
-})
-
-# GoalExecutionCriterion is one criterion of the current revision as the execution reads it: its
-# statement, its current name (omitted while it has none, as the reading omits it), its effective
-# judgment (null before one), and the cards the working plan's map serves it with, by id. A
-# criterion with no cards is unmapped evidence, never a criterion complete.
-GoalExecutionCriterion = typing.TypedDict("GoalExecutionCriterion", {
-    "id": "str",
-    "statement": "str",
-    "name": "typing.NotRequired[str | None]",
-    "judgment": "EffectiveJudgmentDTO | None",
-    "cards": "list[str] | None",
-})
-
-# GoalExecutionSelection is the working plan's selection of a unit: its place in the plan's adopted
-# order, its role, and the reason the plan stated.
-GoalExecutionSelection = typing.TypedDict("GoalExecutionSelection", {
-    "position": "int",
-    "role": "str",
-    "statement": "str",
-})
-
-# GoalExecutionExecutor is one live engagement on a unit's card, at the epoch its session is
-# enrolled at now.
-GoalExecutionExecutor = typing.TypedDict("GoalExecutionExecutor", {
-    "session": "str",
-    "role": "str",
-    "epoch": "int",
-})
-
-# GoalExecutionLaunch is a launch pending on a unit's card: asked for, nothing started for it yet.
-GoalExecutionLaunch = typing.TypedDict("GoalExecutionLaunch", {
-    "id": "str",
-    "state": "str",
-    "reason": "typing.NotRequired[str]",
-    "since": "str",
-})
-
-# GoalExecutionLanding is what the observed plane says of a unit's work: landed, disputed, unproven
-# or unknown, and when it landed. Unknown is a bound on what the sources read, never an all-clear.
-GoalExecutionLanding = typing.TypedDict("GoalExecutionLanding", {
-    "verdict": "str",
-    "landed_at": "str | None",
-    "limited_by": "typing.NotRequired[str]",
-})
-
-# GoalExecutionDep is one open prerequisite of a unit: what it is on, declared or observed, and the
-# cards that stand for what it is on. Unsourced names an edge whose issue no source has read.
-GoalExecutionDep = typing.TypedDict("GoalExecutionDep", {
-    "on": "str",
-    "provenance": "str",
-    "to": "list[str] | None",
-    "unsourced": "bool",
-})
-
-# GoalExecutionPull is one observed pull request of a unit's live branches: the repository, its
-# number, its state and head as the source last read them, and when it merged.
-GoalExecutionPull = typing.TypedDict("GoalExecutionPull", {
-    "repo": "str",
-    "n": "int",
-    "state": "str",
-    "head": "typing.NotRequired[str]",
-    "merged_at": "str | None",
-})
-
-# GoalExecutionGate is a unit's gate as it stands: how many rounds its series holds, the newest
-# round's phase and verdict, its unresolved findings and review, and how many rounds came before
-# the newest. Absent when the card holds no round.
-GoalExecutionGate = typing.TypedDict("GoalExecutionGate", {
-    "rounds": "int",
-    "omitted_rounds": "typing.NotRequired[int]",
-    "phase": "str",
-    "verdict": "str | None",
-    "findings_open": "int",
-    "review": "str | None",
-})
-
-# GoalExecutionAct is a unit's next act: the deterministic inspection guidance over its assembled
-# facts, and the basis that produced it, one line per fact the conclusion rests on. Basis lines
-# name their facts — an open prerequisite, a source gap, a pending launch — and never paraphrase a
-# state the facts do not hold.
-GoalExecutionAct = typing.TypedDict("GoalExecutionAct", {
-    "act": "str",
-    "basis": "list[str] | None",
-})
-
-# GoalExecutionUnit is one card of the goal's current working set: its identity, the plan's
-# selection of it, its live executors and pending launch, what it waits on, what the observed
-# plane says of it, and its pull and gate excerpts with their omitted counts. A card another
-# workspace holds is named by its id and Workspace alone: this read cannot see its facts.
-GoalExecutionUnit = typing.TypedDict("GoalExecutionUnit", {
-    "card": "str",
-    "name": "typing.NotRequired[str]",
-    "state": "typing.NotRequired[str]",
-    "workspace": "typing.NotRequired[str]",
-    "concluded": "bool",
-    "selection": "typing.NotRequired[GoalExecutionSelection | None]",
-    "executors": "list[GoalExecutionExecutor] | None",
-    "launch": "typing.NotRequired[GoalExecutionLaunch | None]",
-    "landing": "typing.NotRequired[GoalExecutionLanding | None]",
-    "deps": "list[GoalExecutionDep] | None",
-    "omitted_deps": "typing.NotRequired[int]",
-    "pulls": "list[GoalExecutionPull] | None",
-    "omitted_pulls": "typing.NotRequired[int]",
-    "gate": "typing.NotRequired[GoalExecutionGate | None]",
-    "next_act": "GoalExecutionAct",
-})
-
-# GoalExecution is a goal's bounded current working set: the identities it stands at, its criteria
-# with their outstanding judgments, at most a hundred units with their current facts and one next
-# act each, the goal-level reasons, the sources whose coverage bounds its facts, and exactly what
-# was omitted. It is a pure projection of current facts: nothing here accepts, dispatches or
-# fences anything, and an absent fact is never a complete one. The card, criterion, launch and
-# review identities it names are each the detail read's own subject.
-GoalExecution = typing.TypedDict("GoalExecution", {
-    "goal": "str",
-    "criteria_revision": "int",
-    "plan_revision": "int | None",
-    "policy_revision": "str",
-    "plan_inputs": "str",
-    "observed_at": "str",
-    "plan_validity": "GoalExecutionValidity",
-    "purpose": "typing.NotRequired[str]",
-    "cutoff": "typing.NotRequired[str]",
-    "criteria": "list[GoalExecutionCriterion] | None",
-    "units": "list[GoalExecutionUnit] | None",
-    "goal_reasons": "list[str] | None",
-    "sources": "list[SourceState] | None",
-    "omitted": "GoalExecutionOmitted",
-    "elsewhere": "list[CardElsewhereDTO] | None",
-})
-
-# GoalSummaryDTO is a goal as the workspace's list of goals names it: its current revision, how many
-# of that revision's criteria each verdict judges now, whether that revision is accepted or
-# withdrawn, and its newest plan, null before one.
-GoalSummaryDTO = typing.TypedDict("GoalSummaryDTO", {
-    "id": "str",
-    "at": "str",
-    "due": "str",
-    "revision": "int",
-    "title": "str",
-    "revised_at": "str",
-    "criteria": "int",
-    "verdicts": "dict[str, int] | None",
-    "accepted": "bool",
-    "withdrawn": "bool",
-    "plan": "PlanSummaryDTO | None",
-})
-
-# PlanSummaryDTO is a plan revision with each of its pins that no longer holds, as PlanDTO's Stale.
-PlanSummaryDTO = typing.TypedDict("PlanSummaryDTO", {
-    "revision": "int",
-    "at": "str",
-    "stale": "list[PlanStale] | None",
-})
-
-# GoalList is a page of the workspace's goals, newest first.
-GoalList = typing.TypedDict("GoalList", {
-    "goals": "list[GoalSummaryDTO] | None",
-    "next": "typing.NotRequired[str]",
-})
-
-GoalAnswer = typing.TypedDict("GoalAnswer", {
-    "goal": "GoalDTO",
-    "replayed": "bool",
-    "position": "int",
-})
-
-GoalRead = typing.TypedDict("GoalRead", {
-    "goal": "GoalDTO",
-})
-
-# IntentRead and CardRead answer a read.
-IntentRead = typing.TypedDict("IntentRead", {
-    "intent": "IntentDTO",
-})
-
-CardRead = typing.TypedDict("CardRead", {
-    "card": "CardDTO",
-})
-
-# CardSpend answers GET /cards/{card}/spend: what the platform's managed runs for a card spent, read
-# only from what was recorded (#1647). A sum says how many runs it is over, so a sum some runs did
-# not report is never read as the whole; what was never recorded is said, not estimated.
-CardSpend = typing.TypedDict("CardSpend", {
-    "reviews": "CardSpendRuns",
-    "critics": "CardSpendRuns",
-    "understudies": "CardSpendRuns",
-    "foreman": "CardSpendForeman",
-    "sessions": "CardSpendSessions",
-})
-
-# CardSpendRuns is one kind of gate run: every attempt offered, how many of them their machine
-# measured, and what the measured ones reported.
-CardSpendRuns = typing.TypedDict("CardSpendRuns", {
-    "runs": "int",
-    "measured": "int",
-    "seconds": "CardSpendSum",
-    "tokens": "CardSpendTokens",
-})
-
-# CardSpendTokens is a run's tokens by kind, each summed over the runs that reported that kind.
-CardSpendTokens = typing.TypedDict("CardSpendTokens", {
-    "input": "CardSpendSum",
-    "output": "CardSpendSum",
-    "reasoning": "CardSpendSum",
-    "cache_read": "CardSpendSum",
-    "cache_write": "CardSpendSum",
-})
-
-# CardSpendSum is a total over the runs that reported it; null when none did, never zero for
-# unknown.
-CardSpendSum = typing.TypedDict("CardSpendSum", {
-    "total": "int | None",
-    "reported": "int",
-})
-
-# CardSpendForeman is the foreman's model calls on the card and the tokens they reported.
-CardSpendForeman = typing.TypedDict("CardSpendForeman", {
-    "calls": "int",
-    "input": "CardSpendSum",
-    "output": "CardSpendSum",
-})
-
-# CardSpendSessions counts the sessions that worked the card: the distinct ones engaged on it, and
-# the seat's launches for it that came up as a session (one refused or not yet answered is not). Nothing cumulative is recorded of a session's spend, so
-# Recorded is false and Why says so.
-CardSpendSessions = typing.TypedDict("CardSpendSessions", {
-    "engaged": "int",
-    "launched": "int",
-    "recorded": "bool",
-    "why": "str",
-})
-
-# CardList and IntentList answer a list read: a page, and Next to ask for the one after it, absent
-# on the last.
-CardList = typing.TypedDict("CardList", {
-    "cards": "list[CardDTO] | None",
-    "next": "typing.NotRequired[str]",
-    "unattended": "typing.NotRequired[list[AnomalyDTO] | None]",
-})
-
-# TracksRead is a workspace's tracks: the document it binds, its live lanes in the document's order
-# with each lane's definition, the document's other settings, and how its syncs stand.
-TracksRead = typing.TypedDict("TracksRead", {
-    "repo": "str",
-    "path": "str",
-    "lanes": "list[LaneDTO] | None",
-    "settings": "typing.Any",
-    "synced": "TracksSynced | None",
-    "failed": "TracksFailed | None",
-    "awaited": "TracksAwaited | None",
-    "off_track": "CardTally",
-    "unbound": "bool",
-    "proposed": "TracksProposed | None",
-})
-
-LaneDTO = typing.TypedDict("LaneDTO", {
-    "id": "str",
-    "name": "str",
-    "definition": "typing.Any",
-    "cards": "CardTally",
-})
-
-# CardTally is how many standing cards are live and how many have concluded, read with the lanes so
-# a lane's head needs no page of either list.
-CardTally = typing.TypedDict("CardTally", {
-    "live": "int",
-    "concluded": "int",
-})
-
-TracksSynced = typing.TypedDict("TracksSynced", {
-    "commit": "str",
-    "at": "str",
-})
-
-TracksFailed = typing.TypedDict("TracksFailed", {
-    "commit": "str",
-    "reason": "str",
-    "since": "str",
-})
-
-TracksAwaited = typing.TypedDict("TracksAwaited", {
-    "commit": "str",
-})
-
-# TracksProposed is the pull request that would bring the workspace its lanes.
-TracksProposed = typing.TypedDict("TracksProposed", {
-    "pr": "int",
-    "url": "str",
-})
-
-IntentList = typing.TypedDict("IntentList", {
-    "intents": "list[IntentDTO] | None",
-    "next": "typing.NotRequired[str]",
-})
-
-# SourceBody registers the repository a workspace reads, through the App installation its team
-# holds.
-SourceBody = typing.TypedDict("SourceBody", {
-    "repo": "str",
-    "installation": "int",
-})
-
-# SourceAnswer names the source a registration made, or the live one that already reads the
-# repository. Position is 0 when the registration published nothing.
-SourceAnswer = typing.TypedDict("SourceAnswer", {
-    "source": "str",
-    "status": "str",
-    "replayed": "bool",
-    "position": "int",
-})
-
-# SourceRead is the workspace's live source GitHub's pinned id names, under its current name: the
-# repository a placed clone recorded by id, which a rename keeps and a reuse of its old name never
-# takes (#11130).
-SourceRead = typing.TypedDict("SourceRead", {
-    "repo": "str",
-    "repo_id": "int",
-})
-
-# TracksBindBody binds the workspace's tracks to a document in a repository it reads; the path
-# defaults to the tracks document's conventional place.
-TracksBindBody = typing.TypedDict("TracksBindBody", {
-    "repo": "str",
-    "path": "typing.NotRequired[str]",
-})
-
-# TracksBindAnswer is the binding as written.
-TracksBindAnswer = typing.TypedDict("TracksBindAnswer", {
-    "status": "str",
-    "replayed": "bool",
-    "position": "int",
-})
-
-# LadderBody rates selectors on a ladder (#6565): a rung, or "none" to unrate a selector, with why.
-# Model is the id a launch dispatches for a rated selector where no route is published.
-LadderBody = typing.TypedDict("LadderBody", {
-    "ratings": "list[LadderRatingBody] | None",
-    "why": "str",
-})
-
-# Base, where given, is the platform version the team's rating of the selector must still be laid
-# over: the rating is refused once the team has rated the selector since.
-LadderRatingBody = typing.TypedDict("LadderRatingBody", {
-    "selector": "str",
-    "rarity": "str",
-    "model": "typing.NotRequired[str]",
-    "base": "typing.NotRequired[int | None]",
-})
-
-# LadderRead is the ladder the team's floors are judged by now: the platform's, or the team's own
-# version of it, with who rated it last, when and why.
-LadderRead = typing.TypedDict("LadderRead", {
-    "version": "int",
-    "team": "bool",
-    "by": "WorkActor | None",
-    "why": "str | None",
-    "at": "str",
-    "rows": "list[LadderRowDTO] | None",
-})
-
-# LadderRowDTO is one selector, its rung, the model a launch dispatches for it, and whether the team
-# rated it; for a team's row, the platform's own rating of the selector, absent where the platform rates
-# it not (#13229).
-LadderRowDTO = typing.TypedDict("LadderRowDTO", {
-    "selector": "str",
-    "rarity": "str",
-    "model": "typing.NotRequired[str]",
-    "team": "bool",
-    "platform": "typing.NotRequired[LadderPlatformDTO | None]",
-})
-
-# LadderPlatformDTO is the platform's rating of a selector a team's own row holds: its rung and the
-# model a launch would dispatch for it.
-LadderPlatformDTO = typing.TypedDict("LadderPlatformDTO", {
-    "rarity": "str",
-    "model": "typing.NotRequired[str]",
-})
-
-# LadderAnswer answers a rating, with the ladder as it stands once the rating is read back.
-LadderAnswer = typing.TypedDict("LadderAnswer", {
-    "status": "str",
-    "replayed": "bool",
-    "position": "int",
-    "ladder": "LadderRead",
-})
-
-# PlatformLadderRead is the platform's ladder as it stands, the one every team that rates nothing is
-# judged by (#10142). By and Why name who wrote this version and why; a version a migration wrote
-# names neither.
-PlatformLadderRead = typing.TypedDict("PlatformLadderRead", {
-    "version": "int",
-    "by": "PlatformLadderBy | None",
-    "why": "str | None",
-    "at": "str",
-    "rows": "list[LadderRowDTO] | None",
-})
-
-# PlatformLadderBy is who wrote a platform version: Kind "operator" with the operator's subject,
-# "seat" with the seat's session, or "release" with the release actor's synthetic id.
-PlatformLadderBy = typing.TypedDict("PlatformLadderBy", {
-    "kind": "str",
-    "id": "str",
-})
-
-# PlatformLadderAnswer answers the operator's rating, with the platform's ladder read back. Status is
-# "rated", or "unchanged" when the ratings changed no row and made no version.
-PlatformLadderAnswer = typing.TypedDict("PlatformLadderAnswer", {
-    "status": "str",
-    "replayed": "bool",
-    "ladder": "PlatformLadderRead",
-})
-
-# ModelsBody sets and deletes the platform's model cards (#10508), by canonical model id, and says
-# why. A card it sets replaces the whole card.
-ModelsBody = typing.TypedDict("ModelsBody", {
-    "why": "str",
-    "set": "typing.NotRequired[dict[str, ModelCard]]",
-    "deleted": "typing.NotRequired[list[str] | None]",
-})
-
-# ModelCard is one model's card: its intelligence index, its rates in USD per million tokens, and the
-# source and date (YYYY-MM-DD) they were read from. Each is absent when unknown; input and output are
-# given together, and a card with an index or a rate names its source and date.
-ModelCard = typing.TypedDict("ModelCard", {
-    "intelligence": "typing.NotRequired[float | None]",
-    "source": "typing.NotRequired[str | None]",
-    "as_of": "typing.NotRequired[str | None]",
-    "input": "typing.NotRequired[float | None]",
-    "output": "typing.NotRequired[float | None]",
-    "cache_read": "typing.NotRequired[float | None]",
-    "cache_write": "typing.NotRequired[float | None]",
-})
-
-# PlatformModelsRead is the platform's model cards as they stand, with the version of the prices the
-# agents are pushed, and who last changed them and why. Cards a migration wrote name neither, and so
-# does a team's read, which the revisions are hidden from.
-PlatformModelsRead = typing.TypedDict("PlatformModelsRead", {
-    "version": "str",
-    "values": "dict[str, ModelCard] | None",
-    "by": "PlatformLadderBy | None",
-    "why": "str | None",
-    "at": "str | None",
-})
-
-# PlatformModelsAnswer answers the operator's write of the cards, with the cards read back.
-PlatformModelsAnswer = typing.TypedDict("PlatformModelsAnswer", {
-    "status": "str",
-    "replayed": "bool",
-    "models": "PlatformModelsRead",
-})
-
-# PlatformTeamBody names the tenant that is the platform's team, or ends the platform's team with End,
-# and says why (#10142). The platform's team is the one whose seat may write the platform's ladder.
-PlatformTeamBody = typing.TypedDict("PlatformTeamBody", {
-    "tenant": "typing.NotRequired[str]",
-    "end": "typing.NotRequired[bool]",
-    "why": "str",
-})
-
-# PlatformTeamRead is the platform's team as it stands: the tenant, and who set it, why and when. A
-# platform with no team reads null in every member.
-PlatformTeamRead = typing.TypedDict("PlatformTeamRead", {
-    "tenant": "str | None",
-    "by": "str | None",
-    "why": "str | None",
-    "at": "str | None",
-})
-
-# PlatformTeamAnswer answers the operator's setting, with the team read back. Status is "set", "ended",
-# or "unchanged" when the platform's team already stood so.
-PlatformTeamAnswer = typing.TypedDict("PlatformTeamAnswer", {
-    "status": "str",
-    "replayed": "bool",
-    "team": "PlatformTeamRead",
-})
-
-# PlatformSeatAnswer answers the platform seat's write of the platform's ladder: "rated" when it applied,
-# "unchanged" when it changed no row, and "held" when it waits for the owner's nod, with the need that
-# asks for it.
-PlatformSeatAnswer = typing.TypedDict("PlatformSeatAnswer", {
-    "status": "str",
-    "replayed": "bool",
-    "position": "int",
-    "need": "typing.NotRequired[str]",
-})
-
-# ModelCostBody is the owner's word on what a route costs (10101-model-cost-class design D2): Class
-# "free", "offer" (which names Until, and only an offer does) or "metered", or "clear" to take the word
-# on the route back. An empty Account is every account of the vendor.
-ModelCostBody = typing.TypedDict("ModelCostBody", {
-    "vendor": "str",
-    "account": "typing.NotRequired[str]",
-    "model": "str",
-    "class": "str",
-    "until": "typing.NotRequired[str | None]",
-    "why": "str",
-    "clears": "typing.NotRequired[str]",
-})
-
-# ModelCostAnswer answers a word: "set" or "cleared".
-ModelCostAnswer = typing.TypedDict("ModelCostAnswer", {
-    "status": "str",
-    "replayed": "bool",
-    "position": "int",
-})
-
-# WorkRoute is one route of the work wire: its method and path under WorkBase, the query form that
-# selects it when one path answers several, and the names of its request body and answer in
-# testdata/work.json; a read has no request.
-WorkRoute = typing.TypedDict("WorkRoute", {
-    "method": "str",
-    "path": "str",
-    "query": "typing.NotRequired[str]",
-    "request": "typing.NotRequired[str]",
-    "answer": "str",
-})
-
-# WorkerCensus is the bounded worker observation. From version 2 it names each process by the
-# runtime id an incarnation of it would register, and the config directory whose registry named it,
-# so the account it spends takes its place (census.md); it never names a session.
-WorkerCensus = typing.TypedDict("WorkerCensus", {
-    "v": "int",
-    "taken_at": "str",
-    "total": "int",
-    "processless": "typing.NotRequired[int]",
-    "unattributed": "int",
-    "complete": "bool",
-    "gaps": "list[str] | None",
-    "draining": "typing.NotRequired[bool]",
-    "runtimes": "typing.NotRequired[list[CensusRuntime] | None]",
-    "unaccounted": "typing.NotRequired[list[str] | None]",
-    "rehomes": "typing.NotRequired[list[str] | None]",
-    "places_by_repository": "typing.NotRequired[bool]",
-    "serves_folders": "typing.NotRequired[bool]",
-    "signs_in_claude": "typing.NotRequired[bool | None]",
-})
-
-# CensusRuntime is one process a version-2 census names.
-CensusRuntime = typing.TypedDict("CensusRuntime", {
-    "harness": "str",
-    "runtime_id": "str",
-    "directory": "typing.NotRequired[str]",
-    "claimed": "typing.NotRequired[bool]",
-    "headless": "typing.NotRequired[bool]",
-    "started": "typing.NotRequired[str | None]",
-})
-
-# WorkerCensusBody is the native census body before admission binds its uplink. Interactive is the
-# accounts the machine's declared launchers can start a Claude session on (doc 121 §2), nil when
-# this census does not say, which leaves the last one standing. SignedOut is the accounts this
-# census withdrew — launchers whose login has lapsed, which had been offering them (#6031) — nil
-# when it does not say, an empty list when nothing is withdrawn.
-WorkerCensusBody = typing.TypedDict("WorkerCensusBody", {
-    "uplink": "str",
-    "worker_census": "WorkerCensus",
-    "interactive": "typing.NotRequired[list[LauncherAccount] | None]",
-    "profile_offers": "typing.NotRequired[dict[str, list[ProfileOffer] | None] | None]",
-    "signed_out": "typing.NotRequired[list[LauncherAccount] | None]",
-    "spends": "typing.NotRequired[list[HarnessSpend] | None]",
-    "harness_commands": "typing.NotRequired[dict[str, str]]",
-    "harness_models": "typing.NotRequired[dict[str, dict[str, list[str] | None] | None]]",
-    "harness_levels": "typing.NotRequired[dict[str, dict[str, dict[str, list[str] | None] | None] | None]]",
-    "launches": "typing.NotRequired[list[str] | None]",
-    "fresh_proofs": "typing.NotRequired[list[str] | None]",
-    "harness_preferences": "typing.NotRequired[dict[str, str]]",
-    "no_account": "typing.NotRequired[list[LauncherNoAccount] | None]",
-    "unlaunchable": "typing.NotRequired[list[HarnessUnlaunchable] | None]",
-    "checkout": "typing.NotRequired[CheckoutCensus | None]",
-    "machine_name": "typing.NotRequired[str | None]",
-    "forge_login": "typing.NotRequired[ForgeLogin | None]",
-    "session_kit": "typing.NotRequired[list[KitTool] | None]",
-    "sandbox": "typing.NotRequired[MachineSandbox]",
-    "rehome_protocol": "typing.NotRequired[int]",
-    "rehome_imports": "typing.NotRequired[list[str] | None]",
-    "rehome_harness": "typing.NotRequired[int]",
-    "nested": "typing.NotRequired[list[str] | None]",
-    "nested_omitted": "typing.NotRequired[int]",
-    "registry": "typing.NotRequired[MachineRegistry]",
-})
-
-# HarnessSpend is the account an account-free launch of one harness would spend on this machine
-# (#6086): the account the machine's own default configuration resolves to, named only where the
-# machine can name it.
-HarnessSpend = typing.TypedDict("HarnessSpend", {
-    "harness": "str",
-    "vendor": "str",
-    "account_id": "str",
-})
-
-# ProfileOffer is one native profile's sanitized model association. Profile is a profile name,
-# never its command or path; an empty model list says that profile maps no model.
-ProfileOffer = typing.TypedDict("ProfileOffer", {
-    "profile": "str",
-    "models": "list[str] | None",
-})
-
-# LauncherAccount is an account one of a machine's launchers is signed in to.
-LauncherAccount = typing.TypedDict("LauncherAccount", {
-    "vendor": "str",
-    "account_id": "str",
-    "command": "typing.NotRequired[str]",
-    "unrouted": "typing.NotRequired[bool]",
-    "unserving": "typing.NotRequired[bool]",
-    "unready": "typing.NotRequired[str]",
-    "unready_cause": "typing.NotRequired[str]",
-})
-
-# LauncherNoAccount is a launcher of the machine's that offers no account, with its one cause as
-# the machine's probe worded it (#6793): a machine-local fact beside the account-keyed offer,
-# which keys nothing and composes with nothing across machines. Vendor names the vendor whose
-# endpoint the cause is, when it is a vendor's probe that withheld the launcher, else it is empty.
-LauncherNoAccount = typing.TypedDict("LauncherNoAccount", {
-    "launcher": "str",
-    "cause": "str",
-    "vendor": "typing.NotRequired[str]",
-})
-
-# HarnessUnlaunchable is a harness its machine cannot start now, with the first step it lacks
-# (#7629): a machine-local fact, as LauncherNoAccount is. Causes is every unmet prerequisite in the
-# check's order (#12454), Cause still the first for readers written before the checklist; an older
-# census that omits it is read as the first cause alone.
-HarnessUnlaunchable = typing.TypedDict("HarnessUnlaunchable", {
-    "harness": "str",
-    "cause": "str",
-    "causes": "typing.NotRequired[list[str] | None]",
-})
+if typing.TYPE_CHECKING:
+    # AccessDTO is GET /api/v1/access: the teams and collaborations a signed-in person may select. It
+    # carries no membership role. A team's recovery epoch is the tenant's own, so it sits on the team.
+    AccessDTO = typing.TypedDict("AccessDTO", {
+        "v": "int",
+        "teams": "list[TeamDTO] | None",
+        "collaborations": "list[CollaborationDTO] | None",
+        "subject_binding": "str",
+        "github_login": "str",
+        "github_id": "int",
+        "subject": "str | None",
+        "invitations": "list[InvitationDTO] | None",
+    })
+
+    TeamDTO = typing.TypedDict("TeamDTO", {
+        "id": "str",
+        "name": "str",
+        "recovery_epoch": "str",
+        "owner": "bool",
+        "workspaces": "list[WorkspaceDTO] | None",
+        "slug": "str",
+        "formerly": "typing.NotRequired[list[str] | None]",
+    })
+
+    # WorkspaceDTO's id is the workspace's uuid, the stable name a client keys it by (a binding, a key,
+    # a registry file); repo is its name; address is `<team>/<workspace>`, how it is reached, which a
+    # rename moves (go-workspace-address-design.md D2).
+    WorkspaceDTO = typing.TypedDict("WorkspaceDTO", {
+        "id": "str",
+        "workspace_id": "str",
+        "team_id": "str",
+        "repo": "str",
+        "state": "str",
+        "address": "str",
+        "formerly": "typing.NotRequired[list[str] | None]",
+        "name": "typing.NotRequired[str]",
+        "repositories": "typing.NotRequired[list[WorkspaceRepositoryDTO] | None]",
+        "charter": "typing.NotRequired[str]",
+    })
+
+    # WorkspaceRepositoryDTO is one repository a workspace wants: the want's own id, which releases it;
+    # the repository by name and by GitHub's id once known; and whether a live source reads it.
+    WorkspaceRepositoryDTO = typing.TypedDict("WorkspaceRepositoryDTO", {
+        "id": "str",
+        "repository": "str",
+        "repository_id": "typing.NotRequired[int]",
+        "held": "bool",
+    })
+
+    CollaborationDTO = typing.TypedDict("CollaborationDTO", {
+        "collaborator": "str",
+        "workspace": "str",
+        "workspace_id": "str",
+        "address": "str",
+        "room_grants": "list[RoomGrantDTO] | None",
+        "board": "bool",
+    })
+
+    RoomGrantDTO = typing.TypedDict("RoomGrantDTO", {
+        "room": "str",
+        "rights": "str",
+        "expires_at": "str",
+    })
+
+    # InvitationDTO is an open invitation naming the caller's verified GitHub id, which they may redeem.
+    InvitationDTO = typing.TypedDict("InvitationDTO", {
+        "id": "str",
+        "kind": "str",
+        "team_id": "str",
+        "team_name": "str",
+        "expires_at": "str",
+    })
+
+    # AccountAdd is a member asking to add a Claude account on a host they run a machine on, named as the
+    # accounts matrix names its hosts.
+    AccountAdd = typing.TypedDict("AccountAdd", {
+        "host": "str",
+    })
+
+    # AccountAdded is the request the ask opened: its id, the host, and the time after which the home it
+    # makes is no longer the requester's alone.
+    AccountAdded = typing.TypedDict("AccountAdded", {
+        "request": "str",
+        "host": "str",
+        "deadline": "str",
+    })
+
+    # AccountAddItem is one of the caller's add requests, as the desk reads it. State is "requested" while the
+    # machine has not answered, "ready" once its home is made and waits for the sign-in, "unwired" when the home
+    # could not be wired (Cause says why), "signed-in" once an account is read in the home, and "expired" past
+    # the deadline. Launcher is the command that signs in, where the machine named a home.
+    AccountAddItem = typing.TypedDict("AccountAddItem", {
+        "request": "str",
+        "host": "str",
+        "state": "str",
+        "launcher": "typing.NotRequired[str]",
+        "cause": "typing.NotRequired[str]",
+        "deadline": "str",
+    })
+
+    # AccountAdds is GET /accounts/add: the caller's requests of the last week, newest first.
+    AccountAdds = typing.TypedDict("AccountAdds", {
+        "items": "list[AccountAddItem] | None",
+    })
+
+    # MachineAccountAddBody is what the door offers the machine: the request, and the deadline the home's
+    # marker carries.
+    MachineAccountAddBody = typing.TypedDict("MachineAccountAddBody", {
+        "request": "str",
+        "deadline": "str",
+    })
+
+    # MachineAccountAddAnswer is the machine's answer: the home it made and whether it wired it. Status
+    # is "ready" or "unwired"; Cause says why only when unwired.
+    MachineAccountAddAnswer = typing.TypedDict("MachineAccountAddAnswer", {
+        "status": "str",
+        "home": "str",
+        "cause": "typing.NotRequired[str]",
+    })
+
+    # MachineAccountAddReceipt is the machine's answer to its add action, as the answer route takes it.
+    MachineAccountAddReceipt = typing.TypedDict("MachineAccountAddReceipt", {
+        "uplink": "str",
+        "id": "str",
+        "result": "MachineAccountAddAnswer",
+    })
+
+    # AccountClaim is a member saying an account is theirs: the account, and the host of their own machine that
+    # holds it, as claim_host names it on the accounts read. It lets no team spend the account.
+    AccountClaim = typing.TypedDict("AccountClaim", {
+        "vendor": "str",
+        "account_id": "str",
+        "host": "str",
+    })
+
+    # AccountClaimed is its answer: the account as the team resolves it, its owner, and whether it serves the
+    # team, which the claim left as it was.
+    AccountClaimed = typing.TypedDict("AccountClaimed", {
+        "vendor": "str",
+        "account_id": "str",
+        "owner": "str",
+        "serves": "bool",
+    })
+
+    # AccountKey is a member asking to add a key of vendor on a host they run a machine on, named as the
+    # accounts matrix names its hosts.
+    AccountKey = typing.TypedDict("AccountKey", {
+        "host": "str",
+        "vendor": "str",
+    })
+
+    # AccountKeyRemove is a member asking to delete the credential named Name, which the machine wrote, from the
+    # login of one of their own placements.
+    AccountKeyRemove = typing.TypedDict("AccountKeyRemove", {
+        "placement": "str",
+        "name": "str",
+    })
+
+    # AccountKeyRequested is the request the ask opened, the action the machine was offered, which the app hands
+    # the key to the machine's door under, and the time the action stands to.
+    AccountKeyRequested = typing.TypedDict("AccountKeyRequested", {
+        "request": "str",
+        "action": "str",
+        "deadline": "str",
+    })
+
+    # AccountKeyItem is one of the caller's key requests as the window reads it. Kind is "add" or "remove". State
+    # is "requested" until the machine answers, "settled" once it did, Status saying what it did, and "expired"
+    # past the deadline. Name is the credential's name, Code the vendor's code or status where the outcome
+    # carries one, and Cause why a request ended without the machine's answer.
+    AccountKeyItem = typing.TypedDict("AccountKeyItem", {
+        "request": "str",
+        "kind": "str",
+        "state": "str",
+        "status": "typing.NotRequired[str]",
+        "name": "typing.NotRequired[str]",
+        "code": "typing.NotRequired[str]",
+        "cause": "typing.NotRequired[str]",
+        "deadline": "str",
+    })
+
+    # MachineAccountKeyBody is what the door offers the machine to add a key: the request, the vendor and the
+    # deadline, past which a key the app handed over is dropped.
+    MachineAccountKeyBody = typing.TypedDict("MachineAccountKeyBody", {
+        "request": "str",
+        "vendor": "str",
+        "deadline": "str",
+    })
+
+    # MachineAccountKeyAnswer is the machine's answer to an add: its outcome, and where it holds the key the
+    # credential's name and identity, the key's hash, with the vendor's own account id where it answered one.
+    # Code is the vendor's code or status, or the installer's word, where the outcome has one.
+    MachineAccountKeyAnswer = typing.TypedDict("MachineAccountKeyAnswer", {
+        "status": "str",
+        "name": "typing.NotRequired[str]",
+        "code": "typing.NotRequired[str]",
+        "account": "typing.NotRequired[str]",
+        "vendor_account": "typing.NotRequired[str]",
+    })
+
+    # MachineAccountKeyReceipt is the machine's answer to its add action, as the answer route takes it.
+    MachineAccountKeyReceipt = typing.TypedDict("MachineAccountKeyReceipt", {
+        "uplink": "str",
+        "id": "str",
+        "result": "MachineAccountKeyAnswer",
+    })
+
+    # MachineAccountKeyRemoveBody is what the door offers the machine to delete a credential it wrote: the request,
+    # the credential's name and the deadline.
+    MachineAccountKeyRemoveBody = typing.TypedDict("MachineAccountKeyRemoveBody", {
+        "request": "str",
+        "name": "str",
+        "deadline": "str",
+    })
+
+    # MachineAccountKeyRemoveAnswer is the machine's answer to a deletion: its outcome alone (K3).
+    MachineAccountKeyRemoveAnswer = typing.TypedDict("MachineAccountKeyRemoveAnswer", {
+        "status": "str",
+    })
+
+    # MachineAccountKeyRemoveReceipt is the machine's answer to its deletion action, as the answer route takes it.
+    MachineAccountKeyRemoveReceipt = typing.TypedDict("MachineAccountKeyRemoveReceipt", {
+        "uplink": "str",
+        "id": "str",
+        "result": "MachineAccountKeyRemoveAnswer",
+    })
+
+    # AccountMatrix is GET /accounts/matrix: what each host the team's machines run on may spend, for
+    # every account the team knows (documentation/accounts/machine-account-matrix-design.md, #8609).
+    # Cells are keyed as the accounts read keys its rows: vendor and account id.
+    AccountMatrix = typing.TypedDict("AccountMatrix", {
+        "purpose": "str",
+        "hosts": "list[MatrixHost] | None",
+        "cells": "list[MatrixCell] | None",
+    })
+
+    # MatrixHost is one host, the scope of its own routing.accounts_exclude. Census is how far its
+    # counts can be trusted: "fresh", "stale" (older than the no-contact bound, or it names fewer
+    # processes than it counted), or "absent".
+    MatrixHost = typing.TypedDict("MatrixHost", {
+        "host": "str",
+        "name": "str | None",
+        "census": "str",
+        "census_detail": "typing.NotRequired[MatrixCensusDetail | None]",
+    })
+
+    # MatrixCensusDetail is the privacy-safe aggregate of a host's worker-login censuses. It names no
+    # login, session, account or directory. TakenAt is the oldest version-2 capture.
+    MatrixCensusDetail = typing.TypedDict("MatrixCensusDetail", {
+        "reports": "int",
+        "fresh": "int",
+        "stale": "int",
+        "absent": "int",
+        "taken_at": "typing.NotRequired[str | None]",
+        "total": "int",
+        "named": "int",
+        "processless": "int",
+        "gaps": "list[str] | None",
+        "truncated": "bool",
+        "incomplete": "bool",
+    })
+
+    # MatrixCell is one account on one host. Held is whether a reading of the account stands there.
+    # Place folds its live candidates for the matrix's purpose: "missing", "allowed", "limited",
+    # "forbidden" or "unavailable". Forbidden is the deprecated coarse fallback for an old console.
+    # Running is the sessions running there now, a forbidden pair's included, and nil where it cannot
+    # be known: a census that is not fresh, or an account held on the host whose processes no directory
+    # label maps.
+    MatrixCell = typing.TypedDict("MatrixCell", {
+        "vendor": "str",
+        "account_id": "str",
+        "host": "str",
+        "held": "bool",
+        "place": "str",
+        "candidates": "typing.NotRequired[list[MatrixCandidate] | None]",
+        "forbidden": "MatrixForbidden | None",
+        "running": "int | None",
+    })
+
+    # MatrixCandidate is one binding's standing decision, without the binding's identity. Offered is
+    # whether it can take the selected purpose now; Narrowed says its permitted models are only part of
+    # the applicable set. Rules, capabilities and offerings explain that answer independently of it.
+    MatrixCandidate = typing.TypedDict("MatrixCandidate", {
+        "offered": "bool",
+        "narrowed": "bool",
+        "rules": "typing.NotRequired[list[AccountRule] | None]",
+        "capabilities": "typing.NotRequired[list[AccountCapability] | None]",
+        "offerings": "typing.NotRequired[list[AccountOffering] | None]",
+    })
+
+    # MatrixForbidden says which rule forbids a cell: By is "owner" (the owner stopped the account for
+    # the team), or "host-vendor" or "host-account" (an entry of the host's routing.accounts_exclude).
+    # Until is when a timed rule ends.
+    MatrixForbidden = typing.TypedDict("MatrixForbidden", {
+        "by": "str",
+        "until": "str | None",
+    })
+
+    # AccountPlacements is GET /accounts/placements: the accounts the desk lists to this member, by id.
+    AccountPlacements = typing.TypedDict("AccountPlacements", {
+        "accounts": "list[PlacedAccount] | None",
+        "hosts": "list[PlacementHost] | None",
+    })
+
+    # PlacementHost is a host a placement or a copy names, by that id, and the name the fleet shows.
+    PlacementHost = typing.TypedDict("PlacementHost", {
+        "id": "str",
+        "name": "str",
+    })
+
+    # PlacedAccount is one account by the id the desk lists it under, the team's number for it and the
+    # reader's own label; Number is nil until the team numbers it, Label where the reader gave none.
+    PlacedAccount = typing.TypedDict("PlacedAccount", {
+        "vendor": "str",
+        "account_id": "str",
+        "aliases": "list[str] | None",
+        "number": "int | None",
+        "label": "str | None",
+        "owns": "bool",
+        "manages": "bool",
+        "owner_login": "str | None",
+        "owned": "bool",
+        "serves": "bool",
+        "stopped_by_login": "str | None",
+        "halted_at": "str | None",
+        "claim_host": "typing.NotRequired[str | None]",
+        "verdict": "AccountVerdict",
+        "placements": "list[AccountPlacement] | None",
+        "elsewhere": "int",
+        "present": "list[str] | None",
+        "copies": "list[AccountCopy] | None",
+        "requests": "list[AccountCopyRequest] | None",
+        "copyable": "bool",
+    })
+
+    # AccountCopyRequest is one ask for copies to one or several machines, while a copy of it has still to settle.
+    AccountCopyRequest = typing.TypedDict("AccountCopyRequest", {
+        "id": "str",
+        "kind": "str",
+        "asked_at": "str",
+        "cancelled_at": "typing.NotRequired[str | None]",
+        "settled": "int",
+        "total": "int",
+        "copies": "list[AccountCopy] | None",
+    })
+
+    # AccountCopy is one copy of an account's key between two machines (documentation/accounts/plans/account-management/slice-4-across-machines.md).
+    AccountCopy = typing.TypedDict("AccountCopy", {
+        "id": "str",
+        "host": "str",
+        "os_login": "str",
+        "from": "str",
+        "state": "str",
+        "check": "typing.NotRequired[str | None]",
+        "why": "typing.NotRequired[str | None]",
+        "asked_at": "str",
+        "until": "typing.NotRequired[str | None]",
+        "settled_at": "typing.NotRequired[str | None]",
+        "exposed": "bool",
+        "there": "bool",
+    })
+
+    # AccountPlacement is one slot of a machine login holding the account: the host as the fleet names it, the OS
+    # login there, by an id that tells two logins of one host apart, the harness and its directory's label, and how
+    # and when the account came to be there. A person's word closes the account on its login, not on the host.
+    AccountPlacement = typing.TypedDict("AccountPlacement", {
+        "id": "str",
+        "host": "str",
+        "os_login": "str",
+        "harness": "str",
+        "slot": "str",
+        "placed": "str",
+        "placed_at": "str",
+        "from": "typing.NotRequired[str | None]",
+        "state": "str",
+        "state_at": "typing.NotRequired[str | None]",
+    })
+
+    # AccountPlacementWord is a person's word on an account where it is placed, the placement named as the
+    # placements read names it.
+    AccountPlacementWord = typing.TypedDict("AccountPlacementWord", {
+        "placement": "str",
+        "state": "str",
+    })
+
+    # AccountPlacementSaid is its answer: the word that stands there, and since when where it is not held.
+    AccountPlacementSaid = typing.TypedDict("AccountPlacementSaid", {
+        "placement": "str",
+        "state": "str",
+        "state_at": "typing.NotRequired[str | None]",
+    })
+
+    # AccountDestinations is GET /accounts/move: where the reader may copy an account of theirs, and from where.
+    AccountDestinations = typing.TypedDict("AccountDestinations", {
+        "source": "typing.NotRequired[PlacementHost | None]",
+        "why": "typing.NotRequired[str | None]",
+        "destinations": "list[AccountDestination] | None",
+    })
+
+    # AccountDestination is one machine login of the team's, named as a placement names it.
+    AccountDestination = typing.TypedDict("AccountDestination", {
+        "host": "str",
+        "os_login": "str",
+        "name": "str",
+        "own": "bool",
+        "approval": "str",
+        "statement": "typing.NotRequired[str | None]",
+        "online": "bool",
+        "seen_at": "typing.NotRequired[str | None]",
+        "fingerprint": "typing.NotRequired[str | None]",
+        "confirmed": "bool",
+        "refused": "typing.NotRequired[AccountRefused | None]",
+    })
+
+    # AccountRefused is a refusal before it is met: its check, and why in words.
+    AccountRefused = typing.TypedDict("AccountRefused", {
+        "check": "str",
+        "why": "str",
+    })
+
+    # AccountPolicy is a completed read of one native source's self-exclusions, and of what its accounts
+    # are for (go-account-purposes-design.md): both are one snapshot, stamped once.
+    AccountPolicy = typing.TypedDict("AccountPolicy", {
+        "off_at": "str",
+        "off": "dict[str, str | None] | None",
+        "uses": "typing.NotRequired[dict[str, list[str] | None]]",
+        "declared_uses": "typing.NotRequired[dict[str, list[str] | None]]",
+        "native_uses": "typing.NotRequired[dict[str, list[str] | None]]",
+    })
+
+    AccountReadingsBody = typing.TypedDict("AccountReadingsBody", {
+        "uplink": "str",
+        "readings": "list[typing.Any] | None",
+    })
+
+    AccountPolicyBody = typing.TypedDict("AccountPolicyBody", {
+        "uplink": "str",
+        "readings": "list[typing.Any] | None",
+        "off": "typing.NotRequired[dict[str, str | None]]",
+        "uses": "typing.NotRequired[dict[str, list[str] | None]]",
+        "declared_uses": "typing.NotRequired[dict[str, list[str] | None]]",
+        "native_uses": "typing.NotRequired[dict[str, list[str] | None]]",
+        "off_at": "str",
+    })
+
+    AccountReportResult = typing.TypedDict("AccountReportResult", {
+        "stored": "typing.NotRequired[bool | None]",
+        "why": "typing.NotRequired[str]",
+        "refused": "typing.NotRequired[str]",
+    })
+
+    AccountReportAnswer = typing.TypedDict("AccountReportAnswer", {
+        "results": "list[AccountReportResult] | None",
+        "policy": "typing.NotRequired[AccountReportResult | None]",
+    })
+
+    # AccountSignin is a member asking to sign a machine of theirs in to a Claude account
+    # (documentation/accounts/console-signin-design.md D1, D2): the host, named as the accounts matrix names
+    # it, and the account the person picked. One that names none is refused signin-account-unnamed.
+    AccountSignin = typing.TypedDict("AccountSignin", {
+        "host": "str",
+        "account": "typing.NotRequired[str | None]",
+    })
+
+    # AccountSigninStarted is the request the ask opened: its id, the host, and the time it stands to.
+    AccountSigninStarted = typing.TypedDict("AccountSigninStarted", {
+        "request": "str",
+        "host": "str",
+        "deadline": "str",
+    })
+
+    # AccountSigninItem is one sign-in request as its requester reads it. State is "requested" until the
+    # machine answers a link, "linked" while it waits for the code, "coded" once the code is relayed, "placed"
+    # once the machine is signed in, "failed" when a check refused it (Cause names which), and "expired"
+    # past the deadline. PublicKey (base64) and Fingerprint are the machine's key, which the browser seals
+    # the code to under Machine, the machine's subject id.
+    AccountSigninItem = typing.TypedDict("AccountSigninItem", {
+        "request": "str",
+        "host": "str",
+        "state": "str",
+        "link": "typing.NotRequired[str]",
+        "public_key": "typing.NotRequired[str]",
+        "fingerprint": "typing.NotRequired[str]",
+        "machine": "str",
+        "account": "typing.NotRequired[str]",
+        "label": "typing.NotRequired[str]",
+        "cause": "typing.NotRequired[str]",
+        "deadline": "str",
+    })
+
+    # AccountSigninCode is the code the person pasted, sealed in their browser to the machine's key (D4).
+    AccountSigninCode = typing.TypedDict("AccountSigninCode", {
+        "request": "str",
+        "sealed": "str",
+    })
+
+    # AccountSigninCoded is the request the code was relayed for, and its state.
+    AccountSigninCoded = typing.TypedDict("AccountSigninCoded", {
+        "request": "str",
+        "state": "str",
+    })
+
+    # MachineAccountSigninBody is what the door offers the machine to start a sign-in (D3): the request, its
+    # deadline, and the account the person picked, by its account and organization uuids, empty for a new one.
+    MachineAccountSigninBody = typing.TypedDict("MachineAccountSigninBody", {
+        "request": "str",
+        "deadline": "str",
+        "account_uuid": "typing.NotRequired[str]",
+        "organization_uuid": "typing.NotRequired[str]",
+    })
+
+    # MachineAccountSigninAnswer is the machine's answer to a sign-in's start: Status "linked" with the link
+    # the person opens, or a refusal code with its non-secret Cause.
+    MachineAccountSigninAnswer = typing.TypedDict("MachineAccountSigninAnswer", {
+        "status": "str",
+        "link": "typing.NotRequired[str]",
+        "cause": "typing.NotRequired[str]",
+    })
+
+    # MachineAccountSigninReceipt is the machine's answer to its sign-in action, as the answer route takes it.
+    MachineAccountSigninReceipt = typing.TypedDict("MachineAccountSigninReceipt", {
+        "uplink": "str",
+        "id": "str",
+        "result": "MachineAccountSigninAnswer",
+    })
+
+    # MachineAccountSigninCodeBody is what the door offers the machine with the person's code, sealed in the
+    # browser to this machine's key under the request and machine it names (D4).
+    MachineAccountSigninCodeBody = typing.TypedDict("MachineAccountSigninCodeBody", {
+        "request": "str",
+        "machine": "str",
+        "sealed": "str",
+    })
+
+    # MachineAccountSigninCodeAnswer is the machine's answer to the code: Status "placed" with the home's
+    # label and the account signed in to, or a refusal code
+    # with its non-secret Cause (D5) and Check, the agent log's own name for what refused it.
+    MachineAccountSigninCodeAnswer = typing.TypedDict("MachineAccountSigninCodeAnswer", {
+        "status": "str",
+        "label": "typing.NotRequired[str]",
+        "account_uuid": "typing.NotRequired[str]",
+        "organization_uuid": "typing.NotRequired[str]",
+        "cause": "typing.NotRequired[str]",
+        "check": "typing.NotRequired[str]",
+    })
+
+    # MachineAccountSigninCodeReceipt is the machine's answer to its code action, as the answer route takes it.
+    MachineAccountSigninCodeReceipt = typing.TypedDict("MachineAccountSigninCodeReceipt", {
+        "uplink": "str",
+        "id": "str",
+        "result": "MachineAccountSigninCodeAnswer",
+    })
+
+    # AccountRule is one standing rule that refuses a candidate's spend intent. Target is the native
+    # account, vendor, purpose or model entry the rule matched; it never carries a person or credential.
+    AccountRule = typing.TypedDict("AccountRule", {
+        "source": "str",
+        "kind": "str",
+        "target": "typing.NotRequired[str]",
+        "scope": "str",
+        "purpose": "typing.NotRequired[str]",
+        "model": "typing.NotRequired[str]",
+        "until": "typing.NotRequired[str | None]",
+        "observed_at": "typing.NotRequired[str | None]",
+        "state": "typing.NotRequired[str]",
+    })
+
+    # AccountCapability is an observation a candidate lacks for its spend intent, rather than a
+    # configured ban. ObservedAt is the report's own time where the source carries one, and Cause why it
+    # lacks it, as a code safe for whoever asked to read, where the source says.
+    AccountCapability = typing.TypedDict("AccountCapability", {
+        "kind": "str",
+        "target": "str",
+        "observed_at": "typing.NotRequired[str | None]",
+        "cause": "typing.NotRequired[str]",
+    })
+
+    # AccountOffering is one model a candidate could or could not spend, with the rule or capability
+    # that refused it. A permitted offering does not of itself erase another candidate-level refusal.
+    AccountOffering = typing.TypedDict("AccountOffering", {
+        "model": "str",
+        "permitted": "bool",
+        "rule": "typing.NotRequired[AccountRule | None]",
+        "capability": "typing.NotRequired[AccountCapability | None]",
+    })
+
+    # SpendPrimary selects the one rule, capability or offering that principally refuses a spend.
+    # A nil selector means the decision is offered; no browser-facing reason code duplicates the records.
+    SpendPrimary = typing.TypedDict("SpendPrimary", {
+        "set": "str",
+        "index": "int",
+    })
+
+    # AccountSpend is the public, structured form of a candidate's standing decision.
+    AccountSpend = typing.TypedDict("AccountSpend", {
+        "offered": "bool",
+        "narrowed": "bool",
+        "primary": "typing.NotRequired[SpendPrimary | None]",
+        "free_at": "typing.NotRequired[str | None]",
+        "rules": "typing.NotRequired[list[AccountRule] | None]",
+        "capabilities": "typing.NotRequired[list[AccountCapability] | None]",
+        "offerings": "typing.NotRequired[list[AccountOffering] | None]",
+    })
+
+    # AccountList is GET /accounts: the team's accounts, each folded across the machines that read it
+    # with its published verdict (documentation/architecture/go-usage-frames-design.md §4), and the
+    # directories a machine read whose credential names no account.
+    AccountList = typing.TypedDict("AccountList", {
+        "items": "list[ListedAccountUsage] | None",
+        "vendor_models": "dict[str, list[AccountModel] | None] | None",
+        "ticks_required": "list[str] | None",
+        "cost_words": "list[ModelCostWord] | None",
+        "owns_team": "bool",
+        "team_owner": "str | None",
+        "unnamed": "list[UnnamedDirectory] | None",
+        "removed": "list[RemovedAccount] | None",
+        "offers": "OwnershipOffers | None",
+    })
+
+    # RemovedAccount is one account its owner removed: the team's number and the owner's label for it,
+    # when, and how many live machines still read its key.
+    RemovedAccount = typing.TypedDict("RemovedAccount", {
+        "vendor": "str",
+        "account_id": "str",
+        "number": "int | None",
+        "label": "str | None",
+        "removed_at": "str",
+        "machines": "int",
+    })
+
+    # AccountModel is one model a provider offers the team: its id as the accounts' vocabulary holds
+    # it, the vendor whose model it is, and the rung the rarity ladder gives it, nil where the ladder
+    # does not rate it (#7375).
+    AccountModel = typing.TypedDict("AccountModel", {
+        "id": "str",
+        "maker": "str",
+        "rarity": "str | None",
+    })
+
+    # ListedAccountUsage is one account. Harness is the harness its folded reading came from, and
+    # Provider the same under the name release N+1 drops (#6550). Reading is
+    # that reading, and Machines the names of the machines whose readings of it stand, the folded one's
+    # first. Number is the team's number for it, nil until numbered. Sessions are the names of the
+    # workspace's sessions drawing on it. VendorAccount is the vendor's own id for it, the same through
+    # every key and on every machine, nil until a reading of it names one.
+    ListedAccountUsage = typing.TypedDict("ListedAccountUsage", {
+        "vendor": "str",
+        "account_id": "str",
+        "vendor_account": "str | None",
+        "number": "int | None",
+        "harness": "str",
+        "reading": "UsageReading",
+        "reading_divergence": "typing.NotRequired[str]",
+        "machines": "list[str] | None",
+        "verdict": "AccountVerdict",
+        "incentive": "AccountIncentive | None",
+        "incentives": "list[AccountIncentive] | None",
+        "sessions": "list[str] | None",
+        "owner": "str | None",
+        "serves": "bool",
+        "claim_host": "typing.NotRequired[str | None]",
+        "serves_for": "list[str] | None",
+        "serves_models": "list[str] | None",
+        "provider_models": "list[str] | None",
+        "fresh_models": "typing.NotRequired[list[str] | None]",
+        "routes": "list[str] | None",
+        "costs": "dict[str, ModelCostRead] | None",
+        "peak_windows": "typing.NotRequired[list[PeakWindowRead] | None]",
+        "peak_override": "typing.NotRequired[PeakOverrideRead | None]",
+        "resets_by": "str | None",
+        "burn_scope": "typing.NotRequired[str | None]",
+        "mode": "str",
+        "base_mode": "str",
+        "stopped_by_login": "str | None",
+        "stopped_at": "str | None",
+        "halted_at": "str | None",
+        "halted_as": "str | None",
+        "halted_by_login": "str | None",
+        "halted_channel": "str | None",
+        "halted_words": "str | None",
+        "owner_login": "str | None",
+        "unserved_elsewhere": "int",
+        "label": "str | None",
+        "team_owner_label": "str | None",
+        "manages": "bool",
+        "co_owners": "list[AccountCoOwner] | None",
+        "concurrency": "AccountConcurrencyUsage",
+        "shared": "AccountShared | None",
+        "transferred": "AccountHandedOver | None",
+    })
+
+    # AccountHandedOver is who handed the account to its owner, by GitHub login where Go holds one, and when.
+    AccountHandedOver = typing.TypedDict("AccountHandedOver", {
+        "from_login": "str | None",
+        "at": "str",
+    })
+
+    # AccountCoOwner is one open share: the login it names, the subject's own once they signed in, and
+    # whether they have.
+    AccountCoOwner = typing.TypedDict("AccountCoOwner", {
+        "id": "str",
+        "login": "str",
+        "bound": "bool",
+        "granted_by_login": "str | None",
+    })
+
+    # AccountShared is the account's owner and the member who shared it with the reader.
+    AccountShared = typing.TypedDict("AccountShared", {
+        "owner_login": "str | None",
+        "granted_by_login": "str | None",
+    })
+
+    # UsageReading is an account's reading as its machine sent it (doc 77 §2): a field the wire did not
+    # carry in its expected type is nil. Plan and Credits are the vendor's, which nothing places by.
+    UsageReading = typing.TypedDict("UsageReading", {
+        "taken_at": "str",
+        "live_until": "str",
+        "plan": "str | None",
+        "organization_type": "typing.NotRequired[str | None]",
+        "credits": "UsageCredits | None",
+        "limits": "list[UsageLimit] | None",
+        "budget": "typing.NotRequired[dict[str, typing.Any]]",
+    })
+
+    # UsageCredits is the spend past an account's windows, as its vendor states it.
+    UsageCredits = typing.TypedDict("UsageCredits", {
+        "enabled": "bool",
+        "used": "float | None",
+        "limit": "float | None",
+        "currency": "str | None",
+    })
+
+    # UsageLimit is one limit of a reading. Used is a fraction and a floor; ResetsAt is as the wire
+    # wrote it.
+    UsageLimit = typing.TypedDict("UsageLimit", {
+        "name": "str",
+        "kind": "typing.NotRequired[str | None]",
+        "window_minutes": "float | None",
+        "used": "float | None",
+        "resets_at": "str | None",
+        "held": "bool | None",
+        "basis": "str | None",
+        "role": "str | None",
+        "scope": "str | None",
+        "projection": "UsageProjection | None",
+        "linear": "typing.NotRequired[UsageLinear | None]",
+        "waste": "typing.NotRequired[UsageWaste | None]",
+        "scopes": "typing.NotRequired[list[str] | None]",
+        "group": "typing.NotRequired[str | None]",
+    })
+
+    # UsageLinear is a window's linear projection at its reset, read where it is behind its pace (#10605)
+    # or has no projection of its own (#11014).
+    UsageLinear = typing.TypedDict("UsageLinear", {
+        "at_reset": "float",
+        "behind": "typing.NotRequired[bool]",
+    })
+
+    # UsageWaste is whether the remaining quota can burn at the best directly observed single-account
+    # rate for this provider, plan and window. Its figures are quota fractions, Capability per second.
+    UsageWaste = typing.TypedDict("UsageWaste", {
+        "state": "str",
+        "trigger": "typing.NotRequired[str]",
+        "reason": "typing.NotRequired[str]",
+        "burn_by": "typing.NotRequired[str | None]",
+        "manual_by": "typing.NotRequired[str]",
+        "required_peak": "typing.NotRequired[float | None]",
+        "waste_at_near_peak": "typing.NotRequired[float | None]",
+        "minimum_waste_at_true_peak": "typing.NotRequired[float | None]",
+        "capability": "typing.NotRequired[float | None]",
+        "unspent": "typing.NotRequired[float | None]",
+        "basis": "typing.NotRequired[UsageWasteBasis | None]",
+    })
+
+    # UsageWasteBasis is the direct evidence behind a capability: its valid positive intervals and span.
+    UsageWasteBasis = typing.TypedDict("UsageWasteBasis", {
+        "kind": "str",
+        "observations": "int",
+        "first": "typing.NotRequired[str | None]",
+        "last": "typing.NotRequired[str | None]",
+    })
+
+    # UsageProjection is unlimited's forecast for a window: AtReset is where use is heading at the
+    # reset, low and high, and RunOut the odds it runs out before then.
+    UsageProjection = typing.TypedDict("UsageProjection", {
+        "at_reset": "list[float] | None",
+        "recent_at_reset": "float | None",
+        "exhausts_at": "str | None",
+        "run_out": "float | None",
+        "past_windows": "float | None",
+    })
+
+    # AccountRateChange is the next effective account-wide price, at an absolute UTC instant.
+    AccountRateChange = typing.TypedDict("AccountRateChange", {
+        "at": "str",
+        "factor": "float",
+    })
+
+    AccountVerdict = typing.TypedDict("AccountVerdict", {
+        "rate": "typing.NotRequired[float]",
+        "next_rate": "typing.NotRequired[AccountRateChange | None]",
+        "state": "str",
+        "reason": "typing.NotRequired[str]",
+        "tier": "typing.NotRequired[int | None]",
+        "score": "typing.NotRequired[float | None]",
+        "rank": "typing.NotRequired[int | None]",
+        "window": "typing.NotRequired[str]",
+        "used": "typing.NotRequired[float | None]",
+        "at_reset": "typing.NotRequired[list[float] | None]",
+        "projection": "typing.NotRequired[str]",
+        "resets_at": "typing.NotRequired[str | None]",
+        "exhausts_at": "typing.NotRequired[str | None]",
+        "exhausts_by": "typing.NotRequired[str]",
+        "runway": "typing.NotRequired[float | None]",
+        "by": "typing.NotRequired[str]",
+        "until": "typing.NotRequired[str | None]",
+    })
+
+    # UsageTightest is an account's open window with the highest use.
+    UsageTightest = typing.TypedDict("UsageTightest", {
+        "name": "str",
+        "used": "float",
+        "resets_at": "str | None",
+    })
+
+    # AccountIncentive is one live multiplier the owner's policy puts on an account, across the machines
+    # that read it (doc 117 §4.1): above 1 the owner asks for spend on it, below 1 the opposite. Scope is
+    # "account" where the rule names this account and "global" where it was set on a vendor or a model,
+    # and Route is the offering it resolved for. The account's `incentive` is the strongest of its
+    # `incentives`, strength being the distance from 1x either way
+    # (documentation/architecture/go-account-incentives-design.md).
+    AccountIncentive = typing.TypedDict("AccountIncentive", {
+        "multiplier": "float",
+        "until": "str",
+        "target": "str | None",
+        "scope": "str",
+        "route": "str",
+        "trigger": "typing.NotRequired[str]",
+    })
+
+    # UnnamedDirectory is a directory a machine read whose credential names no account.
+    UnnamedDirectory = typing.TypedDict("UnnamedDirectory", {
+        "harness": "str",
+        "directory": "str",
+        "machine": "str",
+    })
+
+    # AccountServe is the body of POST /accounts/serve: whether the account serves the team, set by its
+    # owner from inside the team (#5996). For keeps a serving account to these purposes
+    # (AccountPurposes) and Models to these model ids (#7375); each is a nullable list left absent to
+    # preserve what is stored, null to clear it, and a list to state it. A stopped account serves
+    # nothing, so it takes no list, and a stop clears the team's purposes. Models are the account's one list
+    # in every team it serves, stated by its true owner alone, and a stop leaves them standing.
+    AccountServe = typing.TypedDict("AccountServe", {
+        "vendor": "str",
+        "account_id": "str",
+        "serves": "bool",
+        "for": "typing.NotRequired[list[str] | None]",
+        "models": "typing.NotRequired[list[str] | None]",
+    })
+
+    # AccountServed is its answer: the account as the team resolves it, whether it serves, its owner,
+    # and the restrictions the team now stores, whether or not this write carried them.
+    AccountServed = typing.TypedDict("AccountServed", {
+        "vendor": "str",
+        "account_id": "str",
+        "serves": "bool",
+        "for": "typing.NotRequired[list[str] | None]",
+        "models": "typing.NotRequired[list[str] | None]",
+        "owner": "str",
+        "dropped": "typing.NotRequired[list[str] | None]",
+    })
+
+    # ProviderModels is the body of POST /providers/models: the model ids a person keeps every account of a
+    # provider they own to, in every team those accounts serve, stated by that person or, for its team's
+    # owner, the seat's holder (#7522, doc 211 §3). Null clears it, so their accounts serve every model the
+    # accounts' own words allow.
+    ProviderModels = typing.TypedDict("ProviderModels", {
+        "vendor": "str",
+        "models": "list[str] | None",
+    })
+
+    # ProviderModelsStated is its answer: the provider and the models its accounts' owner now keeps it to.
+    ProviderModelsStated = typing.TypedDict("ProviderModelsStated", {
+        "vendor": "str",
+        "models": "list[str] | None",
+        "dropped": "typing.NotRequired[list[str] | None]",
+    })
+
+    # AccountReset is the body of POST /accounts/reset: the time by which the account's windows reset,
+    # sooner than its reading says, stated by its owner; null clears it (go-owner-account-word-design.md §3).
+    AccountReset = typing.TypedDict("AccountReset", {
+        "vendor": "str",
+        "account_id": "str",
+        "resets_at": "str | None",
+    })
+
+    # AccountResetStated is its answer: the account as the team resolves it and the reset now stated.
+    AccountResetStated = typing.TypedDict("AccountResetStated", {
+        "vendor": "str",
+        "account_id": "str",
+        "resets_at": "str | None",
+    })
+
+    # AccountBurn is the body of POST /accounts/burn: start a targeted manual burn, or stop it. Scope
+    # is the reach a start carries; absent it keeps the account's last reach, first defaulting to workspace,
+    # the narrowest reach every manager may choose. A stop always ends the reach its start captured.
+    AccountBurn = typing.TypedDict("AccountBurn", {
+        "vendor": "str",
+        "account_id": "str",
+        "burn": "bool",
+        "scope": "typing.NotRequired[str | None]",
+    })
+
+    # AccountBurnStated answers with the captured end, null when the burn is stopped, and the reach the
+    # burn carries or carried.
+    AccountBurnStated = typing.TypedDict("AccountBurnStated", {
+        "vendor": "str",
+        "account_id": "str",
+        "burn_by": "str | None",
+        "scope": "str",
+    })
+
+    # AccountMode is the body of POST /accounts/mode: how the account is spent in the team. Scope is a
+    # burn's reach, named only with Burn; absent, a burn keeps the account's last reach. The seat speaks
+    # it on the owner's ask, and then states it as it states a halt (#12595): Words, the owner's words as
+    # the seat received them, and Channel, where and when they were given. The owner's own word carries
+    # neither.
+    AccountMode = typing.TypedDict("AccountMode", {
+        "vendor": "str",
+        "account_id": "str",
+        "mode": "str",
+        "scope": "typing.NotRequired[str | None]",
+        "words": "typing.NotRequired[str]",
+        "channel": "typing.NotRequired[str]",
+    })
+
+    # AccountModeStated answers with the mode the account is spent by now and the base mode a burn
+    # returns it to; BurnBy and Scope are the burn's while it is the mode.
+    AccountModeStated = typing.TypedDict("AccountModeStated", {
+        "vendor": "str",
+        "account_id": "str",
+        "mode": "str",
+        "base_mode": "str",
+        "burn_by": "typing.NotRequired[str | None]",
+        "scope": "typing.NotRequired[str]",
+    })
+
+    # AccountConcurrencyUsage is an account's concurrency limit as it binds — the owner's stated cap,
+    # or the stop-gap default of 3 while an owned account states none (ruling of 2026-10-17) — and the
+    # places it holds. Null is an account no election owns, which no cap binds; Stated says whether
+    # the limit is the owner's own word or the default standing beside it.
+    AccountConcurrencyUsage = typing.TypedDict("AccountConcurrencyUsage", {
+        "limit": "int | None",
+        "stated": "bool",
+        "used": "int",
+        "runs": "int",
+        "moves_at": "str | None",
+    })
+
+    # AccountConcurrency is the body of POST /accounts/concurrency: how many sessions, gate runs and
+    # launches the account may hold at once across the fleet, stated by one who manages it; null states
+    # none (#6692).
+    AccountConcurrency = typing.TypedDict("AccountConcurrency", {
+        "vendor": "str",
+        "account_id": "str",
+        "limit": "int | None",
+    })
+
+    # AccountConcurrencyStated is its answer: the account as the team resolves it and the limit now stated.
+    AccountConcurrencyStated = typing.TypedDict("AccountConcurrencyStated", {
+        "vendor": "str",
+        "account_id": "str",
+        "limit": "int | None",
+    })
+
+    # AccountLabel is the body of POST /accounts/label: the caller's own name for an account, or null to
+    # clear it. A label is the member's alone and per team; digits are the team's number, never a label.
+    AccountLabel = typing.TypedDict("AccountLabel", {
+        "vendor": "str",
+        "account_id": "str",
+        "label": "str | None",
+    })
+
+    # AccountLabelled is its answer: the account as the team resolves it and the label now held.
+    AccountLabelled = typing.TypedDict("AccountLabelled", {
+        "vendor": "str",
+        "account_id": "str",
+        "label": "str | None",
+    })
+
+    # AccountShare is the body of POST /accounts/co-owners: share the account with a GitHub account, by
+    # its numeric id and the login the console resolved it to (#6236).
+    AccountShare = typing.TypedDict("AccountShare", {
+        "vendor": "str",
+        "account_id": "str",
+        "github_id": "int",
+        "login": "str",
+    })
+
+    # AccountShareAnswer is a share as it stands: new or the open one already naming that id.
+    AccountShareAnswer = typing.TypedDict("AccountShareAnswer", {
+        "id": "str",
+        "vendor": "str",
+        "account_id": "str",
+        "login": "str",
+        "bound": "bool",
+    })
+
+    # AccountUnshareAnswer is the answer to DELETE /accounts/co-owners/{id}.
+    AccountUnshareAnswer = typing.TypedDict("AccountUnshareAnswer", {
+        "id": "str",
+        "revoked": "bool",
+    })
+
+    # AccountTransfer is the body of POST /accounts/transfer: the account's owner hands it to To, a live
+    # member of the team named by subject id, which the console reads from the team's roster (#8362).
+    AccountTransfer = typing.TypedDict("AccountTransfer", {
+        "vendor": "str",
+        "account_id": "str",
+        "to": "str",
+    })
+
+    # AccountTransferred is its answer: the account as the team resolves it and its owner now.
+    AccountTransferred = typing.TypedDict("AccountTransferred", {
+        "vendor": "str",
+        "account_id": "str",
+        "to": "str",
+    })
+
+    # AccountCarry is the body of POST /accounts/carry: the owner of a legacy Claude account, a bare
+    # accountUuid, names the person-in-org account `<accountUuid>_<organizationUuid>` it became (#9910).
+    AccountCarry = typing.TypedDict("AccountCarry", {
+        "vendor": "str",
+        "account_id": "str",
+        "to": "str",
+    })
+
+    # AccountCarried is its answer: the legacy account as the team resolved it, and the account it is now.
+    AccountCarried = typing.TypedDict("AccountCarried", {
+        "vendor": "str",
+        "account_id": "str",
+        "from": "str",
+        "to": "str",
+    })
+
+    # AccountRemoval is the body of POST /accounts/remove and POST /accounts/restore: the account's
+    # owner removes it from 2mw2lt, or takes the removal back (#8361).
+    AccountRemoval = typing.TypedDict("AccountRemoval", {
+        "vendor": "str",
+        "account_id": "str",
+    })
+
+    # AccountRemoved is their answer: the account as the team resolves it and whether it stands removed.
+    AccountRemoved = typing.TypedDict("AccountRemoved", {
+        "vendor": "str",
+        "account_id": "str",
+        "removed": "bool",
+    })
+
+    # AccountHalt is the body of POST /accounts/halt and POST /accounts/resume: the account's owner stops
+    # it in every team, or lifts the stop (p2-master-switch.md). The seat speaks it on the owner's ask, and
+    # then states it: Words, the owner's words as the seat received them, and Channel, where and when they
+    # were given. The owner's own word carries neither.
+    AccountHalt = typing.TypedDict("AccountHalt", {
+        "vendor": "str",
+        "account_id": "str",
+        "words": "typing.NotRequired[str]",
+        "channel": "typing.NotRequired[str]",
+    })
+
+    # AccountHalted is their answer: the account as the team resolves it, whether it stands halted, and who
+    # spoke the word, "owner" or "seat".
+    AccountHalted = typing.TypedDict("AccountHalted", {
+        "vendor": "str",
+        "account_id": "str",
+        "halted": "bool",
+        "as": "str",
+    })
+
+    # AccountNumber is the body of POST /accounts/number: the account's owner renumbers it to a free
+    # number within its team (#9910).
+    AccountNumber = typing.TypedDict("AccountNumber", {
+        "vendor": "str",
+        "account_id": "str",
+        "number": "int",
+    })
+
+    # AccountNumbered is its answer: the account as the team resolves it and its number now.
+    AccountNumbered = typing.TypedDict("AccountNumbered", {
+        "vendor": "str",
+        "account_id": "str",
+        "number": "int",
+    })
+
+    # AccountOffer is the body of POST /accounts/offer: the account's owner offers it to a GitHub
+    # account by its numeric id and the login the console resolved it to (#8430).
+    AccountOffer = typing.TypedDict("AccountOffer", {
+        "vendor": "str",
+        "account_id": "str",
+        "github_id": "int",
+        "login": "str",
+    })
+
+    # AccountOffered is its answer, the same whoever holds that id: the account as the team resolves it
+    # and the login it is offered to. The offer itself is read back from the accounts read's offers.
+    AccountOffered = typing.TypedDict("AccountOffered", {
+        "vendor": "str",
+        "account_id": "str",
+        "login": "str",
+    })
+
+    # ModelCostRead is what a route costs, as the desk reads it (10101-model-cost-class design D6): the
+    # class free, offer or metered, the moment an offer ends, and whose word it is, "vendor" or "owner".
+    # An account's Costs omit a model nobody has said, which the desk treats as metered.
+    ModelCostRead = typing.TypedDict("ModelCostRead", {
+        "class": "str",
+        "until": "typing.NotRequired[str | None]",
+        "source": "str",
+    })
+
+    # ModelCostWord is a standing word of the owner's on a route: Account is "" for every account of the
+    # vendor, Model is the id as the word names it, By is "owner" or "seat", and Why is the reason it
+    # was given.
+    ModelCostWord = typing.TypedDict("ModelCostWord", {
+        "id": "str",
+        "vendor": "str",
+        "account": "str",
+        "model": "str",
+        "class": "str",
+        "until": "typing.NotRequired[str | None]",
+        "why": "str",
+        "by": "str",
+        "at": "str",
+    })
+
+    # ActionBody asks a machine to act on a session's process: to wake it, set its level, end it,
+    # resume it under another account, stop it and keep its enrolment, or interrupt its turn.
+    ActionBody = typing.TypedDict("ActionBody", {
+        "kind": "str",
+        "to": "str",
+        "value": "typing.NotRequired[str]",
+        "reason": "str",
+        "interrupt_working": "typing.NotRequired[bool]",
+        "answer": "typing.NotRequired[SeatDialogAnswer | None]",
+        "turn": "typing.NotRequired[str]",
+        "seat_generation": "typing.NotRequired[int | None]",
+    })
+
+    # SeatDialogAnswer is the seat's answer to the dialog a Need of the session names (doc 212): it allows
+    # the shell command it writes out, once, denies the call, ends the turn on it (esc), or answers a
+    # question with labels chosen among its drawn options, one per question in the order asked. It never
+    # allows always: its reason is the action's own.
+    SeatDialogAnswer = typing.TypedDict("SeatDialogAnswer", {
+        "need": "str",
+        "choice": "str",
+        "labels": "typing.NotRequired[list[str] | None]",
+        "command": "typing.NotRequired[str]",
+    })
+
+    # ActionAnswer is the action recorded, and its state when answered.
+    ActionAnswer = typing.TypedDict("ActionAnswer", {
+        "id": "str",
+        "kind": "str",
+        "state": "str",
+        "replayed": "bool",
+    })
+
+    # ActionRead is one action as whoever posted it, or the seat, reads it (`GET …/actions/{action}`):
+    # how far it has gone, how it settled, and the machine's reason where it did not do what was asked.
+    # Outcome is empty until it settles.
+    ActionRead = typing.TypedDict("ActionRead", {
+        "id": "str",
+        "kind": "str",
+        "session": "str",
+        "state": "str",
+        "outcome": "typing.NotRequired[str]",
+        "reason": "typing.NotRequired[str]",
+        "deadline": "str",
+    })
+
+    # ActionCancel withdraws an action still only offered; the route's path names it.
+    ActionCancel = typing.TypedDict("ActionCancel", {})
+
+    # WakeReceipt is what a machine answers of a wake it was offered: the attempt, and its result as
+    # the agent reports it, a state of sent, closed-refused or closed-uncertain with what it kept.
+    WakeReceipt = typing.TypedDict("WakeReceipt", {
+        "uplink": "str",
+        "attempt": "str",
+        "result": "typing.Any",
+    })
+
+    # WakeReceiptAnswer is the state the wake took on that answer.
+    WakeReceiptAnswer = typing.TypedDict("WakeReceiptAnswer", {
+        "attempt": "str",
+        "state": "str",
+        "replayed": "bool",
+    })
+
+    # ControlReceipt is what a machine answers of a control it was offered: the control, and its result
+    # as the agent reports it, a state of typed, refused or uncertain with what it read.
+    ControlReceipt = typing.TypedDict("ControlReceipt", {
+        "uplink": "str",
+        "id": "str",
+        "result": "typing.Any",
+    })
+
+    # ControlReceiptAnswer is the state the control took on that answer.
+    ControlReceiptAnswer = typing.TypedDict("ControlReceiptAnswer", {
+        "id": "str",
+        "state": "str",
+        "replayed": "bool",
+    })
+
+    # RetireReceipt is what a machine answers of a retire it was offered: the retire, and whether it
+    # retired the session, whether the session detached itself, how, or why it refused.
+    RetireReceipt = typing.TypedDict("RetireReceipt", {
+        "uplink": "str",
+        "retire": "str",
+        "result": "typing.Any",
+    })
+
+    # RetireReceiptAnswer is the state the retire took on that answer.
+    RetireReceiptAnswer = typing.TypedDict("RetireReceiptAnswer", {
+        "retire": "str",
+        "state": "str",
+        "replayed": "bool",
+    })
+
+    # RehomeReceipt is what a machine answers of a rehome it was offered: the rehome, and whether the
+    # session resumed under its new account, how, or why it refused.
+    RehomeReceipt = typing.TypedDict("RehomeReceipt", {
+        "uplink": "str",
+        "rehome": "str",
+        "result": "typing.Any",
+    })
+
+    # RehomeReceiptAnswer is the state the rehome took on that answer.
+    RehomeReceiptAnswer = typing.TypedDict("RehomeReceiptAnswer", {
+        "rehome": "str",
+        "state": "str",
+        "replayed": "bool",
+    })
+
+    # PromptBody carries words that start or steer a turn, or a native harness command.
+    PromptBody = typing.TypedDict("PromptBody", {
+        "text": "typing.NotRequired[str]",
+        "mode": "typing.NotRequired[str]",
+        "command": "typing.NotRequired[PromptCommand | None]",
+        "attachments": "typing.NotRequired[list[str] | None]",
+    })
+
+    # PromptCommand runs through the harness's command route, not its prompt input.
+    PromptCommand = typing.TypedDict("PromptCommand", {
+        "name": "str",
+        "args": "str",
+    })
+
+    # PromptReceipt is what a machine answers of a prompt it was offered: the prompt, and where it
+    # landed (a new turn, the running turn, queued), or why it refused.
+    PromptReceipt = typing.TypedDict("PromptReceipt", {
+        "uplink": "str",
+        "prompt": "str",
+        "result": "typing.Any",
+    })
+
+    # PromptReceiptAnswer is the state the prompt took on that answer.
+    PromptReceiptAnswer = typing.TypedDict("PromptReceiptAnswer", {
+        "prompt": "str",
+        "state": "str",
+        "replayed": "bool",
+    })
+
+    # ActRead is a desk act as its receipt stands (`GET …/sessions/{session}/acts/{act}`). State is the
+    # row's own: pending, delivered or settled. Outcome is how the act ended, else empty: landed,
+    # refused, interrupted, delivered, settled-already, uncertain (taken by its machine and never
+    # answered) or not-reached (never taken, with Machine its machine's state). Landed is where a prompt landed
+    # (new-turn, running-turn, queued) and Why the engine's reason for that; Refused is what stopped an
+    # act the machine refused.
+    ActRead = typing.TypedDict("ActRead", {
+        "attachments": "typing.NotRequired[list[Attachment] | None]",
+        "id": "str",
+        "kind": "str",
+        "state": "str",
+        "outcome": "str",
+        "landed": "typing.NotRequired[str]",
+        "why": "typing.NotRequired[str]",
+        "refused": "typing.NotRequired[str]",
+        "superseded": "typing.NotRequired[str]",
+        "result": "typing.NotRequired[str]",
+        "winner": "typing.NotRequired[str]",
+        "winner_why": "typing.NotRequired[str]",
+        "machine": "typing.NotRequired[MachineState | None]",
+        "deadline_at": "str",
+        "how": "typing.NotRequired[str]",
+        "cwd": "typing.NotRequired[str]",
+        "home": "typing.NotRequired[str]",
+        "command": "typing.NotRequired[str]",
+        "bound": "typing.NotRequired[bool]",
+        "answered": "typing.NotRequired[str]",
+        "steps": "typing.NotRequired[list[RehomeStep] | None]",
+        "undo": "typing.NotRequired[str]",
+    })
+
+    # RehomeStep is one step of a rehome as its machine took it: offer, compact, stop, copy, quarantine,
+    # admit, launch or handover; its outcome (done, skipped or refused) and how long it took; and a line
+    # of detail a diagnosis needs, never a credential or a transcript's words.
+    RehomeStep = typing.TypedDict("RehomeStep", {
+        "step": "str",
+        "outcome": "str",
+        "ms": "int",
+        "detail": "typing.NotRequired[str]",
+    })
+
+    # AnswerBody is a desk answer to a dialog a session waits at: the dialog's Need, and the decision —
+    # allow, deny (with the model's Message, and Interrupt to end the turn as the terminal's No does) or
+    # answer, a question's Answers, question text to answer text. Always carries an allow whose hook
+    # answers the dialog as the terminal's own option 2 does: "don't ask again" for the rule the ask's
+    # suggestions name (#4823 unit 3.6). Call is the tool call whose dialog the person answered: the
+    # Need follows the newest dialog, which can move to another call before the client has drawn it, so
+    # an answer naming its call is refused where the Need's dialog names another. Older clients omit it.
+    AnswerBody = typing.TypedDict("AnswerBody", {
+        "need": "str",
+        "call": "typing.NotRequired[str]",
+        "decision": "str",
+        "message": "typing.NotRequired[str]",
+        "interrupt": "typing.NotRequired[bool]",
+        "answers": "typing.NotRequired[dict[str, str]]",
+        "always": "typing.NotRequired[bool]",
+    })
+
+    # AnswerReceipt is what a machine answers of a desk answer it was offered: the answer, and the
+    # attempt as the session's adapter reports it, delivered, settled already (naming who won) or
+    # refused. It says nothing of who won a dialog it delivered to: that is AnswerSettlement's.
+    AnswerReceipt = typing.TypedDict("AnswerReceipt", {
+        "uplink": "str",
+        "answer": "str",
+        "result": "typing.Any",
+    })
+
+    # AnswerReceiptAnswer is the state the answer took on that receipt.
+    AnswerReceiptAnswer = typing.TypedDict("AnswerReceiptAnswer", {
+        "answer": "str",
+        "state": "str",
+        "replayed": "bool",
+    })
+
+    # AnswerSettlement is a machine's reading of how the dialog a desk answer it delivered settled, as
+    # its harness showed it: who won (the person, the answer's own console user, or undetermined with
+    # Why), when the hook event that settled it was observed, and the process it was read in, as the
+    # answer's frame pinned it.
+    AnswerSettlement = typing.TypedDict("AnswerSettlement", {
+        "answer": "str",
+        "winner": "str",
+        "why": "typing.NotRequired[str]",
+        "observed_at": "str",
+        "harness": "str",
+        "psession": "str",
+        "runtime": "str",
+    })
+
+    # AnswerSettlementAnswer is the dialog's settlement as it was recorded.
+    AnswerSettlementAnswer = typing.TypedDict("AnswerSettlementAnswer", {
+        "answer": "str",
+        "status": "str",
+    })
+
+    # InterruptReceipt is what a machine answers of an interrupt it was offered: the interrupt, and
+    # whether the session's turn stopped, or why it refused.
+    InterruptReceipt = typing.TypedDict("InterruptReceipt", {
+        "uplink": "str",
+        "interrupt": "str",
+        "result": "typing.Any",
+    })
+
+    # InterruptStandsRequest asks, on the uplink that carried it, whether an interrupt may still be
+    # applied by the seat's holding it was pressed against (#10725).
+    InterruptStandsRequest = typing.TypedDict("InterruptStandsRequest", {
+        "uplink": "str",
+        "interrupt": "str",
+    })
+
+    # InterruptStandsAnswer is that holding's word: Stands, or Why it does not. Moved says the seat itself
+    # has changed hands, been vacated or moved on a generation since the stop was pressed: only then is
+    # the stop superseded, and any other Why is a stop no longer to be applied for another reason.
+    InterruptStandsAnswer = typing.TypedDict("InterruptStandsAnswer", {
+        "interrupt": "str",
+        "stands": "bool",
+        "moved": "typing.NotRequired[bool]",
+        "why": "typing.NotRequired[str]",
+    })
+
+    # InterruptReceiptAnswer is the state the interrupt took on that answer.
+    InterruptReceiptAnswer = typing.TypedDict("InterruptReceiptAnswer", {
+        "interrupt": "str",
+        "state": "str",
+        "replayed": "bool",
+    })
+
+    # ParkReceipt is what a machine answers of a park it was offered: the park, and whether the session's
+    # process stopped with its transcript kept, or why it refused.
+    ParkReceipt = typing.TypedDict("ParkReceipt", {
+        "uplink": "str",
+        "park": "str",
+        "result": "typing.Any",
+    })
+
+    # ParkReceiptAnswer is the state the park took on that answer.
+    ParkReceiptAnswer = typing.TypedDict("ParkReceiptAnswer", {
+        "park": "str",
+        "state": "str",
+        "replayed": "bool",
+    })
+
+    # PendingActions is the seat's read of its workspace's actions still only offered, the ones a
+    # new ask would supersede or a cancellation withdraws (#10512).
+    PendingActions = typing.TypedDict("PendingActions", {
+        "actions": "list[PendingAction] | None",
+    })
+
+    # PendingAction is one offered action's name on the list: what was asked, of which session, and
+    # until when.
+    PendingAction = typing.TypedDict("PendingAction", {
+        "id": "str",
+        "kind": "str",
+        "session": "str",
+        "deadline": "str",
+    })
+
+    # SlashCommand is one command a session's harness reports, classed by its adapter (#8432,
+    # decisions 3 and 4). Its fields keep the agent's order and none is omitted when empty: the list's
+    # hash is taken over encoding/json's marshalling of it, so the agent and coordination marshal the
+    # same bytes only while both structs agree field for field.
+    SlashCommand = typing.TypedDict("SlashCommand", {
+        "name": "str",
+        "description": "str",
+        "hint": "str",
+        "source": "str",
+        "class": "str",
+    })
+
+    # AgentCommandsBody is the body of POST /steering/agent/commands: the commands a held session's
+    # harness reports now, as its machine cut them to the route's bound. Hash is the SHA-256 hex of
+    # Commands as encoding/json marshals them; Cut counts the entries the machine left out.
+    AgentCommandsBody = typing.TypedDict("AgentCommandsBody", {
+        "session": "str",
+        "uplink": "str",
+        "hash": "str",
+        "commands": "list[SlashCommand] | None",
+        "cut": "int",
+    })
+
+    # AgentCommandsAnswer says whether the list was kept.
+    AgentCommandsAnswer = typing.TypedDict("AgentCommandsAnswer", {
+        "recorded": "bool",
+    })
+
+    # CommandsRead is the epoch's latest list, with Stale when the reading names another hash.
+    CommandsRead = typing.TypedDict("CommandsRead", {
+        "commands": "list[SlashCommand] | None",
+        "hash": "str",
+        "cut": "int",
+        "stale": "bool",
+    })
+
+    CommandReceipt = typing.TypedDict("CommandReceipt", {
+        "session": "typing.NotRequired[str]",
+        "uplink": "str",
+        "command": "str",
+        "result": "typing.Any",
+    })
+
+    CommandReceiptAnswer = typing.TypedDict("CommandReceiptAnswer", {
+        "command": "str",
+        "state": "str",
+        "replayed": "bool",
+    })
+
+    # AgentInjectionBody is the body of POST /steering/agent/injection: whether the machine may hand
+    # the directive ulid names to a session that holds no stream. The attempt is the carry's own id: a
+    # lost answer is asked again under it, and a second carry of the same directive names another.
+    AgentInjectionBody = typing.TypedDict("AgentInjectionBody", {
+        "session": "str",
+        "ulid": "str",
+        "attempt": "str",
+        "provider_session": "str",
+    })
+
+    # AgentInjectionAnswer says whether the carry may go ahead; a 409 answers the same shape with ready
+    # false and the check that refused it.
+    AgentInjectionAnswer = typing.TypedDict("AgentInjectionAnswer", {
+        "session": "str",
+        "ulid": "str",
+        "ready": "bool",
+        "refused": "typing.NotRequired[str]",
+        "request": "typing.NotRequired[str]",
+    })
+
+    # AgentInjectedBody is the body of POST /steering/agent/injected: what the session's harness did
+    # with a carried directive, and why when it was not queued. The outcome is queued, already (with
+    # where an earlier hand-over stands as the reason: queued, prompted, carried or claimed), refused
+    # (a definite no, nothing was handed over) or unresolved (the harness may have taken it, and the
+    # machine keeps the claim rather than send it again).
+    AgentInjectedBody = typing.TypedDict("AgentInjectedBody", {
+        "session": "str",
+        "ulid": "str",
+        "provider_session": "str",
+        "outcome": "str",
+        "reason": "typing.NotRequired[str]",
+    })
+
+    # AgentInjectedAnswer acknowledges the report with the delivery phase that stands after it:
+    # Recorded is whether this report moved it, false for a repeat or a report of less evidence.
+    AgentInjectedAnswer = typing.TypedDict("AgentInjectedAnswer", {
+        "session": "str",
+        "ulid": "str",
+        "phase": "str",
+        "recorded": "bool",
+    })
+
+    # DirectiveDelivery is the reading of a directive's hand-over to a session that holds no stream: the
+    # phase its adapter's reports have reached (refused, unresolved, queued or consumed) and the reason
+    # that report gave. A directive nothing has been reported on has none.
+    DirectiveDelivery = typing.TypedDict("DirectiveDelivery", {
+        "directive": "str",
+        "phase": "str",
+        "reason": "typing.NotRequired[str]",
+        "at": "str",
+    })
+
+    # AgentUndeliveredBody is the body of POST /steering/agent/undelivered: the machine held no local
+    # stream for a frame it was written under hold. ULID names a directive, ID a bulletin telling.
+    AgentUndeliveredBody = typing.TypedDict("AgentUndeliveredBody", {
+        "session": "str",
+        "hold": "typing.NotRequired[str]",
+        "ulid": "typing.NotRequired[str]",
+        "id": "typing.NotRequired[str]",
+    })
+
+    # AgentUndeliveredAnswer says whether the frame was requeued — the directive that hold was handed,
+    # or the bulletin telling whose mark the report rewound — each told again to the session's next
+    # hold.
+    AgentUndeliveredAnswer = typing.TypedDict("AgentUndeliveredAnswer", {
+        "session": "str",
+        "ulid": "str | None",
+        "requeued": "bool",
+    })
+
+    # AgentEndedBody asks which named sessions or discovered runtimes ended on this machine.
+    # Runtime candidates require an ended epoch. Marked sessions also require the conversation to be
+    # free of live enrolments across runtimes.
+    AgentEndedBody = typing.TypedDict("AgentEndedBody", {
+        "uplink": "str",
+        "sessions": "typing.NotRequired[list[str] | None]",
+        "runtimes": "typing.NotRequired[list[str] | None]",
+        "marked_sessions": "typing.NotRequired[list[str] | None]",
+    })
+
+    # AgentEndedAnswer names ended epochs on the asking machine in this workspace.
+    # A missing candidate grants no cleanup permission.
+    AgentEndedAnswer = typing.TypedDict("AgentEndedAnswer", {
+        "ended": "list[EndedSession] | None",
+    })
+
+    # EndedSession is one ended enrolment: Why is its exit's kind, or how its epoch ended where it
+    # left no exit; Runtime is the process it last ran in, which the machine ends only where its pane
+    # still runs it.
+    EndedSession = typing.TypedDict("EndedSession", {
+        "session": "str",
+        "at": "str",
+        "why": "str",
+        "runtime": "str",
+    })
+
+    # AgentHoldBody is the body of POST /steering/agent/hold: a session on this machine holds its stream
+    # over the machine's uplink, on the session's own token, in the incarnation the machine observed.
+    # Wake is how the stream declared its X-Steering-Wake — plugin, plugin-frames, event, service or
+    # monitor — carried on the hold so the platform knows which sessions it must wake itself (#7356);
+    # absent from a machine that predates it.
+    AgentHoldBody = typing.TypedDict("AgentHoldBody", {
+        "session": "str",
+        "token": "str",
+        "runtime": "str",
+        "uplink": "str",
+        "wake": "typing.NotRequired[str]",
+    })
+
+    # AgentReachBody is the body of POST /steering/agent/reach: the machine's delivery to a session that
+    # holds no stream, which presents no token, because the machine's observation is the proof.
+    AgentReachBody = typing.TypedDict("AgentReachBody", {
+        "session": "str",
+        "provider_session": "str",
+        "uplink": "str",
+    })
+
+    # AgentHoldAnswer is what a hold or a reach answers: the session held, at its epoch, in the
+    # incarnation it was admitted in, and the hold's id, which its release names.
+    AgentHoldAnswer = typing.TypedDict("AgentHoldAnswer", {
+        "held": "str",
+        "epoch": "int",
+        "provider_session": "str",
+        "runtime": "str",
+        "hold_id": "str",
+    })
+
+    # AgentReleaseBody is the body of POST /steering/agent/release: one hold of the machine's, by its id.
+    AgentReleaseBody = typing.TypedDict("AgentReleaseBody", {
+        "session": "str",
+        "hold_id": "str",
+    })
+
+    # AgentReleaseAnswer says the hold is gone, and whether it was still held when asked.
+    AgentReleaseAnswer = typing.TypedDict("AgentReleaseAnswer", {
+        "released": "bool",
+        "was_held": "bool",
+    })
+
+    # AgentRenewBody is the body of POST /steering/agent/renew: the uplink whose stream the fresh
+    # credential on the carrier extends.
+    AgentRenewBody = typing.TypedDict("AgentRenewBody", {
+        "uplink": "str",
+        "gates": "typing.NotRequired[list[GateSign] | None]",
+    })
+
+    # GateSign is what a machine sees of one gate run it holds: the offer's action as Commission and its
+    # run, the run's phase, and, in Unix seconds, when its judge started and when it last wrote under its
+    # run root.
+    GateSign = typing.TypedDict("GateSign", {
+        "commission": "str",
+        "run": "str",
+        "phase": "str",
+        "started_at": "typing.NotRequired[float | None]",
+        "harness": "typing.NotRequired[str]",
+        "last_sign_at": "typing.NotRequired[float | None]",
+    })
+
+    # AgentRenewAnswer is when the uplink's stream now ends, in Unix seconds.
+    AgentRenewAnswer = typing.TypedDict("AgentRenewAnswer", {
+        "until": "float",
+    })
+
+    # AgentReadingBody is the body of POST /steering/agent/reading: what a held session's own record
+    # says it last ran, as the machine read it.
+    AgentReadingBody = typing.TypedDict("AgentReadingBody", {
+        "session": "str",
+        "uplink": "str",
+        "reading": "SessionReading",
+    })
+
+    # BackgroundProgress is one running background task's own clocks, and whether the session's main
+    # thread waits on it. Ids and timestamps only: no prompt, command or output content crosses the wire.
+    BackgroundProgress = typing.TypedDict("BackgroundProgress", {
+        "id": "str",
+        "kind": "str",
+        "active_at": "str",
+        "step_at": "str",
+        "blocked": "bool",
+        "in_tool": "typing.NotRequired[bool]",
+    })
+
+    # SessionReading is one reading of a session: the provider session it was read from, when, and the
+    # model, effort, turn and context it names. Turn is open, ended or aborted. Directory is the label of
+    # the config directory the machine found the session's transcript under, absent where it read none.
+    # ActiveAt is when the machine last saw the harness write its record, a subagent's included, to the
+    # minute; absent from an agent that does not say. Background is how many background tasks the
+    # harness's own process started and has not recorded ending; absent from an agent that does not say.
+    # Leased is a session its machine launched on the account its launch placed: it names no directory,
+    # and forgets any an earlier reading of the epoch named, so the account it spends is the launch's.
+    SessionReading = typing.TypedDict("SessionReading", {
+        "management": "typing.NotRequired[ManagementReading | None]",
+        "management_failure": "typing.NotRequired[ManagementFailure | None]",
+        "provider_session": "str",
+        "observed_at": "str",
+        "active_at": "typing.NotRequired[str]",
+        "step_at": "typing.NotRequired[str]",
+        "steps": "typing.NotRequired[bool]",
+        "overflow_at": "typing.NotRequired[str]",
+        "overflows": "typing.NotRequired[bool]",
+        "model": "str",
+        "vendor": "str",
+        "turn": "str",
+        "turn_id": "typing.NotRequired[str]",
+        "stop_reason": "str",
+        "effort": "str",
+        "context_window": "int | None",
+        "context_share": "int | None",
+        "tokens": "ReadingTokens",
+        "entrypoint": "str",
+        "directory": "typing.NotRequired[str]",
+        "leased": "typing.NotRequired[bool]",
+        "background": "typing.NotRequired[int | None]",
+        "background_progress": "typing.NotRequired[list[BackgroundProgress] | None]",
+        "pending_frames": "list[str] | None",
+        "flight": "typing.NotRequired[ReadingFlight | None]",
+        "capabilities": "typing.NotRequired[list[str] | None]",
+        "commands_hash": "typing.NotRequired[str]",
+        "files_max": "typing.NotRequired[int]",
+        "host": "typing.NotRequired[str]",
+        "app_closed": "typing.NotRequired[bool]",
+        "taken_at": "typing.NotRequired[str]",
+    })
+
+    # ReadingFlight is the step a reading says is in flight: the tool and when it began, or the model
+    # holding the turn with no tool between. At is the instant the machine took the sight, the
+    # ordering guard against the tool hooks' own writes.
+    ReadingFlight = typing.TypedDict("ReadingFlight", {
+        "tool": "str",
+        "since": "typing.NotRequired[str]",
+        "at": "str",
+    })
+
+    # ReadingTokens is the tokens a reading counts: its call's whole input, and the parts of it read
+    # from and written to the prompt cache.
+    ReadingTokens = typing.TypedDict("ReadingTokens", {
+        "input": "int | None",
+        "cache_read": "typing.NotRequired[int | None]",
+        "cache_creation": "typing.NotRequired[int | None]",
+    })
+
+    # AgentReadingAnswer says whether the reading was recorded. CommandsWanted is that the reading's
+    # commands_hash names no list kept for the session's current epoch, so the agent posts it again.
+    AgentReadingAnswer = typing.TypedDict("AgentReadingAnswer", {
+        "recorded": "bool",
+        "commands_wanted": "typing.NotRequired[bool]",
+    })
+
+    # AgentLeavingBody is the body of POST /steering/agent/leaving: what this machine reports left
+    # with no process. Runtimes name the process trees of a launch it ended after the launch's offer
+    # had lapsed, whose enrolments the launch receipt of #5909 can no longer reach; Sessions name
+    # this machine's launch records whose tmux session is gone. Either ends the standing enrolment
+    # (#5903, #5917).
+    AgentLeavingBody = typing.TypedDict("AgentLeavingBody", {
+        "uplink": "str",
+        "launch": "typing.NotRequired[str]",
+        "runtimes": "typing.NotRequired[list[str] | None]",
+        "sessions": "typing.NotRequired[list[str] | None]",
+    })
+
+    # AgentLeavingSubstance is the report without its transport identity: what the leaving command's
+    # request key and payload hash are both taken from, as one unambiguous JSON (#8948). A report
+    # re-sent on a later uplink generation carries the same substance, so it replays what the first
+    # send recorded.
+    AgentLeavingSubstance = typing.TypedDict("AgentLeavingSubstance", {
+        "launch": "typing.NotRequired[str]",
+        "runtimes": "typing.NotRequired[list[str] | None]",
+        "sessions": "typing.NotRequired[list[str] | None]",
+    })
+
+    # AgentLeavingAnswer is the sessions whose standing enrolment the report ended.
+    AgentLeavingAnswer = typing.TypedDict("AgentLeavingAnswer", {
+        "left": "list[str] | None",
+    })
+
+    # AgentRoutesBody is what each account on a machine serves, as its vendor publishes it: sent on each
+    # uplink and when it changes, and replacing what the machine said before.
+    AgentRoutesBody = typing.TypedDict("AgentRoutesBody", {
+        "uplink": "str",
+        "accounts": "list[AccountRoutes] | None",
+    })
+
+    # AccountRoutes is one account's models, each by the vendor's own id, which its dispatch takes, and
+    # the cost class its vendor's listing gives some of them (10101-model-cost-class design D2): a model
+    # absent from Costs is one the vendor said nothing of.
+    AccountRoutes = typing.TypedDict("AccountRoutes", {
+        "vendor": "str",
+        "account_id": "str",
+        "models": "list[str] | None",
+        "costs": "typing.NotRequired[dict[str, RouteCost]]",
+    })
+
+    # RouteCost is a vendor's class for one route: free, offer (which ends at Until) or metered, and
+    # whether its vendor says the route may train on its prompts.
+    RouteCost = typing.TypedDict("RouteCost", {
+        "class": "str",
+        "until": "typing.NotRequired[str | None]",
+        "training": "typing.NotRequired[bool]",
+    })
+
+    # StreamUplink opens a generation of the machine's uplink: every later call names its id.
+    StreamUplink = typing.TypedDict("StreamUplink", {
+        "kind": "str",
+        "id": "str",
+    })
+
+    # StreamKeepalive is the stream's liveness beat as a frame. An agent that accepts it reads a
+    # data frame rather than relying on an SSE comment, which intermediaries may strip from an
+    # otherwise quiet stream; it carries nothing to act on.
+    StreamKeepalive = typing.TypedDict("StreamKeepalive", {
+        "kind": "str",
+    })
+
+    # StreamRestart is the door's last word on a stream it ends because it is shutting down, to an agent
+    # that asks for it (accepts=restart): draw the next reconnect from [0, SpreadMS) milliseconds.
+    StreamRestart = typing.TypedDict("StreamRestart", {
+        "kind": "str",
+        "spread_ms": "int",
+    })
+
+    # StreamPolicy is the team's policy for the stream's machine (2395-machine-policy design, decision
+    # 5): every machine key's effective value, and the version that names them, written when the stream
+    # opens and again whenever the version moves. The agent answers it on POST …/agent/policy.
+    #
+    # Host is the host's own part (7637-settings design, decision 7): its pushed values, the same on
+    # every team's stream to the host, with a version of its own. Until every agent reads it, the
+    # team's part carries the host's pushed keys as well.
+    #
+    # Prices is the platform's model prices (#10507), the cards whose four rates are set (#10508), the
+    # same on every stream owed a policy. The agent answers no receipt for it.
+    #
+    # Registry is the routes section of the platform's registry (#10142), sent once its route store has
+    # been written; before that each agent keeps the gold it was built with.
+    StreamPolicy = typing.TypedDict("StreamPolicy", {
+        "kind": "str",
+        "team": "str",
+        "version": "str",
+        "values": "dict[str, typing.Any] | None",
+        "host": "typing.NotRequired[PolicyPart | None]",
+        "prices": "typing.NotRequired[PricesPart | None]",
+        "registry": "typing.NotRequired[RegistryPart | None]",
+        "closed": "typing.NotRequired[ClosedPart | None]",
+    })
+
+    # ClosedPart is each slot of the machine's login a person closed in its team, written to an agent whose stream accepts
+    # `closed` (documentation/accounts/plans/account-management/slice-2-withdraw.md W8). A slot is named by its harness and
+    # label, and the credentials it closes by every name they are read by, a key's hash and an account's id, there now or not.
+    # Version is the hex sha256 of the slots as sent. Slots is empty, never absent, where nothing is closed.
+    ClosedPart = typing.TypedDict("ClosedPart", {
+        "version": "str",
+        "slots": "list[ClosedSlot] | None",
+    })
+
+    # ClosedSlot is one closed slot of a ClosedPart.
+    ClosedSlot = typing.TypedDict("ClosedSlot", {
+        "harness": "str",
+        "slot": "str",
+        "names": "list[str] | None",
+    })
+
+    # RegistryPart is the routes the registry holds, in its order, the grammar they are written in, and
+    # the hex sha256 of their canonical encoding: an agent refuses a schema newer than it reads, and keeps
+    # the last part it took. Routes is empty, never absent, once every route has ended.
+    RegistryPart = typing.TypedDict("RegistryPart", {
+        "schema": "int",
+        "version": "str",
+        "routes": "list[RegistryRoute] | None",
+    })
+
+    # PricesPart is the platform's model prices by canonical model id (CanonicalModel), and the version
+    # that names them: the hex sha256 of the rows in model order, so it moves only when a price does, never
+    # for a card's other fields.
+    PricesPart = typing.TypedDict("PricesPart", {
+        "version": "str",
+        "values": "dict[str, ModelPrice] | None",
+    })
+
+    # ModelPrice is one model's rates, in USD per million tokens.
+    ModelPrice = typing.TypedDict("ModelPrice", {
+        "input": "float",
+        "output": "float",
+        "cache_read": "float",
+        "cache_write": "float",
+    })
+
+    # PolicyPart is one part of a policy frame: its values and the version that names them.
+    PolicyPart = typing.TypedDict("PolicyPart", {
+        "version": "str",
+        "values": "dict[str, typing.Any] | None",
+    })
+
+    # PolicyReceipt is the agent's answer to a policy frame: the version it holds now and each key of it
+    # that it could not apply, with why. Host answers the frame's host part, nil from an agent that
+    # does not read one.
+    PolicyReceipt = typing.TypedDict("PolicyReceipt", {
+        "uplink": "str",
+        "version": "str",
+        "refused": "list[PolicyRefusal] | None",
+        "host": "typing.NotRequired[PartReceipt | None]",
+        "closed": "typing.NotRequired[ClosedReceipt | None]",
+    })
+
+    # ClosedReceipt is the version of the closed part an agent applied.
+    ClosedReceipt = typing.TypedDict("ClosedReceipt", {
+        "version": "str",
+    })
+
+    # PartReceipt is the agent's answer to one part of a policy frame. Refused names each key the agent
+    # applies whose value it could not, Unknown each key it does not apply and so ignored, and Shadowed
+    # each key the agent's own file or environment still sets, which the part's value overrides.
+    # ShadowedValues holds, for each shadowed key whose value it may carry, what the file states:
+    # nil from an agent that reports none, never the proxy's (7637-settings phase-2g, decision 2).
+    PartReceipt = typing.TypedDict("PartReceipt", {
+        "version": "str",
+        "refused": "list[PolicyRefusal] | None",
+        "unknown": "list[str] | None",
+        "shadowed": "list[str] | None",
+        "shadowed_values": "typing.NotRequired[dict[str, typing.Any]]",
+    })
+
+    PolicyRefusal = typing.TypedDict("PolicyRefusal", {
+        "key": "str",
+        "why": "str",
+    })
+
+    PolicyReceiptAnswer = typing.TypedDict("PolicyReceiptAnswer", {
+        "status": "str",
+    })
+
+    # StreamEnvelope is a directive written to a hold.
+    StreamEnvelope = typing.TypedDict("StreamEnvelope", {
+        "kind": "str",
+        "ulid": "str",
+        "text": "str",
+        "runtime": "str",
+        "provider_session": "str",
+        "to": "str",
+        "hold": "str",
+        "id": "str",
+        "directive": "str",
+        "recipient_epoch": "int",
+        "seat_generation": "int | None",
+        "recovery_epoch": "str",
+        "lapses_at": "float",
+    })
+
+    # StreamSay is a session's say written to a hold, its id the say's own, which the agent's receipt
+    # settles it by.
+    StreamSay = typing.TypedDict("StreamSay", {
+        "kind": "str",
+        "id": "str",
+        "from": "str",
+        "text": "str",
+        "to": "str",
+        "hold": "str",
+        "class": "typing.NotRequired[str]",
+    })
+
+    # StreamRequestSay is a member's request written to the seat's holder as a say, its id the
+    # request's. It carries no ulid, so nothing acknowledges it; the holder's answer settles it.
+    StreamRequestSay = typing.TypedDict("StreamRequestSay", {
+        "kind": "str",
+        "id": "str",
+        "from": "str",
+        "text": "str",
+        "to": "str",
+        "hold": "str",
+        "class": "typing.NotRequired[str]",
+        "directive": "str",
+    })
+
+    # StreamSeat tells a hold its session holds the seat, at the generation its answers are fenced by.
+    StreamSeat = typing.TypedDict("StreamSeat", {
+        "kind": "str",
+        "id": "str",
+        "to": "str",
+        "hold": "str",
+        "generation": "int",
+    })
+
+    # StreamUsage tells a hold its session's own account's published verdict (doc 117 §4): Account is
+    # the team's number for it, nil with an unread verdict when the session names no account
+    # ("no-account") or no machine has read the one it names ("no-reading"). A snapshot: the next hold
+    # restates it.
+    StreamUsage = typing.TypedDict("StreamUsage", {
+        "kind": "str",
+        "to": "str",
+        "hold": "str",
+        "account": "int | None",
+        "verdict": "AccountVerdict",
+        "tightest": "UsageTightest | None",
+        "incentive": "AccountIncentive | None",
+        "label": "str | None",
+        "team_owner_label": "str | None",
+    })
+
+    # StreamFleet tells the brain every published account of the team (doc 117 §4.1), each with
+    # the workspace's sessions drawing on it. A snapshot, as StreamUsage is.
+    StreamFleet = typing.TypedDict("StreamFleet", {
+        "kind": "str",
+        "to": "str",
+        "hold": "str",
+        "accounts": "list[FleetAccount] | None",
+    })
+
+    # FleetAccount is one account in a fleet frame. Harness is the harness its standing reading came
+    # from; Sessions the names drawing on it.
+    FleetAccount = typing.TypedDict("FleetAccount", {
+        "account": "int | None",
+        "harness": "str",
+        "vendor": "str",
+        "verdict": "AccountVerdict",
+        "tightest": "UsageTightest | None",
+        "incentive": "AccountIncentive | None",
+        "sessions": "list[str] | None",
+        "owner": "str | None",
+        "serves": "bool",
+        "serves_for": "list[str] | None",
+        "serves_models": "list[str] | None",
+        "labels": "list[FleetLabel] | None",
+        "team_owner_label": "str | None",
+        "mode": "str",
+    })
+
+    # FleetLabel is one member's name for an account, the member as Owner names one.
+    FleetLabel = typing.TypedDict("FleetLabel", {
+        "member": "str",
+        "label": "str",
+    })
+
+    # StreamBulletin tells a hold what the workspace's bulletin says: a fresh snapshot when the session
+    # reads as an audience it was not shown for, or the lines added, replaced or retracted since the
+    # revision it was last shown (the bulletin design, §4). Information, never direction: the frame
+    # wakes nobody, and Revision is the head the text was rendered at. ID is the telling's own, which
+    # names it in an undelivered report: a frame the machine dropped after accepting is told again to
+    # the session's next hold (#6590).
+    StreamBulletin = typing.TypedDict("StreamBulletin", {
+        "kind": "str",
+        "id": "str",
+        "to": "str",
+        "hold": "str",
+        "revision": "int",
+        "text": "str",
+    })
+
+    # StreamRevoked ends a hold that no longer stands.
+    StreamRevoked = typing.TypedDict("StreamRevoked", {
+        "kind": "str",
+        "to": "str",
+        "hold": "str",
+    })
+
+    # StreamLaunch is a launch offer: its id the offer's action, the harness it starts, and the vendor
+    # and account the attempt was admitted on. DeadlineAt is when the offer lapses undelivered; the
+    # agent refuses to start after it. Forge is whose GitHub credential the worker holds, `app` or
+    # `login`, which the agent keeps for the worker's later publishes; absent until the workspace's
+    # forge was chosen, or from a coordination that predates it, when the agent reads its own file.
+    StreamLaunch = typing.TypedDict("StreamLaunch", {
+        "kind": "str",
+        "id": "str",
+        "harness": "str",
+        "vendor": "typing.NotRequired[str]",
+        "account_id": "typing.NotRequired[str]",
+        "model": "typing.NotRequired[str]",
+        "thinking": "typing.NotRequired[str]",
+        "effort": "typing.NotRequired[str]",
+        "window": "typing.NotRequired[bool]",
+        "prove_model": "typing.NotRequired[list[str] | None]",
+        "forge": "typing.NotRequired[str]",
+        "card": "typing.NotRequired[str]",
+        "deadline_at": "typing.NotRequired[str]",
+        "repo": "typing.NotRequired[str]",
+        "repo_id": "typing.NotRequired[int]",
+        "default_branch": "typing.NotRequired[str]",
+        "served": "typing.NotRequired[bool]",
+        "siblings": "typing.NotRequired[list[LaunchSibling] | None]",
+        "unread_siblings": "typing.NotRequired[list[str] | None]",
+        "route": "typing.NotRequired[RegistryRoute | None]",
+    })
+
+    # StreamGateRun is a gate run offered to this machine, to be judged by Judge. DeadlineAt is when
+    # the door stops accepting its answer; preparation signs roll it while the machine prepares, and the
+    # judge's start moves it to the judge's own limit and answer grace. A door that predates it sends none.
+    StreamGateRun = typing.TypedDict("StreamGateRun", {
+        "kind": "str",
+        "id": "str",
+        "run": "str",
+        "judge": "str",
+        "provider": "str",
+        "model": "str",
+        "effort": "str",
+        "deeper": "bool",
+        "account": "str",
+        "brief": "GateBrief",
+        "timeout": "int",
+        "deadline_at": "typing.NotRequired[str]",
+    })
+
+    # StreamGateStop asks the machine to stop the gate run it holds under ID and Run, whose commission
+    # was cancelled. The run's own report then settles its offer. A machine holding no such run ignores
+    # it, and the door repeats it on every stream until the offer settles.
+    StreamGateStop = typing.TypedDict("StreamGateStop", {
+        "kind": "str",
+        "id": "str",
+        "run": "str",
+    })
+
+    # StreamModelRun is a model call offered to this machine (doc 91 §2): run Text on Model, through
+    # Harness, on Account, within Timeout seconds, and answer it under ID.
+    StreamModelRun = typing.TypedDict("StreamModelRun", {
+        "kind": "str",
+        "id": "str",
+        "harness": "str",
+        "model": "str",
+        "timeout": "int",
+        "text": "str",
+        "account": "str",
+    })
+
+    # MachineAction is what a wake or a control types into a session on this machine: the session and
+    # its incarnation, where it runs, and why. Role is brain when the session holds the seat; Stuck says
+    # a directive it has not acknowledged is waiting. A control adds its Value, and an effort control
+    # its Effort beside it.
+    MachineAction = typing.TypedDict("MachineAction", {
+        "session": "str",
+        "epoch": "int",
+        "provider_session": "str",
+        "psession": "str",
+        "runtime": "str",
+        "harness": "str",
+        "node": "str",
+        "os_user": "str",
+        "reason": "str",
+        "pid": "int",
+        "cwd": "str",
+        "entrypoint": "str",
+        "tmux_socket": "typing.NotRequired[str]",
+        "tmux_pane": "typing.NotRequired[str]",
+        "user_data_dir": "typing.NotRequired[str]",
+        "app_pid": "typing.NotRequired[int]",
+        "nonce": "typing.NotRequired[str]",
+        "role": "typing.NotRequired[str]",
+        "stuck": "typing.NotRequired[bool]",
+        "value": "typing.NotRequired[str]",
+        "effort": "typing.NotRequired[str]",
+        "account": "typing.NotRequired[str]",
+        "vendor": "typing.NotRequired[str]",
+        "model": "typing.NotRequired[str]",
+        "compact": "typing.NotRequired[bool]",
+        "prove_model": "typing.NotRequired[list[str] | None]",
+        "compact_prove_model": "typing.NotRequired[list[str] | None]",
+        "by_hand": "typing.NotRequired[bool]",
+        "interrupt_working": "typing.NotRequired[bool]",
+        "target_harness": "typing.NotRequired[str]",
+        "carry": "typing.NotRequired[str]",
+        "context": "typing.NotRequired[str]",
+        "deadline_at": "typing.NotRequired[str]",
+        "until": "typing.NotRequired[str]",
+        "text": "typing.NotRequired[str]",
+        "mode": "typing.NotRequired[str]",
+        "from": "typing.NotRequired[str]",
+        "turn": "typing.NotRequired[str]",
+        "seat_generation": "typing.NotRequired[int | None]",
+        "attachments": "typing.NotRequired[list[Attachment] | None]",
+        "name": "typing.NotRequired[str]",
+        "args": "typing.NotRequired[str]",
+        "ask": "typing.NotRequired[str]",
+        "dialog": "typing.NotRequired[str]",
+        "decision": "typing.NotRequired[str]",
+        "message": "typing.NotRequired[str]",
+        "interrupt": "typing.NotRequired[bool]",
+        "answers": "typing.NotRequired[dict[str, str]]",
+        "choose": "typing.NotRequired[list[str] | None]",
+        "always": "typing.NotRequired[bool]",
+        "command": "typing.NotRequired[str]",
+    })
+
+    # RetireAction is what a retire carries: the worker, pinned to its incarnation on this machine, the
+    # checkout it ran in, and the branches it held, those landed among them.
+    RetireAction = typing.TypedDict("RetireAction", {
+        "worker": "str",
+        "session": "str",
+        "epoch": "int",
+        "machine_id": "str",
+        "psession": "str",
+        "runtime": "str",
+        "cwd": "typing.NotRequired[str]",
+        "branches": "typing.NotRequired[list[str] | None]",
+        "landed": "typing.NotRequired[list[str] | None]",
+        "left": "typing.NotRequired[bool]",
+        "rescue": "typing.NotRequired[list[str] | None]",
+        "dead": "typing.NotRequired[bool]",
+    })
+
+    # StreamWake is a wake, by the attempt the agent answers with.
+    StreamWake = typing.TypedDict("StreamWake", {
+        "kind": "str",
+        "attempt": "str",
+        "session": "str",
+        "epoch": "int",
+        "provider_session": "str",
+        "psession": "str",
+        "runtime": "str",
+        "harness": "str",
+        "node": "str",
+        "os_user": "str",
+        "reason": "str",
+        "pid": "int",
+        "cwd": "str",
+        "entrypoint": "str",
+        "tmux_socket": "typing.NotRequired[str]",
+        "tmux_pane": "typing.NotRequired[str]",
+        "user_data_dir": "typing.NotRequired[str]",
+        "app_pid": "typing.NotRequired[int]",
+        "nonce": "typing.NotRequired[str]",
+        "role": "typing.NotRequired[str]",
+        "stuck": "typing.NotRequired[bool]",
+        "value": "typing.NotRequired[str]",
+        "effort": "typing.NotRequired[str]",
+        "account": "typing.NotRequired[str]",
+        "vendor": "typing.NotRequired[str]",
+        "model": "typing.NotRequired[str]",
+        "compact": "typing.NotRequired[bool]",
+        "prove_model": "typing.NotRequired[list[str] | None]",
+        "compact_prove_model": "typing.NotRequired[list[str] | None]",
+        "by_hand": "typing.NotRequired[bool]",
+        "interrupt_working": "typing.NotRequired[bool]",
+        "target_harness": "typing.NotRequired[str]",
+        "carry": "typing.NotRequired[str]",
+        "context": "typing.NotRequired[str]",
+        "deadline_at": "typing.NotRequired[str]",
+        "until": "typing.NotRequired[str]",
+        "text": "typing.NotRequired[str]",
+        "mode": "typing.NotRequired[str]",
+        "from": "typing.NotRequired[str]",
+        "turn": "typing.NotRequired[str]",
+        "seat_generation": "typing.NotRequired[int | None]",
+        "attachments": "typing.NotRequired[list[Attachment] | None]",
+        "name": "typing.NotRequired[str]",
+        "args": "typing.NotRequired[str]",
+        "ask": "typing.NotRequired[str]",
+        "dialog": "typing.NotRequired[str]",
+        "decision": "typing.NotRequired[str]",
+        "message": "typing.NotRequired[str]",
+        "interrupt": "typing.NotRequired[bool]",
+        "answers": "typing.NotRequired[dict[str, str]]",
+        "choose": "typing.NotRequired[list[str] | None]",
+        "always": "typing.NotRequired[bool]",
+        "command": "typing.NotRequired[str]",
+    })
+
+    # StreamAccountExport is a move's export offered to the source machine, by the action it answers:
+    # the binding of the move whose account the source holds (key-account-move design §The move 3).
+    StreamAccountExport = typing.TypedDict("StreamAccountExport", {
+        "kind": "str",
+        "id": "str",
+        "move": "str",
+        "source": "str",
+        "target": "str",
+        "account": "str",
+        "target_key": "str",
+    })
+
+    # StreamAccountReceive is a move's receive offered to the target machine, by the action it answers:
+    # the binding, and the sealed profile the source's export answered (§The move 5).
+    StreamAccountReceive = typing.TypedDict("StreamAccountReceive", {
+        "kind": "str",
+        "id": "str",
+        "move": "str",
+        "source": "str",
+        "target": "str",
+        "account": "str",
+        "target_key": "str",
+        "blob": "str",
+    })
+
+    # StreamControl is a control, by its id.
+    StreamControl = typing.TypedDict("StreamControl", {
+        "kind": "str",
+        "id": "str",
+        "session": "str",
+        "epoch": "int",
+        "provider_session": "str",
+        "psession": "str",
+        "runtime": "str",
+        "harness": "str",
+        "node": "str",
+        "os_user": "str",
+        "reason": "str",
+        "pid": "int",
+        "cwd": "str",
+        "entrypoint": "str",
+        "tmux_socket": "typing.NotRequired[str]",
+        "tmux_pane": "typing.NotRequired[str]",
+        "user_data_dir": "typing.NotRequired[str]",
+        "app_pid": "typing.NotRequired[int]",
+        "nonce": "typing.NotRequired[str]",
+        "role": "typing.NotRequired[str]",
+        "stuck": "typing.NotRequired[bool]",
+        "value": "typing.NotRequired[str]",
+        "effort": "typing.NotRequired[str]",
+        "account": "typing.NotRequired[str]",
+        "vendor": "typing.NotRequired[str]",
+        "model": "typing.NotRequired[str]",
+        "compact": "typing.NotRequired[bool]",
+        "prove_model": "typing.NotRequired[list[str] | None]",
+        "compact_prove_model": "typing.NotRequired[list[str] | None]",
+        "by_hand": "typing.NotRequired[bool]",
+        "interrupt_working": "typing.NotRequired[bool]",
+        "target_harness": "typing.NotRequired[str]",
+        "carry": "typing.NotRequired[str]",
+        "context": "typing.NotRequired[str]",
+        "deadline_at": "typing.NotRequired[str]",
+        "until": "typing.NotRequired[str]",
+        "text": "typing.NotRequired[str]",
+        "mode": "typing.NotRequired[str]",
+        "from": "typing.NotRequired[str]",
+        "turn": "typing.NotRequired[str]",
+        "seat_generation": "typing.NotRequired[int | None]",
+        "attachments": "typing.NotRequired[list[Attachment] | None]",
+        "name": "typing.NotRequired[str]",
+        "args": "typing.NotRequired[str]",
+        "ask": "typing.NotRequired[str]",
+        "dialog": "typing.NotRequired[str]",
+        "decision": "typing.NotRequired[str]",
+        "message": "typing.NotRequired[str]",
+        "interrupt": "typing.NotRequired[bool]",
+        "answers": "typing.NotRequired[dict[str, str]]",
+        "choose": "typing.NotRequired[list[str] | None]",
+        "always": "typing.NotRequired[bool]",
+        "command": "typing.NotRequired[str]",
+    })
+
+    # StreamRehome is a rehome, by its id.
+    StreamRehome = typing.TypedDict("StreamRehome", {
+        "kind": "str",
+        "id": "str",
+        "session": "str",
+        "epoch": "int",
+        "provider_session": "str",
+        "psession": "str",
+        "runtime": "str",
+        "harness": "str",
+        "node": "str",
+        "os_user": "str",
+        "reason": "str",
+        "pid": "int",
+        "cwd": "str",
+        "entrypoint": "str",
+        "tmux_socket": "typing.NotRequired[str]",
+        "tmux_pane": "typing.NotRequired[str]",
+        "user_data_dir": "typing.NotRequired[str]",
+        "app_pid": "typing.NotRequired[int]",
+        "nonce": "typing.NotRequired[str]",
+        "role": "typing.NotRequired[str]",
+        "stuck": "typing.NotRequired[bool]",
+        "value": "typing.NotRequired[str]",
+        "effort": "typing.NotRequired[str]",
+        "account": "typing.NotRequired[str]",
+        "vendor": "typing.NotRequired[str]",
+        "model": "typing.NotRequired[str]",
+        "compact": "typing.NotRequired[bool]",
+        "prove_model": "typing.NotRequired[list[str] | None]",
+        "compact_prove_model": "typing.NotRequired[list[str] | None]",
+        "by_hand": "typing.NotRequired[bool]",
+        "interrupt_working": "typing.NotRequired[bool]",
+        "target_harness": "typing.NotRequired[str]",
+        "carry": "typing.NotRequired[str]",
+        "context": "typing.NotRequired[str]",
+        "deadline_at": "typing.NotRequired[str]",
+        "until": "typing.NotRequired[str]",
+        "text": "typing.NotRequired[str]",
+        "mode": "typing.NotRequired[str]",
+        "from": "typing.NotRequired[str]",
+        "turn": "typing.NotRequired[str]",
+        "seat_generation": "typing.NotRequired[int | None]",
+        "attachments": "typing.NotRequired[list[Attachment] | None]",
+        "name": "typing.NotRequired[str]",
+        "args": "typing.NotRequired[str]",
+        "ask": "typing.NotRequired[str]",
+        "dialog": "typing.NotRequired[str]",
+        "decision": "typing.NotRequired[str]",
+        "message": "typing.NotRequired[str]",
+        "interrupt": "typing.NotRequired[bool]",
+        "answers": "typing.NotRequired[dict[str, str]]",
+        "choose": "typing.NotRequired[list[str] | None]",
+        "always": "typing.NotRequired[bool]",
+        "command": "typing.NotRequired[str]",
+    })
+
+    # StreamPark is a park, by its id.
+    StreamPark = typing.TypedDict("StreamPark", {
+        "kind": "str",
+        "id": "str",
+        "session": "str",
+        "epoch": "int",
+        "provider_session": "str",
+        "psession": "str",
+        "runtime": "str",
+        "harness": "str",
+        "node": "str",
+        "os_user": "str",
+        "reason": "str",
+        "pid": "int",
+        "cwd": "str",
+        "entrypoint": "str",
+        "tmux_socket": "typing.NotRequired[str]",
+        "tmux_pane": "typing.NotRequired[str]",
+        "user_data_dir": "typing.NotRequired[str]",
+        "app_pid": "typing.NotRequired[int]",
+        "nonce": "typing.NotRequired[str]",
+        "role": "typing.NotRequired[str]",
+        "stuck": "typing.NotRequired[bool]",
+        "value": "typing.NotRequired[str]",
+        "effort": "typing.NotRequired[str]",
+        "account": "typing.NotRequired[str]",
+        "vendor": "typing.NotRequired[str]",
+        "model": "typing.NotRequired[str]",
+        "compact": "typing.NotRequired[bool]",
+        "prove_model": "typing.NotRequired[list[str] | None]",
+        "compact_prove_model": "typing.NotRequired[list[str] | None]",
+        "by_hand": "typing.NotRequired[bool]",
+        "interrupt_working": "typing.NotRequired[bool]",
+        "target_harness": "typing.NotRequired[str]",
+        "carry": "typing.NotRequired[str]",
+        "context": "typing.NotRequired[str]",
+        "deadline_at": "typing.NotRequired[str]",
+        "until": "typing.NotRequired[str]",
+        "text": "typing.NotRequired[str]",
+        "mode": "typing.NotRequired[str]",
+        "from": "typing.NotRequired[str]",
+        "turn": "typing.NotRequired[str]",
+        "seat_generation": "typing.NotRequired[int | None]",
+        "attachments": "typing.NotRequired[list[Attachment] | None]",
+        "name": "typing.NotRequired[str]",
+        "args": "typing.NotRequired[str]",
+        "ask": "typing.NotRequired[str]",
+        "dialog": "typing.NotRequired[str]",
+        "decision": "typing.NotRequired[str]",
+        "message": "typing.NotRequired[str]",
+        "interrupt": "typing.NotRequired[bool]",
+        "answers": "typing.NotRequired[dict[str, str]]",
+        "choose": "typing.NotRequired[list[str] | None]",
+        "always": "typing.NotRequired[bool]",
+        "command": "typing.NotRequired[str]",
+    })
+
+    # StreamPrompt is a prompt, by its id.
+    StreamPrompt = typing.TypedDict("StreamPrompt", {
+        "kind": "str",
+        "id": "str",
+        "session": "str",
+        "epoch": "int",
+        "provider_session": "str",
+        "psession": "str",
+        "runtime": "str",
+        "harness": "str",
+        "node": "str",
+        "os_user": "str",
+        "reason": "str",
+        "pid": "int",
+        "cwd": "str",
+        "entrypoint": "str",
+        "tmux_socket": "typing.NotRequired[str]",
+        "tmux_pane": "typing.NotRequired[str]",
+        "user_data_dir": "typing.NotRequired[str]",
+        "app_pid": "typing.NotRequired[int]",
+        "nonce": "typing.NotRequired[str]",
+        "role": "typing.NotRequired[str]",
+        "stuck": "typing.NotRequired[bool]",
+        "value": "typing.NotRequired[str]",
+        "effort": "typing.NotRequired[str]",
+        "account": "typing.NotRequired[str]",
+        "vendor": "typing.NotRequired[str]",
+        "model": "typing.NotRequired[str]",
+        "compact": "typing.NotRequired[bool]",
+        "prove_model": "typing.NotRequired[list[str] | None]",
+        "compact_prove_model": "typing.NotRequired[list[str] | None]",
+        "by_hand": "typing.NotRequired[bool]",
+        "interrupt_working": "typing.NotRequired[bool]",
+        "target_harness": "typing.NotRequired[str]",
+        "carry": "typing.NotRequired[str]",
+        "context": "typing.NotRequired[str]",
+        "deadline_at": "typing.NotRequired[str]",
+        "until": "typing.NotRequired[str]",
+        "text": "typing.NotRequired[str]",
+        "mode": "typing.NotRequired[str]",
+        "from": "typing.NotRequired[str]",
+        "turn": "typing.NotRequired[str]",
+        "seat_generation": "typing.NotRequired[int | None]",
+        "attachments": "typing.NotRequired[list[Attachment] | None]",
+        "name": "typing.NotRequired[str]",
+        "args": "typing.NotRequired[str]",
+        "ask": "typing.NotRequired[str]",
+        "dialog": "typing.NotRequired[str]",
+        "decision": "typing.NotRequired[str]",
+        "message": "typing.NotRequired[str]",
+        "interrupt": "typing.NotRequired[bool]",
+        "answers": "typing.NotRequired[dict[str, str]]",
+        "choose": "typing.NotRequired[list[str] | None]",
+        "always": "typing.NotRequired[bool]",
+        "command": "typing.NotRequired[str]",
+    })
+
+    # StreamAnswer is a desk answer to a dialog, by its id.
+    StreamAnswer = typing.TypedDict("StreamAnswer", {
+        "kind": "str",
+        "id": "str",
+        "session": "str",
+        "epoch": "int",
+        "provider_session": "str",
+        "psession": "str",
+        "runtime": "str",
+        "harness": "str",
+        "node": "str",
+        "os_user": "str",
+        "reason": "str",
+        "pid": "int",
+        "cwd": "str",
+        "entrypoint": "str",
+        "tmux_socket": "typing.NotRequired[str]",
+        "tmux_pane": "typing.NotRequired[str]",
+        "user_data_dir": "typing.NotRequired[str]",
+        "app_pid": "typing.NotRequired[int]",
+        "nonce": "typing.NotRequired[str]",
+        "role": "typing.NotRequired[str]",
+        "stuck": "typing.NotRequired[bool]",
+        "value": "typing.NotRequired[str]",
+        "effort": "typing.NotRequired[str]",
+        "account": "typing.NotRequired[str]",
+        "vendor": "typing.NotRequired[str]",
+        "model": "typing.NotRequired[str]",
+        "compact": "typing.NotRequired[bool]",
+        "prove_model": "typing.NotRequired[list[str] | None]",
+        "compact_prove_model": "typing.NotRequired[list[str] | None]",
+        "by_hand": "typing.NotRequired[bool]",
+        "interrupt_working": "typing.NotRequired[bool]",
+        "target_harness": "typing.NotRequired[str]",
+        "carry": "typing.NotRequired[str]",
+        "context": "typing.NotRequired[str]",
+        "deadline_at": "typing.NotRequired[str]",
+        "until": "typing.NotRequired[str]",
+        "text": "typing.NotRequired[str]",
+        "mode": "typing.NotRequired[str]",
+        "from": "typing.NotRequired[str]",
+        "turn": "typing.NotRequired[str]",
+        "seat_generation": "typing.NotRequired[int | None]",
+        "attachments": "typing.NotRequired[list[Attachment] | None]",
+        "name": "typing.NotRequired[str]",
+        "args": "typing.NotRequired[str]",
+        "ask": "typing.NotRequired[str]",
+        "dialog": "typing.NotRequired[str]",
+        "decision": "typing.NotRequired[str]",
+        "message": "typing.NotRequired[str]",
+        "interrupt": "typing.NotRequired[bool]",
+        "answers": "typing.NotRequired[dict[str, str]]",
+        "choose": "typing.NotRequired[list[str] | None]",
+        "always": "typing.NotRequired[bool]",
+        "command": "typing.NotRequired[str]",
+    })
+
+    # StreamInterrupt is an interrupt, by its id.
+    StreamInterrupt = typing.TypedDict("StreamInterrupt", {
+        "kind": "str",
+        "id": "str",
+        "session": "str",
+        "epoch": "int",
+        "provider_session": "str",
+        "psession": "str",
+        "runtime": "str",
+        "harness": "str",
+        "node": "str",
+        "os_user": "str",
+        "reason": "str",
+        "pid": "int",
+        "cwd": "str",
+        "entrypoint": "str",
+        "tmux_socket": "typing.NotRequired[str]",
+        "tmux_pane": "typing.NotRequired[str]",
+        "user_data_dir": "typing.NotRequired[str]",
+        "app_pid": "typing.NotRequired[int]",
+        "nonce": "typing.NotRequired[str]",
+        "role": "typing.NotRequired[str]",
+        "stuck": "typing.NotRequired[bool]",
+        "value": "typing.NotRequired[str]",
+        "effort": "typing.NotRequired[str]",
+        "account": "typing.NotRequired[str]",
+        "vendor": "typing.NotRequired[str]",
+        "model": "typing.NotRequired[str]",
+        "compact": "typing.NotRequired[bool]",
+        "prove_model": "typing.NotRequired[list[str] | None]",
+        "compact_prove_model": "typing.NotRequired[list[str] | None]",
+        "by_hand": "typing.NotRequired[bool]",
+        "interrupt_working": "typing.NotRequired[bool]",
+        "target_harness": "typing.NotRequired[str]",
+        "carry": "typing.NotRequired[str]",
+        "context": "typing.NotRequired[str]",
+        "deadline_at": "typing.NotRequired[str]",
+        "until": "typing.NotRequired[str]",
+        "text": "typing.NotRequired[str]",
+        "mode": "typing.NotRequired[str]",
+        "from": "typing.NotRequired[str]",
+        "turn": "typing.NotRequired[str]",
+        "seat_generation": "typing.NotRequired[int | None]",
+        "attachments": "typing.NotRequired[list[Attachment] | None]",
+        "name": "typing.NotRequired[str]",
+        "args": "typing.NotRequired[str]",
+        "ask": "typing.NotRequired[str]",
+        "dialog": "typing.NotRequired[str]",
+        "decision": "typing.NotRequired[str]",
+        "message": "typing.NotRequired[str]",
+        "interrupt": "typing.NotRequired[bool]",
+        "answers": "typing.NotRequired[dict[str, str]]",
+        "choose": "typing.NotRequired[list[str] | None]",
+        "always": "typing.NotRequired[bool]",
+        "command": "typing.NotRequired[str]",
+    })
+
+    # StreamRetire is a retire, by its id.
+    StreamRetire = typing.TypedDict("StreamRetire", {
+        "kind": "str",
+        "id": "str",
+        "worker": "str",
+        "session": "str",
+        "epoch": "int",
+        "machine_id": "str",
+        "psession": "str",
+        "runtime": "str",
+        "cwd": "typing.NotRequired[str]",
+        "branches": "typing.NotRequired[list[str] | None]",
+        "landed": "typing.NotRequired[list[str] | None]",
+        "left": "typing.NotRequired[bool]",
+        "rescue": "typing.NotRequired[list[str] | None]",
+        "dead": "typing.NotRequired[bool]",
+    })
+
+    # StreamWatch leases a browser's watch of a session this machine holds, by the session's name,
+    # until Until: the agent sends the session's events up while any of its leases stands, and a
+    # renewal is the same lease again (design §8.1). Not durable: a watch the uplink lost is leased
+    # again by the browser's next renewal.
+    StreamWatch = typing.TypedDict("StreamWatch", {
+        "kind": "str",
+        "session": "str",
+        "lease": "str",
+        "until": "str",
+    })
+
+    # StreamUnwatch ends one lease of a session's watch; the watch stands while another lease does.
+    StreamUnwatch = typing.TypedDict("StreamUnwatch", {
+        "kind": "str",
+        "session": "str",
+        "lease": "str",
+    })
+
+    # StreamHistory asks the machine for a page of a session's history from the harness's own record:
+    # up to Limit rows strictly before the row Before ("" for the newest). The agent answers it under
+    # Request on POST …/agent/history.
+    StreamHistory = typing.TypedDict("StreamHistory", {
+        "kind": "str",
+        "session": "str",
+        "request": "str",
+        "before": "str",
+        "limit": "int",
+    })
+
+    # AgentLaunchBody is the body of POST /steering/agent/launch: the machine's answer to a launch
+    # offer, by the offer's id.
+    AgentLaunchBody = typing.TypedDict("AgentLaunchBody", {
+        "launch": "str",
+        "uplink": "str",
+        "result": "AgentLaunchResult",
+    })
+
+    # AgentLaunchResult is one session the machine started and enrolled, or one refusal.
+    AgentLaunchResult = typing.TypedDict("AgentLaunchResult", {
+        "session": "typing.NotRequired[str]",
+        "refused": "typing.NotRequired[str]",
+        "standing": "typing.NotRequired[AccountSpend | None]",
+        "runtimes": "typing.NotRequired[list[str] | None]",
+        "siblings": "typing.NotRequired[list[LaunchSiblingReport] | None]",
+        "siblings_unlisted": "typing.NotRequired[int]",
+    })
+
+    # AgentLaunchAnswer is the launch's receipt as recorded.
+    AgentLaunchAnswer = typing.TypedDict("AgentLaunchAnswer", {
+        "launch": "str",
+        "status": "str",
+    })
+
+    # AgentLaunchRuntimesBody is the body of POST /steering/agent/launch-runtimes: the runtimes the
+    # machine's agent started for the launch offer Launch names, signed before the session can enrol
+    # from them (#9255). The agent types the session's connect only after the door took this.
+    AgentLaunchRuntimesBody = typing.TypedDict("AgentLaunchRuntimesBody", {
+        "launch": "str",
+        "uplink": "str",
+        "runtimes": "list[str] | None",
+    })
+
+    # AgentLaunchRuntimesAnswer is the signing as recorded.
+    AgentLaunchRuntimesAnswer = typing.TypedDict("AgentLaunchRuntimesAnswer", {
+        "launch": "str",
+        "status": "str",
+    })
+
+    # AgentGateBody is the body of POST /steering/agent/gate: the machine's answer to one offered gate
+    # run, by the commission and run the offer named.
+    AgentGateBody = typing.TypedDict("AgentGateBody", {
+        "uplink": "str",
+        "commission": "str",
+        "run": "str",
+        "result": "AgentGateResult",
+    })
+
+    # AgentGateResult is one of: the run's verdict, why this machine cannot take the run, why the
+    # judge left it unresolved, or why it was refused or failed. The verdict is the run's own report,
+    # which the gate reads as it was sent; `given` is the answer as the vendor gave it, and `reviewer`
+    # the vendor, model and evidence of the run that judged.
+    #
+    # `draining` rides beside `unavailable`: the machine drains, for an update or by its owner, so the gate waits again
+    # with no judge declined (8449 design, decision 3). A door that does not know it reads the
+    # unavailable as it always has.
+    AgentGateResult = typing.TypedDict("AgentGateResult", {
+        "verdict": "typing.NotRequired[typing.Any]",
+        "unavailable": "typing.NotRequired[str]",
+        "draining": "typing.NotRequired[bool]",
+        "unresolved": "typing.NotRequired[str]",
+        "refused": "typing.NotRequired[str]",
+        "failed": "typing.NotRequired[str]",
+        "step": "typing.NotRequired[str]",
+        "given": "typing.NotRequired[typing.Any]",
+        "reviewer": "typing.NotRequired[typing.Any]",
+    })
+
+    # AgentGateAnswer is the run's receipt as recorded.
+    AgentGateAnswer = typing.TypedDict("AgentGateAnswer", {
+        "commission": "str",
+        "run": "str",
+        "status": "str",
+    })
+
+    # AgentModelBody is the body of POST /steering/agent/model: a model run's answer or its error, under
+    # the offered action's id, on the uplink it was offered under (doc 91 §2).
+    AgentModelBody = typing.TypedDict("AgentModelBody", {
+        "uplink": "str",
+        "id": "str",
+        "result": "AgentModelResult",
+    })
+
+    # AgentModelResult is one answer or one error, and the run's invocation as the agent read it.
+    AgentModelResult = typing.TypedDict("AgentModelResult", {
+        "answer": "typing.NotRequired[str | None]",
+        "error": "typing.NotRequired[str | None]",
+        "invocation": "typing.NotRequired[dict[str, typing.Any]]",
+    })
+
+    # AgentModelAnswer is the run's receipt as recorded: answer or error.
+    AgentModelAnswer = typing.TypedDict("AgentModelAnswer", {
+        "id": "str",
+        "status": "str",
+    })
+
+    # AgentJudgesBody is the body of POST /steering/agent/judges: the judges this machine runs, how it
+    # may be placed, the gate environments it prepares, the model-call protocol it answers, and each
+    # condition it cannot meet (doc 222). An empty environments list is none prepared, and null is
+    # unknown. An empty unmet list is every condition met, and null leaves the conditions the door
+    # holds standing.
+    AgentJudgesBody = typing.TypedDict("AgentJudgesBody", {
+        "uplink": "str",
+        "judges": "list[str] | None",
+        "placement": "AgentPlacement",
+        "environments": "list[str] | None",
+        "model_call": "typing.NotRequired[int]",
+        "unmet": "list[MachineUnmet] | None",
+    })
+
+    # AgentPlacement is how many gate runs the machine takes at once, 0 to 256. A machine before
+    # release B also states its role, dedicated or workstation; the share of it work may take, in (0, 1];
+    # how many workers it may run; and how many gate runs it takes in all, which coordination no longer reads.
+    AgentPlacement = typing.TypedDict("AgentPlacement", {
+        "role": "typing.NotRequired[str]",
+        "soft": "typing.NotRequired[float]",
+        "capacity": "int",
+        "workers": "typing.NotRequired[int | None]",
+        "agent_limit": "typing.NotRequired[int | None]",
+    })
+
+    # AgentAttachmentBody names one image or file adopted by an act on the machine's current uplink.
+    # Index is required: an omitted index must not silently read the first image.
+    AgentAttachmentBody = typing.TypedDict("AgentAttachmentBody", {
+        "uplink": "str",
+        "session": "str",
+        "act": "str",
+        "index": "int | None",
+    })
+
+    # Attachment is the re-encoded image an upload returns and a prompt keeps after its bytes expire.
+    # Its digest is SHA-256 hex; its index in the prompt is the fetch route's zero-based index.
+    #
+    # Kind is "image" or "transit" (a PDF carried to the session and deleted once its act is answered);
+    # a descriptor from before kinds existed names none, and is an image. Name is a transit file's own
+    # name, sanitised, and an image has none.
+    Attachment = typing.TypedDict("Attachment", {
+        "id": "str",
+        "kind": "typing.NotRequired[str]",
+        "name": "typing.NotRequired[str]",
+        "digest": "str",
+        "media_type": "str",
+        "width": "int",
+        "height": "int",
+        "size": "int",
+        "expires_at": "str",
+    })
+
+    # AgentPromptSettlementBody identifies a prompt's attachment record on the current uplink.
+    AgentPromptSettlementBody = typing.TypedDict("AgentPromptSettlementBody", {
+        "uplink": "str",
+        "session": "str",
+        "runtime": "str",
+        "act": "str",
+    })
+
+    # AgentPromptSettlement is the authoritative settlement and the server clock used to age it.
+    AgentPromptSettlement = typing.TypedDict("AgentPromptSettlement", {
+        "settled_at": "str | None",
+        "now": "str",
+    })
+
+    # NeedRaiseBody is a session's need to the owner (EL4 decision 7): an ask, offering options when
+    # it has choices, or a recommendation, whose question is its proposal and which offers none. The
+    # seat's ask may instead be Closes alone (#12255): the owner's rows it would close, for which the
+    # platform writes the question and the options.
+    NeedRaiseBody = typing.TypedDict("NeedRaiseBody", {
+        "kind": "str",
+        "card": "typing.NotRequired[str]",
+        "question": "typing.NotRequired[str]",
+        "context": "typing.NotRequired[str]",
+        "options": "typing.NotRequired[list[NeedOptionDTO] | None]",
+        "multi": "typing.NotRequired[bool]",
+        "allow_other": "typing.NotRequired[bool]",
+        "closes": "typing.NotRequired[list[NeedCloseDTO] | None]",
+    })
+
+    # NeedCloseDTO is one of the owner's rows the seat proposes to close, and why, on one line.
+    NeedCloseDTO = typing.TypedDict("NeedCloseDTO", {
+        "need": "str",
+        "why": "str",
+        "outcome": "typing.NotRequired[str]",
+    })
+
+    # NeedTransitionBody moves or closes a need (EL4 decision 7): promote, return, dispose or dismiss
+    # with a reason, answer an ask with the labels it offered that were chosen and the owner's own
+    # words where the ask allows them, or close one of the owner's rows with the answer the owner gave
+    # somewhere else (out-of-band, #6325): the owner's words as the seat received them, and where.
+    NeedTransitionBody = typing.TypedDict("NeedTransitionBody", {
+        "kind": "str",
+        "reason": "typing.NotRequired[str]",
+        "choices": "typing.NotRequired[list[str] | None]",
+        "text": "typing.NotRequired[str]",
+        "words": "typing.NotRequired[str]",
+        "channel": "typing.NotRequired[str]",
+    })
+
+    # RulingBody records a ruling: the owner's own, or the seat's on their behalf, which says why.
+    RulingBody = typing.TypedDict("RulingBody", {
+        "card": "typing.NotRequired[str]",
+        "text": "str",
+        "reason": "typing.NotRequired[str]",
+        "standing": "typing.NotRequired[StandingBody | None]",
+    })
+
+    # StandingBody is a standing grant's terms, fixed when it is recorded. GivenOn is the calendar date
+    # (YYYY-MM-DD) the owner gave it; Condition its scope, prerequisites and any sunset in words, saying so
+    # where it has none; ExpiresAt the exact instant it ends (RFC 3339), where the owner named one; SourceRef where it
+    # was given, evidence to inspect and never proof of who gave it.
+    StandingBody = typing.TypedDict("StandingBody", {
+        "given_on": "str",
+        "condition": "str",
+        "expires_at": "typing.NotRequired[str]",
+        "source_ref": "typing.NotRequired[str]",
+    })
+
+    # RulingTransitionBody acknowledges a ruling the seat made on the owner's behalf, or corrects it. On a
+    # standing grant it confirms what the seat reported, or withdraws the grant with the reason in Text;
+    # acknowledging or correcting one is refused.
+    RulingTransitionBody = typing.TypedDict("RulingTransitionBody", {
+        "kind": "str",
+        "text": "typing.NotRequired[str]",
+    })
+
+    # NeedDTO is a need as the wire answers it, its audience `owner` or `seat`. Session and Epoch name
+    # who raised it, absent for a need the system raised; Promoted is why the seat handed it to the
+    # owner, when it did.
+    NeedDTO = typing.TypedDict("NeedDTO", {
+        "id": "str",
+        "kind": "str",
+        "audience": "str",
+        "session": "typing.NotRequired[str]",
+        "epoch": "typing.NotRequired[int | None]",
+        "card": "typing.NotRequired[str]",
+        "question": "str",
+        "context": "str",
+        "options": "list[NeedOptionDTO] | None",
+        "multi": "bool",
+        "allow_other": "bool",
+        "at": "str",
+        "state": "str",
+        "promoted": "typing.NotRequired[NeedPromoted | None]",
+        "ruling": "typing.NotRequired[str]",
+        "return": "typing.NotRequired[NeedReturn | None]",
+        "origin": "typing.NotRequired[NeedOrigin | None]",
+        "closes": "typing.NotRequired[list[NeedCloseDTO] | None]",
+    })
+
+    NeedOrigin = typing.TypedDict("NeedOrigin", {
+        "kind": "str",
+        "source": "str",
+        "id": "str",
+    })
+
+    NeedOptionDTO = typing.TypedDict("NeedOptionDTO", {
+        "label": "str",
+        "description": "typing.NotRequired[str]",
+        "recommended": "typing.NotRequired[bool]",
+        "selected": "typing.NotRequired[bool]",
+    })
+
+    NeedPromoted = typing.TypedDict("NeedPromoted", {
+        "reason": "str",
+        "at": "str",
+    })
+
+    # NeedReturn is the directive an answer went back to its asker as, and its state.
+    NeedReturn = typing.TypedDict("NeedReturn", {
+        "directive": "str",
+        "state": "str",
+    })
+
+    # RulingDTO is a ruling as the wire answers it: the owner's own, or the seat's on their behalf, with
+    # its reason, and whether the owner has acknowledged it.
+    RulingDTO = typing.TypedDict("RulingDTO", {
+        "id": "str",
+        "verb": "str",
+        "ruling": "typing.NotRequired[str]",
+        "card": "typing.NotRequired[str]",
+        "need": "typing.NotRequired[str]",
+        "text": "str",
+        "reason": "typing.NotRequired[str]",
+        "by": "WorkActor",
+        "at": "str",
+        "on_behalf": "bool",
+        "acknowledged": "bool",
+        "asked": "typing.NotRequired[RulingAsked | None]",
+        "since": "typing.NotRequired[list[RulingMove] | None]",
+        "standing": "typing.NotRequired[StandingDTO | None]",
+    })
+
+    # StandingDTO is a standing grant as the wire answers it. State is pending (the seat reported it and
+    # the owner has not confirmed), effective, expired or withdrawn, as the database reads it at the moment of the answer. Vouched is
+    # provenance: it stays true of a grant that has since expired or been withdrawn, and says who vouched it
+    # and when. The recorder is By, which stays the seat when the owner confirms a seat's report.
+    StandingDTO = typing.TypedDict("StandingDTO", {
+        "given_on": "str",
+        "condition": "str",
+        "expires_at": "typing.NotRequired[str | None]",
+        "source_ref": "typing.NotRequired[str]",
+        "state": "str",
+        "vouched": "bool",
+        "vouched_by": "typing.NotRequired[WorkActor | None]",
+        "vouched_at": "typing.NotRequired[str | None]",
+    })
+
+    # RulingMove is what a member did with a ruling after it was made, oldest first: `acknowledge`,
+    # `correct` with the words they corrected it with, or, of a standing grant, `confirm` or `withdraw`
+    # with their reason. Only a member makes any, named by their GitHub login, null until Go holds one.
+    RulingMove = typing.TypedDict("RulingMove", {
+        "kind": "str",
+        "login": "str | None",
+        "text": "typing.NotRequired[str]",
+        "at": "str",
+    })
+
+    # RulingAsked is the need a ruling answered, as it was asked: its kind, the session that raised it,
+    # its question and context and the options it offered, and the owner's answer where the ruling
+    # recorded it apart.
+    RulingAsked = typing.TypedDict("RulingAsked", {
+        "kind": "str",
+        "question": "str",
+        "session": "typing.NotRequired[str]",
+        "context": "typing.NotRequired[str]",
+        "options": "typing.NotRequired[list[NeedOptionDTO] | None]",
+        "multi": "typing.NotRequired[bool]",
+        "allow_other": "typing.NotRequired[bool]",
+        "answer": "typing.NotRequired[RulingChosen | None]",
+    })
+
+    # RulingChosen is the owner's answer as they gave it: the labels they chose, and their own words.
+    RulingChosen = typing.TypedDict("RulingChosen", {
+        "choices": "list[str] | None",
+        "words": "typing.NotRequired[str]",
+    })
+
+    # NeedAnswer and RulingAnswer are a need's or a ruling's command answer, as IntentAnswer is.
+    NeedAnswer = typing.TypedDict("NeedAnswer", {
+        "need": "NeedDTO",
+        "replayed": "bool",
+        "position": "int",
+    })
+
+    RulingAnswer = typing.TypedDict("RulingAnswer", {
+        "ruling": "RulingDTO",
+        "replayed": "bool",
+        "position": "int",
+    })
+
+    # NeedList is the needs raised to an audience, oldest first.
+    NeedList = typing.TypedDict("NeedList", {
+        "needs": "list[NeedDTO] | None",
+    })
+
+    RulingList = typing.TypedDict("RulingList", {
+        "rulings": "list[RulingDTO] | None",
+        "next": "typing.NotRequired[str]",
+    })
+
+    # Authorities answers the plugin's connect and install which repository the workspace its door
+    # names is, and which plugin release the orchestrator runs, in the incumbent's shape.
+    Authorities = typing.TypedDict("Authorities", {
+        "primary": "str",
+        "release": "typing.NotRequired[str]",
+        "authorities": "list[Authority] | None",
+        "coordination": "bool",
+        "installation": "typing.NotRequired[InstallationHeld | None]",
+    })
+
+    # Authority is one workspace: its uuid, the id a checkout is bound to; its repository, as
+    # owner/name; and its address, `<team>/<workspace>`.
+    Authority = typing.TypedDict("Authority", {
+        "id": "str",
+        "workspace_id": "str",
+        "repo": "str",
+        "address": "str",
+        "name": "typing.NotRequired[str]",
+        "repositories": "typing.NotRequired[list[WorkspaceRepositoryDTO] | None]",
+        "charter": "typing.NotRequired[str]",
+    })
+
+    # AgentTarget is GET /{team}/{workspace}/steering/agent/target: the agent release the door tells its
+    # machines to run, whose package install checks against its digest and size (doc 147 §3).
+    AgentTarget = typing.TypedDict("AgentTarget", {
+        "sha": "str",
+        "digest": "str",
+        "bytes": "int",
+        "pending": "bool",
+        "platforms": "typing.NotRequired[dict[str, AgentPackage]]",
+    })
+
+    # AgentPackage is one platform's agent package, checked against its digest and size.
+    AgentPackage = typing.TypedDict("AgentPackage", {
+        "digest": "str",
+        "bytes": "int",
+    })
+
+    # AgentCheckpoint is the machine's read of one session's checkpoint currency: whether the
+    # session's epoch holds a checkpoint no directive has been acknowledged since (doc 154 §5), the
+    # gate a release pass asks before it stops a launched session for a new plugin (#7185).
+    AgentCheckpoint = typing.TypedDict("AgentCheckpoint", {
+        "session": "str",
+        "current": "bool",
+    })
+
+    # SeatAcquisition is the body of POST /sessions/{session}/seat/acquisition: the vacancy the
+    # candidate saw.
+    SeatAcquisition = typing.TypedDict("SeatAcquisition", {
+        "vacancy_generation": "int",
+    })
+
+    # SeatHandover is the body of POST /sessions/{session}/seat/handover: the generation the holder
+    # holds and the session, at its epoch, that takes the seat.
+    SeatHandover = typing.TypedDict("SeatHandover", {
+        "generation": "int",
+        "to": "str",
+        "to_epoch": "int",
+    })
+
+    # SeatTakeover is the body of POST /sessions/{session}/seat/takeover: the generation the candidate
+    # saw held.
+    SeatTakeover = typing.TypedDict("SeatTakeover", {
+        "generation": "int",
+    })
+
+    # SeatGeneration is the body of a release: the generation the caller holds.
+    SeatGeneration = typing.TypedDict("SeatGeneration", {
+        "generation": "int",
+    })
+
+    # SeatRetirement is the body of POST /sessions/{session}/seat/retirement: the generation the holder
+    # holds, and the reason it retires without a current seat checkpoint, when it does.
+    SeatRetirement = typing.TypedDict("SeatRetirement", {
+        "generation": "int",
+        "because": "typing.NotRequired[str]",
+    })
+
+    SeatRead = typing.TypedDict("SeatRead", {
+        "directives": "typing.NotRequired[list[str] | None]",
+        "seat": "typing.NotRequired[bool]",
+    })
+
+    SeatRenewal = typing.TypedDict("SeatRenewal", {
+        "generation": "int",
+        "read": "typing.NotRequired[SeatRead | None]",
+    })
+
+    # SeatAppointment is the body of POST /seat/appointment: the session, at its epoch, a member seats.
+    SeatAppointment = typing.TypedDict("SeatAppointment", {
+        "to": "str",
+        "to_epoch": "int",
+    })
+
+    # DirectiveIssue is the body of POST /sessions/{session}/directives. ID is the directive's
+    # identity, minted by its issuer. Checkpoint names a checkpoint whose text the recipient is handed
+    # after the body when it is delivered.
+    DirectiveIssue = typing.TypedDict("DirectiveIssue", {
+        "id": "str",
+        "to": "str",
+        "to_epoch": "int",
+        "generation": "int",
+        "body": "str",
+        "checkpoint": "typing.NotRequired[str]",
+    })
+
+    # Dispatch is the body of POST /dispatches: the owner's own directive to the session To names
+    # (doc 193).
+    Dispatch = typing.TypedDict("Dispatch", {
+        "to": "str",
+        "text": "str",
+    })
+
+    # DispatchAnswer is where a dispatch went: the directive's id, open in the session's slot or
+    # queued behind its open one, whether the key had sent it already, and its place on the
+    # workspace's feed.
+    DispatchAnswer = typing.TypedDict("DispatchAnswer", {
+        "id": "str",
+        "state": "str",
+        "replayed": "bool",
+        "position": "int",
+    })
+
+    # NameClaim is the body of POST /names.
+    NameClaim = typing.TypedDict("NameClaim", {
+        "key": "str",
+    })
+
+    # SeatView is GET /seat: Holder is the session holding it, or nil when it is vacant.
+    SeatView = typing.TypedDict("SeatView", {
+        "holder": "str | None",
+        "epoch": "int",
+        "generation": "int",
+        "vacancy_generation": "int",
+        "expires_at": "str | None",
+        "progress_at": "str | None",
+    })
+
+    # SeatAnswer is a seat command's answer.
+    SeatAnswer = typing.TypedDict("SeatAnswer", {
+        "status": "str",
+    })
+
+    # SeatRetireAnswer is a retire's answer: the seat it left, and the brief of that vacant seat, which
+    # names the retiring holder as its predecessor: the brief its successor will read. A retry the
+    # platform answers from the first carries none, since the seat has moved on.
+    SeatRetireAnswer = typing.TypedDict("SeatRetireAnswer", {
+        "status": "str",
+        "brief": "typing.NotRequired[SeatBriefRead | None]",
+    })
+
+    # DirectiveAnswer is an issued directive's answer.
+    DirectiveAnswer = typing.TypedDict("DirectiveAnswer", {
+        "id": "str",
+        "status": "str",
+    })
+
+    # NameAnswer is a name claim's answer.
+    NameAnswer = typing.TypedDict("NameAnswer", {
+        "key": "str",
+        "status": "str",
+    })
+
+    # BillingDTO is a team's billing as its owner reads it: State is Stripe's status of the team's
+    # subscription, or none; Configured is whether coordination's billing flags are all set.
+    BillingDTO = typing.TypedDict("BillingDTO", {
+        "configured": "bool",
+        "state": "str",
+        "trial_end": "typing.NotRequired[str | None]",
+        "current_period_end": "typing.NotRequired[str | None]",
+        "cancel_at": "typing.NotRequired[str | None]",
+    })
+
+    # BillingURL is the Stripe page the owner's desk follows: a Checkout, or the Customer Portal.
+    BillingURL = typing.TypedDict("BillingURL", {
+        "url": "str",
+    })
+
+    # BodyServingBody is the body of PUT /bodies/serving, which its path names whole: {}.
+    BodyServingBody = typing.TypedDict("BodyServingBody", {})
+
+    # BodyServingAnswer is how many of the caller's units moved to serve the workspace.
+    BodyServingAnswer = typing.TypedDict("BodyServingAnswer", {
+        "moved": "int",
+    })
+
+    # BodyList is the caller's units for the desk's bar (documentation/embodiment/indicator.md).
+    # Reached is false on a deployment that reaches no body, which shows no icon.
+    BodyList = typing.TypedDict("BodyList", {
+        "reached": "bool",
+        "bodies": "list[BodyDTO] | None",
+    })
+
+    # BodyDTO is one unit: whether it serves the workspace read, or another, and its body's state as
+    # the deployment last heard it, with the check that says why where it is failing.
+    BodyDTO = typing.TypedDict("BodyDTO", {
+        "unit": "str",
+        "label": "str",
+        "detail": "bool",
+        "here": "bool",
+        "serving": "bool",
+        "state": "str",
+        "check": "typing.NotRequired[str]",
+        "expires_at": "typing.NotRequired[str | None]",
+    })
+
+    # BodyUnitBody is the body of PUT /bodies/{unit}: the owner's label and detail for the unit, each
+    # left as it is when absent.
+    BodyUnitBody = typing.TypedDict("BodyUnitBody", {
+        "label": "typing.NotRequired[str | None]",
+        "detail": "typing.NotRequired[bool | None]",
+    })
+
+    # BodyUnitAnswer names the unit set.
+    BodyUnitAnswer = typing.TypedDict("BodyUnitAnswer", {
+        "unit": "str",
+    })
+
+    # BodyUnpairBody is the body of POST /bodies/{unit}/unpair, which its path names whole: {}.
+    BodyUnpairBody = typing.TypedDict("BodyUnpairBody", {})
+
+    # BodyUnpairAnswer is how the service said the unit's grant ended.
+    BodyUnpairAnswer = typing.TypedDict("BodyUnpairAnswer", {
+        "ended_by": "str",
+    })
+
+    # BodyClaimBody is the body of POST /bodies/claim: the pairing code the owner read from the unit.
+    BodyClaimBody = typing.TypedDict("BodyClaimBody", {
+        "code": "str",
+    })
+
+    # BodyClaimAnswer names the unit the code paired, and when its grant expires.
+    BodyClaimAnswer = typing.TypedDict("BodyClaimAnswer", {
+        "unit": "str",
+        "expires_at": "typing.NotRequired[str | None]",
+    })
+
+    # BrainRequestBody is the body of POST /brain/requests: a member's words to the brain, and, to a
+    # vacant seat, optionally where the brain it starts should run.
+    BrainRequestBody = typing.TypedDict("BrainRequestBody", {
+        "text": "str",
+        "launch": "typing.NotRequired[BrainLaunch | None]",
+    })
+
+    # BrainLaunch is where a word to a vacant seat asks the brain to run: the harness it runs in, an
+    # account of that harness's vendor, a machine by the name its census reports, a model and an effort.
+    BrainLaunch = typing.TypedDict("BrainLaunch", {
+        "harness": "typing.NotRequired[str]",
+        "account": "typing.NotRequired[str]",
+        "machine_name": "typing.NotRequired[str]",
+        "model": "typing.NotRequired[str]",
+        "effort": "typing.NotRequired[str]",
+    })
+
+    # BrainRequestAnswer is where a request was queued: its id, whether the key had sent it already,
+    # and its place on the workspace's requests.
+    BrainRequestAnswer = typing.TypedDict("BrainRequestAnswer", {
+        "id": "str",
+        "replayed": "bool",
+        "position": "int",
+    })
+
+    # BrainAnswerBody is the body of POST /brain/requests/{request}/answer: the holder's answer, spoken
+    # as its own session under the seat generation it was given the request under.
+    BrainAnswerBody = typing.TypedDict("BrainAnswerBody", {
+        "session": "str",
+        "generation": "int",
+        "answer": "str",
+    })
+
+    # BrainAnswered is an answer's outcome.
+    BrainAnswered = typing.TypedDict("BrainAnswered", {
+        "status": "str",
+    })
+
+    # BrainRequestView is a request as its member reads it.
+    BrainRequestView = typing.TypedDict("BrainRequestView", {
+        "id": "str",
+        "state": "str",
+        "text": "str",
+        "own": "bool",
+        "holder": "typing.NotRequired[str | None]",
+        "answer": "typing.NotRequired[str | None]",
+        "answered_at": "typing.NotRequired[str | None]",
+        "failure": "typing.NotRequired[str | None]",
+        "bootstrap": "typing.NotRequired[BootstrapView | None]",
+        "created_at": "str",
+    })
+
+    # BrainTranscript is GET /brain/requests: the workspace's latest requests, oldest first, and the
+    # bootstrap a vacant seat waits on, if any.
+    BrainTranscript = typing.TypedDict("BrainTranscript", {
+        "requests": "list[BrainRequestView] | None",
+        "bootstrap": "BootstrapView | None",
+    })
+
+    # BrainReplyBody is speech from the current seat, optionally associated with a request.
+    BrainReplyBody = typing.TypedDict("BrainReplyBody", {
+        "session": "str",
+        "generation": "int",
+        "text": "str",
+        "request": "typing.NotRequired[str | None]",
+    })
+
+    BrainReplyAnswer = typing.TypedDict("BrainReplyAnswer", {
+        "id": "str",
+        "replayed": "bool",
+        "position": "int",
+        "completed": "bool",
+    })
+
+    BrainTimelineItem = typing.TypedDict("BrainTimelineItem", {
+        "kind": "str",
+        "id": "str",
+        "position": "int",
+        "at": "str",
+        "text": "str",
+        "own": "bool",
+        "author": "str",
+        "request": "typing.NotRequired[str | None]",
+    })
+
+    BrainTimeline = typing.TypedDict("BrainTimeline", {
+        "items": "list[BrainTimelineItem] | None",
+        "next": "str",
+        "head": "bool",
+        "bootstrap": "BootstrapView | None",
+        "latest_failure": "str | None",
+        "capacity_available": "bool",
+    })
+
+    # BootstrapView is the vacant seat's bootstrap as a waiting request's member reads it (§2.3): waiting
+    # for a resource, with EL2's reason and why the machines that could take it cannot start its harness
+    # where their censuses say, or launching.
+    BootstrapView = typing.TypedDict("BootstrapView", {
+        "state": "str",
+        "reason": "typing.NotRequired[str]",
+        "cause": "typing.NotRequired[str]",
+    })
+
+    # BulletinPostBody is a line's text, audience and until. Audience "all" when absent; until absent
+    # means the line is standing.
+    BulletinPostBody = typing.TypedDict("BulletinPostBody", {
+        "text": "str",
+        "audience": "typing.NotRequired[str]",
+        "until": "typing.NotRequired[str | None]",
+    })
+
+    # BulletinRetractBody ends a live line with its reason.
+    BulletinRetractBody = typing.TypedDict("BulletinRetractBody", {
+        "reason": "str",
+    })
+
+    # BulletinLineDTO is one live line: its key, text, audience, end, and the attribution the daemon
+    # wrote from the principal.
+    BulletinLineDTO = typing.TypedDict("BulletinLineDTO", {
+        "key": "str",
+        "text": "str",
+        "audience": "str",
+        "until": "typing.NotRequired[str | None]",
+        "tier": "str",
+        "author": "str",
+        "revision": "int",
+    })
+
+    # BulletinRead answers the caller's audience: the live lines, the head, and, with render=snapshot,
+    # the bounded text a session is shown. Marked says a session's mark was taken.
+    BulletinRead = typing.TypedDict("BulletinRead", {
+        "head": "int",
+        "lines": "list[BulletinLineDTO] | None",
+        "text": "typing.NotRequired[str]",
+        "marked": "typing.NotRequired[bool]",
+    })
+
+    # BulletinAnswer is a post's or a retraction's receipt: the key and the revision it wrote.
+    BulletinAnswer = typing.TypedDict("BulletinAnswer", {
+        "key": "str",
+        "revision": "int",
+        "replayed": "bool",
+    })
+
+    # BulletinRevisionDTO is one revision of the history: a post or a retraction, with its attribution.
+    BulletinRevisionDTO = typing.TypedDict("BulletinRevisionDTO", {
+        "revision": "int",
+        "key": "str",
+        "kind": "str",
+        "text": "typing.NotRequired[str]",
+        "audience": "typing.NotRequired[str]",
+        "until": "typing.NotRequired[str | None]",
+        "by": "WorkActor",
+        "author": "str",
+        "reason": "typing.NotRequired[str]",
+        "at": "str",
+    })
+
+    # BulletinHistoryRead is a window of the history: the lines live at the window's start, then every
+    # revision inside it, retracted and lapsed ones included.
+    BulletinHistoryRead = typing.TypedDict("BulletinHistoryRead", {
+        "opening": "list[BulletinLineDTO] | None",
+        "revisions": "list[BulletinRevisionDTO] | None",
+    })
+
+    # CallbackBody is a host's subscribe to a room's posts, as the console's MCP facade carries it
+    # (documentation/architecture/go-room-deliveries-design.md, decision 8). URL is the callback as the
+    # console normalized it, which the subscription's id is derived from.
+    CallbackBody = typing.TypedDict("CallbackBody", {
+        "url": "str",
+        "secret": "str",
+        "ttl_ms": "typing.NotRequired[int | None]",
+    })
+
+    # CallbackDelivery is how a callback's deliveries stand: the last one received, and the error and
+    # time of a failure since. LastError is one of connection_refused, timeout, tls_error, http_4xx and
+    # http_5xx.
+    CallbackDelivery = typing.TypedDict("CallbackDelivery", {
+        "active": "bool",
+        "last_delivery_at": "str | None",
+        "last_error": "str | None",
+        "failed_since": "typing.NotRequired[str | None]",
+    })
+
+    # Callback is one of a collaborator's live callbacks, without where it delivers or its secret.
+    Callback = typing.TypedDict("Callback", {
+        "id": "str",
+        "workspace": "str",
+        "room": "str",
+        "refresh_before": "str",
+        "delivery": "CallbackDelivery",
+    })
+
+    # CallbackRevocation answers an unsubscribe, whether a callback stood or not.
+    CallbackRevocation = typing.TypedDict("CallbackRevocation", {})
+
+    # CallbackList is a collaborator's live callbacks in one workspace.
+    CallbackList = typing.TypedDict("CallbackList", {
+        "items": "list[Callback] | None",
+    })
+
+    # CardBriefRead is a card's composed brief: one bounded reading of where a card is, built from
+    # what exists and never stored (#4392, #8684 C2). Cut names each cut that fitted the brief under
+    # its bound.
+    CardBriefRead = typing.TypedDict("CardBriefRead", {
+        "brief": "CardBriefDTO",
+    })
+
+    # CardBriefDTO is the brief as the wire answers it.
+    CardBriefDTO = typing.TypedDict("CardBriefDTO", {
+        "card": "CardBriefCardDTO",
+        "intents": "list[CardBriefIntentDTO] | None",
+        "goals": "list[CardBriefGoalDTO] | None",
+        "blocked_on": "list[CardBriefBlockedDTO] | None",
+        "checkpoint": "typing.NotRequired[CardBriefCheckpointDTO | None]",
+        "branches": "list[CardBriefBranchDTO] | None",
+        "pulls": "list[CardBriefPullDTO] | None",
+        "gate": "typing.NotRequired[CardBriefGateDTO | None]",
+        "executor": "typing.NotRequired[CardBriefExecutorDTO | None]",
+        "budgets": "list[CardBriefBudgetDTO] | None",
+        "cut": "typing.NotRequired[list[str] | None]",
+    })
+
+    # CardBriefCardDTO is the card the brief is of. Concluded says it stands concluded; Ending is its
+    # landing's verdict when it has one.
+    CardBriefCardDTO = typing.TypedDict("CardBriefCardDTO", {
+        "id": "str",
+        "name": "str",
+        "state": "str",
+        "major": "bool",
+        "repo": "str",
+        "lane": "str",
+        "ending": "typing.NotRequired[str]",
+        "concluded": "bool",
+    })
+
+    # CardBriefIntentDTO is one of the card's intents, its objective as its maker wrote it, its context
+    # clipped to what the brief has room for.
+    CardBriefIntentDTO = typing.TypedDict("CardBriefIntentDTO", {
+        "title": "str",
+        "context": "typing.NotRequired[str]",
+    })
+
+    # CardBriefGoalDTO is a goal the card contributes to, and the working plan's selections of it.
+    CardBriefGoalDTO = typing.TypedDict("CardBriefGoalDTO", {
+        "goal": "str",
+        "title": "str",
+        "plan": "int",
+        "roles": "list[CardBriefSelectionDTO] | None",
+    })
+
+    # CardBriefSelectionDTO is one selection the working plan makes of the card.
+    CardBriefSelectionDTO = typing.TypedDict("CardBriefSelectionDTO", {
+        "position": "int",
+        "role": "str",
+        "statement": "str",
+    })
+
+    # CardBriefBlockedDTO is one fact the card waits on: a need raised on it, or a wait of its
+    # executor's that names it.
+    CardBriefBlockedDTO = typing.TypedDict("CardBriefBlockedDTO", {
+        "kind": "str",
+        "text": "str",
+        "at": "str",
+    })
+
+    # CardBriefCheckpointDTO is the card's latest checkpoint: the newest any executor wrote naming the
+    # card, whoever's session it rode. Text is its text while the platform keeps it and the reader is
+    # shown it; Expired says the platform no longer keeps it, and Note is the pointer form's comment.
+    CardBriefCheckpointDTO = typing.TypedDict("CardBriefCheckpointDTO", {
+        "occurrence": "str",
+        "boundary": "str",
+        "at": "str",
+        "by": "str",
+        "session": "str",
+        "text": "typing.NotRequired[str]",
+        "note": "typing.NotRequired[str]",
+        "expired": "bool",
+    })
+
+    # CardBriefBranchDTO is a branch the card holds.
+    CardBriefBranchDTO = typing.TypedDict("CardBriefBranchDTO", {
+        "repo": "str",
+        "branch": "str",
+        "at": "str",
+    })
+
+    # CardBriefPullDTO is a pull request the card holds, as the plane last observed it and as its
+    # repository's merge queue holds it.
+    CardBriefPullDTO = typing.TypedDict("CardBriefPullDTO", {
+        "repo": "str",
+        "n": "int",
+        "state": "str",
+        "queued": "bool",
+        "queued_at": "typing.NotRequired[str | None]",
+        "dequeued_at": "typing.NotRequired[str | None]",
+    })
+
+    # CardBriefGateDTO is the card's gate: how many commissions it has heard, reviews and critiques
+    # alike, the newest one's verdict or phase, whether a commission stands open, and whether a lift
+    # waives its critique.
+    CardBriefGateDTO = typing.TypedDict("CardBriefGateDTO", {
+        "rounds": "int",
+        "latest": "typing.NotRequired[str]",
+        "open": "bool",
+        "waiver": "typing.NotRequired[bool]",
+    })
+
+    # CardBriefExecutorDTO is the card's live executor as it stands, with its recent words newest
+    # first.
+    CardBriefExecutorDTO = typing.TypedDict("CardBriefExecutorDTO", {
+        "name": "str",
+        "session": "str",
+        "epoch": "int",
+        "enrolled": "str",
+        "turn": "typing.NotRequired[str | None]",
+        "active_at": "typing.NotRequired[str | None]",
+        "step_at": "typing.NotRequired[str | None]",
+        "work": "typing.NotRequired[str]",
+        "blocked_on": "typing.NotRequired[str]",
+        "done": "typing.NotRequired[str | None]",
+        "last_act": "typing.NotRequired[CardBriefActDTO | None]",
+        "tail": "list[CardBriefSaidDTO] | None",
+    })
+
+    # CardBriefActDTO is the executor's newest own act at its epoch.
+    CardBriefActDTO = typing.TypedDict("CardBriefActDTO", {
+        "kind": "str",
+        "at": "str",
+    })
+
+    # CardBriefSaidDTO is one word the executor said: an announce's work, a block's blocker, a done's
+    # result, a turn's end or an unblocked's why.
+    CardBriefSaidDTO = typing.TypedDict("CardBriefSaidDTO", {
+        "state": "str",
+        "text": "str",
+        "at": "str",
+    })
+
+    # CardBriefBudgetDTO is what is left of one act's budget for the card.
+    CardBriefBudgetDTO = typing.TypedDict("CardBriefBudgetDTO", {
+        "act": "str",
+        "left": "int",
+    })
+
+    # CensusCheck is a word a machine's census leads an unlaunchable harness's cause with, which
+    # coordination publishes as a capability's cause to whoever asked for the harness (execution's
+    # censusCause). Three are coordination's own, said where a machine's report gives no check to
+    # publish. The contract carries every one to the machine, which
+    # leads its causes with them, and to the desk, which says each in words.
+    CensusCheck = typing.TypedDict("CensusCheck", {
+        "code": "str",
+        "harnesses": "typing.NotRequired[list[str] | None]",
+        "machine": "bool",
+        "meaning": "str",
+        "unset": "typing.NotRequired[bool]",
+    })
+
+    # CheckoutCensus is one checkout as its machine last read it. A reported checkout is filed under
+    # its repository's owner/name with its list of worktrees, empty or not; an unreadable one says why
+    # and carries none, absent or null, since it is not the same answer as a checkout that holds none. WorktreesDropped counts those the machine
+    # held and did not carry. LFS is whether the repository's HEAD sets filter=lfs in a .gitattributes
+    # (#9701), null when its own probe failed: unknown, never unused, and an unreadable checkout
+    # carries none.
+    CheckoutCensus = typing.TypedDict("CheckoutCensus", {
+        "state": "str",
+        "repo": "str",
+        "observed_at": "str",
+        "why": "typing.NotRequired[str]",
+        "worktrees": "list[CheckoutWorktree] | None",
+        "worktrees_dropped": "typing.NotRequired[int]",
+        "lfs": "typing.NotRequired[bool | None]",
+    })
+
+    # CheckoutWorktree is one worktree. Dirty and OnOrigin are each null when their own probe failed,
+    # which is unknown, not clean.
+    #
+    # Repo is the worktree's own repository when it is not the checkout's: a clone the machine cut for a
+    # launch placed in another of the workspace's sources (#11130). Its branches are that repository's,
+    # and are joined to cards on it, never on the checkout's.
+    CheckoutWorktree = typing.TypedDict("CheckoutWorktree", {
+        "branch": "str",
+        "head": "str",
+        "dirty": "bool | None",
+        "on_origin": "bool | None",
+        "repo": "typing.NotRequired[str]",
+    })
+
+    # CheckpointBody is a session's checkpoint at a boundary of its work (doc 154 §5): its client's
+    # occurrence, the card it executes when it names one, the boundary, its text or the pointer to a note,
+    # and what it learned.
+    CheckpointBody = typing.TypedDict("CheckpointBody", {
+        "occurrence": "str",
+        "card": "typing.NotRequired[str]",
+        "boundary": "str",
+        "text": "typing.NotRequired[str]",
+        "note": "typing.NotRequired[str]",
+        "note_sha256": "typing.NotRequired[str]",
+        "learned": "typing.NotRequired[list[LessonBody] | None]",
+    })
+
+    # LessonBody is one thing a checkpoint learned, and the repository paths it applies to.
+    LessonBody = typing.TypedDict("LessonBody", {
+        "text": "str",
+        "scope": "list[str] | None",
+    })
+
+    # CheckpointDTO is a checkpoint as the wire answers it. Current says it is its session's latest at
+    # its epoch with no acknowledgement since; Dropped counts lessons ingress redacted and left out.
+    CheckpointDTO = typing.TypedDict("CheckpointDTO", {
+        "id": "str",
+        "session": "str",
+        "epoch": "int",
+        "occurrence": "str",
+        "card": "typing.NotRequired[str]",
+        "boundary": "str",
+        "note": "str",
+        "note_sha256": "str",
+        "learned": "list[LessonBody] | None",
+        "dropped": "int",
+        "at": "str",
+        "current": "bool",
+        "text": "str | None",
+        "expires_at": "str | None",
+        "expired": "bool",
+    })
+
+    # CheckpointAnswer is a checkpoint write's answer.
+    CheckpointAnswer = typing.TypedDict("CheckpointAnswer", {
+        "checkpoint": "CheckpointDTO",
+        "replayed": "bool",
+        "position": "int",
+    })
+
+    # CheckpointList is a card's checkpoints, oldest first, or a session's, newest first.
+    CheckpointList = typing.TypedDict("CheckpointList", {
+        "checkpoints": "list[CheckpointDTO] | None",
+    })
+
+    # StreamCIRunner offers a runner to the machine (design §2.3, placed): the runner's row, its class
+    # and name, and the VM it boots for a Linux job. It carries no secret: the agent that accepts pulls
+    # the JIT config on POST …/agent/ci/runner, naming the offer and the runner. DeadlineAt is when the
+    # offer lapses unpulled, an RFC 3339 UTC time.
+    StreamCIRunner = typing.TypedDict("StreamCIRunner", {
+        "kind": "str",
+        "id": "str",
+        "runner": "str",
+        "class": "str",
+        "name": "str",
+        "vm": "typing.NotRequired[CIVMSize | None]",
+        "layer": "typing.NotRequired[CILayer | None]",
+        "deadline_at": "str",
+    })
+
+    # CIVMSize is a Linux runner's VM, from the host's ci.linux settings.
+    CIVMSize = typing.TypedDict("CIVMSize", {
+        "cpus": "int",
+        "memory_gib": "int",
+        "disk_gib": "int",
+    })
+
+    # CILayer is the Linux layer a runner boots (documentation/ci/team-mac-runners/linux-layer.md §3.3):
+    # the layer its placement chose, the workspace's promoted one or else the one before it, whichever the
+    # host reported ready, snapshotted onto the runner's row so the offer never reads the setting again.
+    # Artifact is the GitHub Actions artifact the layer is, Digest the sha256 GitHub states for its zip,
+    # and Base the OCI manifest digest of the job image it was built on. Absent for a workspace with no
+    # promoted layer, whose runner boots the base. It carries no secret.
+    CILayer = typing.TypedDict("CILayer", {
+        "artifact": "int",
+        "digest": "str",
+        "base": "str",
+    })
+
+    # StreamCILayers tells the machine the layers it keeps (linux-layer.md §3.4): for each workspace whose
+    # Linux CI it lends to, the promoted layer and the one before it. ci-host fetches a promoted layer it
+    # lacks, keeps a previous one it already holds, and deletes any layer the frame does not name once no
+    # VM boots from it. Each frame is the whole set, sent when the agent holds and whenever a promotion or
+    # the host's lending changes it. A host fetching a promoted layer and holding no previous one ready is
+    # placed no runner for that workspace (ci-layer-fetching on its reading), so no registration is made
+    # and refused. It goes only to an agent that holds with accepts=ci-layers, since an older one would
+    # hand an unknown kind on to its sessions. It carries no secret: the link to a zip is pulled on
+    # POST …/agent/ci/layer.
+    StreamCILayers = typing.TypedDict("StreamCILayers", {
+        "kind": "str",
+        "id": "str",
+        "layers": "list[CIHostLayer] | None",
+    })
+
+    # CIHostLayer is one layer a machine keeps: a workspace's promoted layer, or the one before it.
+    CIHostLayer = typing.TypedDict("CIHostLayer", {
+        "artifact": "int",
+        "digest": "str",
+        "base": "str",
+        "promoted": "typing.NotRequired[bool]",
+    })
+
+    # CILayerLinkRequest is the agent's pull of a link to a promoted layer's zip, on its uplink, for ci-host
+    # to fetch or resume with: the artifact and digest a ci-layers frame named. The door answers it only for
+    # a layer promoted in a workspace whose Linux CI the machine lends to.
+    CILayerLinkRequest = typing.TypedDict("CILayerLinkRequest", {
+        "uplink": "str",
+        "artifact": "int",
+        "digest": "str",
+    })
+
+    # CILayerLink is the link a layer pull hands: the artifact and digest it was minted for, which are the
+    # pull's, and a URL GitHub signed for minutes. The URL is a bearer capability, handled as the JIT config
+    # is: answered with no-store, never logged, never in an error or retry text, on either side.
+    CILayerLink = typing.TypedDict("CILayerLink", {
+        "artifact": "int",
+        "digest": "str",
+        "url": "str",
+    })
+
+    # StreamCIStop stops one runner that has no job: it expired, or a fence drains the machine. A busy
+    # runner finishes its job whatever this says (design §2.3, drain).
+    StreamCIStop = typing.TypedDict("StreamCIStop", {
+        "kind": "str",
+        "id": "str",
+        "runner": "str",
+        "why": "str",
+    })
+
+    # StreamCITeardown takes a class off the machine, or every class with none named: its idle runners
+    # stop, its VMs, layers, cache disks and work trees go, and busy runners finish first (design §2.13).
+    StreamCITeardown = typing.TypedDict("StreamCITeardown", {
+        "kind": "str",
+        "id": "str",
+        "class": "typing.NotRequired[str]",
+        "why": "str",
+    })
+
+    # CIRunnerRequest is the agent's pull of an offered runner's JIT config, on its uplink: the offer it
+    # accepted and the runner that offer named. The pull is single-use and bound to that offer, the
+    # machine it was offered to and a live runner; any other pull is refused under its own check.
+    CIRunnerRequest = typing.TypedDict("CIRunnerRequest", {
+        "uplink": "str",
+        "offer": "str",
+        "runner": "str",
+    })
+
+    # CIRunnerAnswer is the runner's JIT config, which the agent hands ci-host and nothing else: answered
+    # with no-store, never logged, never in an argument list. Name is the runner's as GitHub registered it.
+    CIRunnerAnswer = typing.TypedDict("CIRunnerAnswer", {
+        "name": "str",
+        "jit_config": "str",
+    })
+
+    # CIStartRefused is the agent's word that ci-host refused to start a runner it pulled the config of,
+    # or started it and it ended without its job, on the agent's uplink: the offer and the runner, as the
+    # pull named them, and ci-host's slug for why. Only ci-host's own word is said: an exchange that failed
+    # may have started the runner after all. The door ends the runner and deletes its registration, so the
+    # set's next pass places its job again rather than waiting out the idle expiry.
+    CIStartRefused = typing.TypedDict("CIStartRefused", {
+        "uplink": "str",
+        "offer": "str",
+        "runner": "str",
+        "refused": "str",
+    })
+
+    # CIStartRefusedAnswer is the runner the refusal ended.
+    CIStartRefusedAnswer = typing.TypedDict("CIStartRefusedAnswer", {
+        "runner": "str",
+        "state": "str",
+    })
+
+    # CILedger is each lent Mac's CI ledger (documentation/ci/runner-one-click/ledger.md): what its runners
+    # ran, how long the jobs that passed took beside the same jobs on the server, and why each failure
+    # failed. Since is where the medians, placement and failures begin; the counts are of the last day
+    # and the last seven. Base is the server's figures for the parts the Macs ran.
+    CILedger = typing.TypedDict("CILedger", {
+        "since": "str",
+        "hosts": "list[CILedgerHost] | None",
+        "base": "list[CILedgerPart] | None",
+    })
+
+    # CILedgerHost is one Mac by its host place, as the machines read names it, and the name its agent
+    # reports. Placed is the median seconds from a runner's placement to its job's start; Parts are its
+    # parts, the most jobs first; Failures its failed jobs, newest first.
+    CILedgerHost = typing.TypedDict("CILedgerHost", {
+        "host": "str",
+        "name": "typing.NotRequired[str]",
+        "day": "CILedgerCounts",
+        "week": "CILedgerCounts",
+        "placed_s": "typing.NotRequired[float | None]",
+        "parts": "list[CILedgerPart] | None",
+        "failures": "list[CILedgerFailure] | None",
+    })
+
+    # CILedgerCounts is the jobs completed in a window by conclusion. Fault is the failed ones that are
+    # the Mac's: lost, set-up or checkout.
+    CILedgerCounts = typing.TypedDict("CILedgerCounts", {
+        "jobs": "int",
+        "passed": "int",
+        "failed": "int",
+        "cancelled": "int",
+        "fault": "int",
+    })
+
+    # CILedgerPart is one part: a job's own name, after the last " / " a reusable workflow prefixes it
+    # with. Label is what the desk shows of it: its matrix value where no other part of the answer
+    # shares it, else the shortest ending of its words no other part has, else the whole. Jobs is every
+    # completed job of the part; Median is the seconds of those that passed, absent with none.
+    CILedgerPart = typing.TypedDict("CILedgerPart", {
+        "part": "str",
+        "label": "str",
+        "jobs": "int",
+        "median_s": "typing.NotRequired[float | None]",
+    })
+
+    # CILedgerFailure is one failed job, its red steps in order and what failed it.
+    CILedgerFailure = typing.TypedDict("CILedgerFailure", {
+        "job": "int",
+        "run": "int",
+        "attempt": "int",
+        "workflow": "str",
+        "name": "str",
+        "url": "str",
+        "event": "str",
+        "branch": "str",
+        "pull": "typing.NotRequired[int]",
+        "started_at": "typing.NotRequired[str | None]",
+        "completed_at": "typing.NotRequired[str | None]",
+        "conclusion": "typing.NotRequired[str]",
+        "steps": "list[CIRedStep] | None",
+        "fault": "typing.Literal[\"unread\", \"lost\", \"set-up\", \"checkout\", \"step\"]",
+    })
+
+    # CIRedStep is one step of a job GitHub concluded red, by its name and number.
+    CIRedStep = typing.TypedDict("CIRedStep", {
+        "name": "str",
+        "number": "int",
+    })
+
+    # CIRunners is a workspace's own CI fleet as coordination knows it (documentation/ci/runners-desk/
+    # design.md §6): each pool and runner, what it runs now and what waits for it, the queued jobs no pool
+    # takes, and every source the answer rests on with when it was heard. Since is the oldest kept run's
+    # receipt time, absent while none is kept.
+    CIRunners = typing.TypedDict("CIRunners", {
+        "pools": "list[CIPoolDTO] | None",
+        "unmatched": "list[CIQueuedDTO] | None",
+        "since": "typing.NotRequired[str | None]",
+        "sources": "list[CISourceDTO] | None",
+    })
+
+    # CIPoolDTO is one pool: registered runners closed under having taken jobs of a shared label set,
+    # a hosted runs-on image, or a workspace's scale set for one class. Labels are lower case, the union
+    # of what its runners were asked for (registered), the image label (hosted) or the set's own (scale
+    # set), without self-hosted.
+    CIPoolDTO = typing.TypedDict("CIPoolDTO", {
+        "key": "str",
+        "kind": "typing.Literal[\"registered\", \"hosted\", \"scale-set\"]",
+        "class": "typing.NotRequired[str]",
+        "labels": "list[str] | None",
+        "capacity": "CICapacityDTO",
+        "runners": "list[CIRunnerDTO] | None",
+        "queue": "list[CIQueuedDTO] | None",
+        "serves": "list[CIServesDTO] | None",
+        "hosts": "typing.NotRequired[list[CIHostDTO] | None]",
+    })
+
+    # CIHostDTO is one host lending a scale set's class, linked or not, or one that lends it no more and
+    # whose runners ran the set's jobs (documentation/ci/runner-one-click/design.md §1.3):
+    # Host is its host place, as the machines read names it; Refused is the check that passes its next
+    # runner over, absent while it has room — agent-unlinked for a lending host whose agent is not linked,
+    # ci-not-lent for one kept only for its recent jobs; Slots and Live are its ci.slots and the team's
+    # runners not ended on it; Recent is the last jobs runners placed on it ran, newest first; State is its
+    # liveness as the machines read folds it, Since when it was last heard while it is not online, absent
+    # where it was not read.
+    CIHostDTO = typing.TypedDict("CIHostDTO", {
+        "host": "str",
+        "name": "typing.NotRequired[str]",
+        "refused": "typing.NotRequired[str]",
+        "slots": "int",
+        "live": "int",
+        "recent": "list[CIJobDTO] | None",
+        "state": "typing.NotRequired[MachineState | None]",
+    })
+
+    # CICapacityDTO is a pool's runners busy of those seen, and for a scale set the slots its lent hosts
+    # would admit now (placed plus admissible).
+    CICapacityDTO = typing.TypedDict("CICapacityDTO", {
+        "busy": "int",
+        "seen": "int",
+        "slots": "typing.NotRequired[int | None]",
+    })
+
+    # CIRunnerDTO is one runner, or for a scale set one runner coordination placed on a lent host.
+    # Presence is busy (a job row runs on it), idle (a registered runner with no running job: Last says
+    # since when), or a placed runner's state as coordination's ledger holds it — starting, ready or busy.
+    # Host is the machine's name where coordination knows it, for display; HostPlace is a placed runner's
+    # host by its host place, as hosts and the machines read name it, the key to join on since names repeat.
+    CIRunnerDTO = typing.TypedDict("CIRunnerDTO", {
+        "name": "str",
+        "host": "typing.NotRequired[str]",
+        "host_place": "typing.NotRequired[str]",
+        "presence": "typing.Literal[\"busy\", \"idle\", \"ready\", \"starting\"]",
+        "now": "typing.NotRequired[CIJobDTO | None]",
+        "last": "typing.NotRequired[CIJobDTO | None]",
+    })
+
+    # CIJobDTO is one job and the run it belongs to: the workflow and job's names, the job's page, the
+    # run's pull request (zero when it names none) or branch, and its times and conclusion.
+    CIJobDTO = typing.TypedDict("CIJobDTO", {
+        "job": "int",
+        "run": "int",
+        "attempt": "int",
+        "workflow": "str",
+        "name": "str",
+        "url": "str",
+        "event": "str",
+        "branch": "str",
+        "pull": "typing.NotRequired[int]",
+        "started_at": "typing.NotRequired[str | None]",
+        "completed_at": "typing.NotRequired[str | None]",
+        "conclusion": "typing.NotRequired[str]",
+    })
+
+    # CIQueuedDTO is a job waiting for a runner: what it asked for (lower case) and since when.
+    CIQueuedDTO = typing.TypedDict("CIQueuedDTO", {
+        "job": "int",
+        "run": "int",
+        "workflow": "str",
+        "name": "str",
+        "url": "str",
+        "branch": "str",
+        "pull": "typing.NotRequired[int]",
+        "labels": "list[str] | None",
+        "queued_at": "str",
+    })
+
+    # CIServesDTO is a workflow's job a pool completed in the last seven days, and how often.
+    CIServesDTO = typing.TypedDict("CIServesDTO", {
+        "workflow": "str",
+        "name": "str",
+        "count": "int",
+    })
+
+    # CISourceDTO is one source the answer rests on — jobs (the runs read from GitHub) or scale-set —
+    # when it was last heard, and when its last read failed, the check that refused it, such as
+    # jobs-github-<status>, jobs-paced or jobs-truncated. ResumeAt is when a paced read is next let
+    # through, while the failure is jobs-paced.
+    CISourceDTO = typing.TypedDict("CISourceDTO", {
+        "name": "str",
+        "kind": "typing.Literal[\"jobs\", \"scale-set\"]",
+        "heard_at": "typing.NotRequired[str | None]",
+        "failure": "typing.NotRequired[str]",
+        "resume_at": "typing.NotRequired[str | None]",
+    })
+
+    # CollaboratorSelf is a collaborator's own reach in one workspace: who it is shown as, and what its
+    # live grants there open.
+    CollaboratorSelf = typing.TypedDict("CollaboratorSelf", {
+        "collaborator": "str",
+        "name": "str",
+        "title": "str | None",
+        "workspace": "str",
+        "room_grants": "list[RoomGrantDTO] | None",
+        "board": "bool",
+    })
+
+    # SharedBoard is the board as a board grant shows it: the lanes and their live cards.
+    SharedBoard = typing.TypedDict("SharedBoard", {
+        "lanes": "list[SharedLane] | None",
+        "off_track": "SharedLane",
+    })
+
+    SharedLane = typing.TypedDict("SharedLane", {
+        "name": "str",
+        "cards": "CardTally",
+        "live": "list[SharedCard] | None",
+    })
+
+    SharedCard = typing.TypedDict("SharedCard", {
+        "id": "str",
+        "name": "str",
+        "major": "bool",
+        "executing": "bool",
+        "waiting": "bool",
+        "deps": "list[SharedDep] | None",
+    })
+
+    SharedDep = typing.TypedDict("SharedDep", {
+        "on": "str",
+        "open": "bool",
+    })
+
+    # CollaboratorList is a team's collaborators as its members manage them, each with every grant it
+    # was given, live or ended.
+    CollaboratorList = typing.TypedDict("CollaboratorList", {
+        "collaborators": "list[CollaboratorDTO] | None",
+    })
+
+    CollaboratorDTO = typing.TypedDict("CollaboratorDTO", {
+        "id": "str",
+        "name": "str",
+        "title": "str | None",
+        "disabled": "str | None",
+        "grants": "list[CollaborationGrantDTO] | None",
+    })
+
+    CollaborationGrantDTO = typing.TypedDict("CollaborationGrantDTO", {
+        "id": "str",
+        "workspace_id": "str",
+        "workspace_name": "str",
+        "scope": "str",
+        "room": "str | None",
+        "rights": "str",
+        "expires_at": "str",
+        "revoked": "str | None",
+    })
+
+    # CollaboratorCreateBody makes a collaborator of the team.
+    CollaboratorCreateBody = typing.TypedDict("CollaboratorCreateBody", {
+        "name": "str",
+        "title": "str | None",
+    })
+
+    # CollaboratorTitleBody sets a collaborator's title, or clears it with null.
+    CollaboratorTitleBody = typing.TypedDict("CollaboratorTitleBody", {
+        "title": "str | None",
+    })
+
+    # CollaborationGrantBody grants reach in one of the team's workspaces, named by its uuid, the id
+    # access names it by: a room to read or post in, or the board to read.
+    CollaborationGrantBody = typing.TypedDict("CollaborationGrantBody", {
+        "workspace": "str",
+        "scope": "str",
+        "room": "str | None",
+        "rights": "str",
+        "expires_at": "str",
+    })
+
+    # CollaborationNarrowBody lowers a grant's rights to read or brings its expiry closer: one of them.
+    CollaborationNarrowBody = typing.TypedDict("CollaborationNarrowBody", {
+        "rights": "str | None",
+        "expires_at": "str | None",
+    })
+
+    # CollaborationEndBody is why a grant is revoked or a collaborator disabled.
+    CollaborationEndBody = typing.TypedDict("CollaborationEndBody", {
+        "reason": "str",
+    })
+
+    # CollaborationAnswer is a member's collaboration command's answer: what it made or changed, and
+    # whether it was a retry answered from the first attempt.
+    CollaborationAnswer = typing.TypedDict("CollaborationAnswer", {
+        "id": "str",
+        "replayed": "bool",
+    })
+
+    # MemberAdmitBody names the person a team's owner admits as a member: the console's id for them, as
+    # the identity the console verifies carries it. The issuer is the owner's own.
+    MemberAdmitBody = typing.TypedDict("MemberAdmitBody", {
+        "subject": "str",
+    })
+
+    # MemberAdmitAnswer is the subject admitted, and whether this was a retry answered from the first.
+    MemberAdmitAnswer = typing.TypedDict("MemberAdmitAnswer", {
+        "id": "str",
+        "replayed": "bool",
+    })
+
+    # ConnectableCollaborator is a collaborator a member may connect an assistant as, in a team of theirs.
+    ConnectableCollaborator = typing.TypedDict("ConnectableCollaborator", {
+        "team": "str",
+        "team_name": "str",
+        "id": "str",
+        "name": "str",
+    })
+
+    # CollaboratorDisconnectBody is a disconnect's body, which is empty: its path names the collaborator.
+    CollaboratorDisconnectBody = typing.TypedDict("CollaboratorDisconnectBody", {})
+
+    # ConnectionWorkspaces is GET /api/v1/connection/workspaces on the private listener: the uuids of
+    # the workspaces a carried connection's collaborator holds a live grant in, and Named, in the same
+    # order, each by its uuid and its address, which is how the private listener is asked for it.
+    ConnectionWorkspaces = typing.TypedDict("ConnectionWorkspaces", {
+        "workspaces": "list[str] | None",
+        "named": "list[ConnectionWorkspace] | None",
+    })
+
+    ConnectionWorkspace = typing.TypedDict("ConnectionWorkspace", {
+        "workspace_id": "str",
+        "address": "str",
+    })
+
+    AgentCredential = typing.TypedDict("AgentCredential", {
+        "credential": "str",
+        "credential_id": "str",
+        "machine": "str",
+        "os_node": "str",
+        "profile": "str",
+        "iat": "int",
+        "exp": "int",
+        "renew_at": "int",
+    })
+
+    CursorClaims = typing.TypedDict("CursorClaims", {
+        "v": "int",
+        "tenant": "str",
+        "workspace": "str | None",
+        "feed_kind": "str",
+        "feed": "str",
+        "resource_kind": "str",
+        "resource": "str",
+        "filter": "str",
+        "direction": "str",
+        "recovery": "str",
+        "position": "int",
+    })
+
+    # DeploymentReport is what the seat's deploy says of one unit's deployment (7186-deployments
+    # design.md, D4): the sha and environment, and its state, `pending` as it starts, `success` or
+    # `failure` as it ends. Deployment is the id an earlier report was answered with; absent, the
+    # deployment is created first.
+    DeploymentReport = typing.TypedDict("DeploymentReport", {
+        "sha": "str",
+        "environment": "str",
+        "state": "str",
+        "deployment": "typing.NotRequired[int]",
+        "repo": "typing.NotRequired[str]",
+        "repo_id": "typing.NotRequired[int]",
+    })
+
+    # DeploymentReportAnswer names the GitHub Deployment the report was recorded on, for the next report to carry.
+    DeploymentReportAnswer = typing.TypedDict("DeploymentReportAnswer", {
+        "deployment": "int",
+    })
+
+    # Digest answers GET /brain/digest: the brain's acts, newest first, one row each (doc 54). It is
+    # the incumbent's entry shape, console/src/desk/digest.ts's lane, with every line mechanical: Go
+    # calls no model for it, so By is always "fact".
+    Digest = typing.TypedDict("Digest", {
+        "entries": "list[DigestEntry] | None",
+    })
+
+    # DigestEntry is one act: Line is what the lane draws, Text the act's own words within
+    # DigestTextMax, and Source the row it was read from.
+    DigestEntry = typing.TypedDict("DigestEntry", {
+        "id": "str",
+        "at": "str",
+        "line": "str",
+        "by": "str",
+        "significance": "str",
+        "text": "str",
+        "truncated": "bool",
+        "source": "DigestSource",
+    })
+
+    # DigestSource names the row an entry was read from: a directive, a need or a setting change, by its id.
+    DigestSource = typing.TypedDict("DigestSource", {
+        "kind": "str",
+        "ref": "str",
+    })
+
+    # Offer is what one admitted attempt asks one machine to run
+    # (documentation/architecture/go-el2-capacity-design.md, decision 8). The bridge writes it to the
+    # machine's stream as the version-0 frame its kind names: ActionID is the frame's id, and RunID its
+    # run for a gate run, equal to ActionID otherwise.
+    Offer = typing.TypedDict("Offer", {
+        "action_id": "str",
+        "run_id": "str",
+        "attempt_id": "str",
+        "kind": "str",
+        "work_kind": "str",
+        "work_id": "str",
+        "model_scope": "typing.NotRequired[str]",
+        "harness": "typing.NotRequired[str]",
+        "vendor": "str",
+        "account_id": "str",
+        "expires_at": "str",
+        "gate": "typing.NotRequired[GateOffer | None]",
+        "launch": "typing.NotRequired[LaunchOffer | None]",
+        "model": "typing.NotRequired[ModelOffer | None]",
+    })
+
+    # ModelOffer is a model call as its run is offered: the harness that runs it, the model, the prompt
+    # and the seconds it may take.
+    ModelOffer = typing.TypedDict("ModelOffer", {
+        "call": "str",
+        "harness": "str",
+        "model": "str",
+        "text": "str",
+        "timeout": "int",
+    })
+
+    # GateOffer pins the commission and the catalog row that this attempt was offered.
+    # Model is the launch selector; ExpectedModel is the separately observed receipt identity. Judge is
+    # the judge that runs it, and Access the sandbox mode it runs in, `full` or `sandbox`; an offer an
+    # earlier release kept names them only by the names they replace, so they are read through
+    # JudgeName and AccessName (#7957).
+    GateOffer = typing.TypedDict("GateOffer", {
+        "commission": "str",
+        "kind": "typing.NotRequired[str]",
+        "repository": "str",
+        "pr": "int",
+        "branch": "typing.NotRequired[str]",
+        "doc": "typing.NotRequired[str]",
+        "head": "str",
+        "base": "str",
+        "round": "int",
+        "cap": "int",
+        "access": "str",
+        "harness": "str",
+        "tier": "str",
+        "judge": "str",
+        "provider": "str",
+        "model": "str",
+        "expected_model": "str",
+        "effort": "str",
+        "deeper": "bool",
+        "observation": "str",
+        "policy_version": "int",
+        "policy_digest": "str",
+        "timeout": "int",
+        "brief": "GateBrief",
+    })
+
+    # GateBrief is the incumbent gate runner's commission object. Knowledge is the block its commission
+    # kept, and KnowledgeIDs the keys brief-shown recorded of it; empty where it carried none.
+    GateBrief = typing.TypedDict("GateBrief", {
+        "commission": "str",
+        "kind": "str",
+        "round": "int",
+        "cap": "int",
+        "repo": "str",
+        "sha": "str",
+        "base": "str",
+        "pr": "int",
+        "branch": "typing.NotRequired[str]",
+        "doc": "typing.NotRequired[str]",
+        "access": "str",
+        "harness": "str",
+        "prior": "list[GatePriorRound] | None",
+        "knowledge": "str",
+        "knowledge_ids": "list[str] | None",
+        "pr_body": "str",
+        "plan_rows": "list[GatePlanRow] | None",
+        "rulings": "list[GateRuling] | None",
+        "lifted": "GateLifted | None",
+        "required_checks": "list[str] | None",
+        "resolution": "typing.NotRequired[GateResolution | None]",
+        "excluded": "typing.NotRequired[GateExcluded | None]",
+    })
+
+    # GateExcluded is the workspace's recorded-data paths as they stood when a round was commissioned,
+    # and how many of the head's changed files lay under them: the reviewer's diff is without those files
+    # (documentation/architecture/go-recorded-data-review-design.md).
+    GateExcluded = typing.TypedDict("GateExcluded", {
+        "paths": "list[str] | None",
+        "files": "int",
+    })
+
+    # GateResolution is the patch from Git's replay of the passed change at Source onto Base, from Via
+    # in the source's place where a fix after the pass stood there, to the round's head; Paths are the
+    # replay's conflict paths (documentation/architecture/go-resolution-review-design.md).
+    GateResolution = typing.TypedDict("GateResolution", {
+        "patch": "str",
+        "source": "str",
+        "base": "str",
+        "via": "typing.NotRequired[str]",
+        "paths": "list[str] | None",
+    })
+
+    # GateContext is what a review is told of its pull request beyond the diff, as its commission
+    # keeps it.
+    GateContext = typing.TypedDict("GateContext", {
+        "pr_body": "typing.NotRequired[str]",
+        "plan_rows": "typing.NotRequired[list[GatePlanRow] | None]",
+        "rulings": "typing.NotRequired[list[GateRuling] | None]",
+        "required_checks": "list[str] | None",
+        "knowledge": "typing.NotRequired[str]",
+        "resolution": "typing.NotRequired[GateResolution | None]",
+        "excluded": "typing.NotRequired[GateExcluded | None]",
+    })
+
+    # GatePlanRow is one plan table row whose label names the pull request's unit.
+    GatePlanRow = typing.TypedDict("GatePlanRow", {
+        "file": "str",
+        "row": "str",
+    })
+
+    # GateRuling is a pull request comment its writer marked as a brief.
+    GateRuling = typing.TypedDict("GateRuling", {
+        "by": "str",
+        "at": "str",
+        "text": "str",
+    })
+
+    # GateLifted is a lift's reason, and who gave it: the seat's session, or the owner.
+    GateLifted = typing.TypedDict("GateLifted", {
+        "reason": "str",
+        "by": "str",
+    })
+
+    GatePriorRound = typing.TypedDict("GatePriorRound", {
+        "round": "int",
+        "verdict": "str",
+        "findings": "list[GatePriorFinding] | None",
+    })
+
+    GatePriorFinding = typing.TypedDict("GatePriorFinding", {
+        "id": "str",
+        "severity": "str",
+        "file": "str",
+        "line": "float",
+        "claim": "str",
+        "tag": "str",
+        "lesson": "typing.NotRequired[str]",
+        "status": "str",
+    })
+
+    # Stop asks that an attempt not run. A version-0 agent is sent nothing, so it settles server-side.
+    Stop = typing.TypedDict("Stop", {
+        "attempt_id": "str",
+    })
+
+    # Receipt is a machine's report on an offer, in the wire's own states.
+    Receipt = typing.TypedDict("Receipt", {
+        "action_id": "str",
+        "run_id": "str",
+        "state": "str",
+        "session": "typing.NotRequired[ReceiptSession | None]",
+        "report": "typing.NotRequired[typing.Any]",
+    })
+
+    # ReceiptSession is the session a launch's `session` answer names.
+    ReceiptSession = typing.TypedDict("ReceiptSession", {
+        "id": "str",
+        "epoch": "int",
+    })
+
+    # GateMergeBody asks that a non-draft pull request's passed head be enqueued.
+    GateMergeBody = typing.TypedDict("GateMergeBody", {
+        "repo": "str",
+        "pr": "int",
+        "head": "str",
+    })
+
+    # GateMergeAnswer is the card and head recorded by the native queue command.
+    GateMergeAnswer = typing.TypedDict("GateMergeAnswer", {
+        "card": "str",
+        "head": "str",
+        "status": "str",
+        "replayed": "bool",
+    })
+
+    # GateCarryBody asks that a pull request's passing review be carried to its new head. Equivalent
+    # is the author's word that the head is the reviewed change on a new base: it forces a replay and
+    # never waives one. Foreign, when the author can name them, are the commits beyond the trunk it did
+    # not make; equivalence is then forced only by one the reviewed change does not hold.
+    GateCarryBody = typing.TypedDict("GateCarryBody", {
+        "repo": "str",
+        "pr": "int",
+        "head": "str",
+        "equivalent": "bool",
+        "foreign": "typing.NotRequired[list[str] | None]",
+    })
+
+    # GateCancelBody is a gate cancellation's body: empty for the commissioner's own, or for the card's
+    # executor's once its commissioner has left; the seat names the generation it holds and its reason,
+    # which the commission keeps (#11925).
+    GateCancelBody = typing.TypedDict("GateCancelBody", {
+        "generation": "typing.NotRequired[int | None]",
+        "reason": "typing.NotRequired[str]",
+    })
+
+    # GateCarryAnswer is the carry recorded for the head, and the proof that admitted it.
+    GateCarryAnswer = typing.TypedDict("GateCarryAnswer", {
+        "id": "str",
+        "head": "str",
+        "proof": "str",
+        "replayed": "bool",
+    })
+
+    # GateCarryRead is a carry and where its status stands: its effect's state, pending, sent or
+    # uncertain until its decision, settled once posted, or failed with the check that refused it. Own
+    # are the author's commits the carried head holds that no reviewer saw.
+    GateCarryRead = typing.TypedDict("GateCarryRead", {
+        "id": "str",
+        "repo": "str",
+        "pr": "int",
+        "head": "str",
+        "proof": "str",
+        "own": "list[str] | None",
+        "state": "str",
+        "check": "str | None",
+    })
+
+    # GateLiftBody is a lift of a gate series by one round past its ceiling: the series as its gate keys
+    # it, a review's pull request or a critique's branch, the seat generation when the seat lifts, and
+    # its reason.
+    GateLiftBody = typing.TypedDict("GateLiftBody", {
+        "kind": "str",
+        "repo": "str",
+        "pr": "typing.NotRequired[int]",
+        "branch": "typing.NotRequired[str]",
+        "generation": "typing.NotRequired[int]",
+        "reason": "str",
+    })
+
+    # GateFloorBody sets the floor a gate series' rounds are held to, the seat's, the owner's or a goal's
+    # steward's within its ceiling, saying why (#9789, #9792): a review series by its pull request, a
+    # critique series by its branch.
+    GateFloorBody = typing.TypedDict("GateFloorBody", {
+        "kind": "str",
+        "repo": "str",
+        "pr": "typing.NotRequired[int]",
+        "branch": "typing.NotRequired[str]",
+        "floor": "str",
+        "why": "str",
+    })
+
+    # GateFloorAnswer answers a series floor: the series, and what the floor reached of its open round.
+    GateFloorAnswer = typing.TypedDict("GateFloorAnswer", {
+        "series": "str",
+        "reach": "str",
+        "replayed": "bool",
+        "position": "int",
+    })
+
+    # GateBenchLiftBody ends a bench's streak, with the reason: one part's, by the dimension and key
+    # its bench reason names, or, as before, a route's and model's, by the vendor and model. The seat
+    # names its generation; the owner's lift names none.
+    GateBenchLiftBody = typing.TypedDict("GateBenchLiftBody", {
+        "vendor": "typing.NotRequired[str]",
+        "model": "typing.NotRequired[str]",
+        "generation": "typing.NotRequired[int]",
+        "reason": "str",
+        "dimension": "typing.NotRequired[str]",
+        "key": "typing.NotRequired[str]",
+    })
+
+    # GateBenchLiftAnswer is the lift, and whether this answer replays the first.
+    GateBenchLiftAnswer = typing.TypedDict("GateBenchLiftAnswer", {
+        "id": "str",
+        "replayed": "bool",
+    })
+
+    # GateAbandonmentBody abandons an ended epoch no machine observed running a model, by its session's
+    # name, at the seat generation, with the investigation that found no model for it.
+    GateAbandonmentBody = typing.TypedDict("GateAbandonmentBody", {
+        "session": "str",
+        "epoch": "int",
+        "generation": "int",
+        "reason": "str",
+    })
+
+    # GateAbandonmentAnswer is the abandoned epoch's session, and whether this answer replays the first.
+    GateAbandonmentAnswer = typing.TypedDict("GateAbandonmentAnswer", {
+        "session": "str",
+        "replayed": "bool",
+    })
+
+    # GateLiftAnswer is the lifted series and the rounds it may now run.
+    GateLiftAnswer = typing.TypedDict("GateLiftAnswer", {
+        "series": "str",
+        "cap": "int",
+        "replayed": "bool",
+    })
+
+    # GateLostBody is what a machine reports of a gate run it gave up without an answer: the run, and
+    # what it kept of it. Commission is the offer's action id.
+    GateLostBody = typing.TypedDict("GateLostBody", {
+        "uplink": "str",
+        "commission": "str",
+        "run": "str",
+        "evidence": "typing.Any",
+    })
+
+    # GateLostAnswer names the run whose evidence is kept, as commission and run.
+    GateLostAnswer = typing.TypedDict("GateLostAnswer", {
+        "kept": "list[str] | None",
+    })
+
+    # GateTokenBody asks for a read token for the repository of a gate run out on this machine. Scope
+    # is clone, the default, or review.
+    GateTokenBody = typing.TypedDict("GateTokenBody", {
+        "uplink": "str",
+        "commission": "str",
+        "run": "str",
+        "scope": "typing.NotRequired[str]",
+    })
+
+    # GateTokenAnswer is the token, and for a review the repository it reads: the reviewer's clone has
+    # no remote to name it.
+    GateTokenAnswer = typing.TypedDict("GateTokenAnswer", {
+        "token": "str",
+        "repo": "typing.NotRequired[str]",
+    })
+
+    # FactResource is the locator a resource's own route takes: a wire id where the resource has one,
+    # and the room a message is in.
+    FactResource = typing.TypedDict("FactResource", {
+        "kind": "str",
+        "id": "str",
+        "room": "typing.NotRequired[str | None]",
+    })
+
+    Fact = typing.TypedDict("Fact", {
+        "id": "str",
+        "state": "str",
+        "kind": "str",
+        "v": "int",
+        "ts": "str",
+        "actor": "str",
+        "resource": "FactResource",
+    })
+
+    # FactItem is api/pages.py's `{"at", "fact"}`.
+    FactItem = typing.TypedDict("FactItem", {
+        "at": "int",
+        "fact": "Fact",
+    })
+
+    # FactsPage is a page of facts, oldest first. Next continues forward from it; Before, on a page
+    # read newest first (`latest` or `before`), reads the page older than it while one may exist.
+    # Exhausted says nothing newer matches; history ends where Before is absent.
+    FactsPage = typing.TypedDict("FactsPage", {
+        "items": "list[FactItem] | None",
+        "next": "str",
+        "before": "typing.NotRequired[str | None]",
+        "exhausted": "bool",
+    })
+
+    # FleetHoldBody is what the desk holds a workspace's fleet with: a why, or none.
+    FleetHoldBody = typing.TypedDict("FleetHoldBody", {
+        "why": "str",
+    })
+
+    # FleetHold is a workspace's fleet hold as it stands: held while Occurrence names one, with who
+    # holds it and why. Name is derived at read, so a renamed handle cannot stale a held banner.
+    FleetHold = typing.TypedDict("FleetHold", {
+        "held": "bool",
+        "holder": "typing.NotRequired[str]",
+        "name": "typing.NotRequired[str]",
+        "why": "typing.NotRequired[str]",
+        "held_at": "typing.NotRequired[str | None]",
+        "occurrence": "typing.NotRequired[str]",
+    })
+
+    # FleetHoldRelease is the desk letting a workspace's fleet go: whether this call released it,
+    # and how many bodies' held screens it replaced.
+    FleetHoldRelease = typing.TypedDict("FleetHoldRelease", {
+        "released": "bool",
+        "told": "int",
+    })
+
+    # ForemanBenchBody asks for one bench run of a route: the harness a model call runs through, and the
+    # model, as a model call names them.
+    ForemanBenchBody = typing.TypedDict("ForemanBenchBody", {
+        "harness": "str",
+        "model": "str",
+    })
+
+    # ForemanBenchAnswer is the run asked for, and whether this answer replays the first.
+    ForemanBenchAnswer = typing.TypedDict("ForemanBenchAnswer", {
+        "id": "str",
+        "status": "str",
+        "replayed": "bool",
+        "position": "int",
+    })
+
+    # ForemanRoute is a harness and the model it runs. Maker is whose model that is (MakerOf), named so
+    # the console draws its mark without parsing the model string; empty where none is known.
+    ForemanRoute = typing.TypedDict("ForemanRoute", {
+        "harness": "str",
+        "model": "str",
+        "effort": "typing.NotRequired[str]",
+        "maker": "typing.NotRequired[str]",
+    })
+
+    # ForemanStandingRoute adds the chosen route's current eligibility to its identity. Maker is whose
+    # model that is (MakerOf), named so the console draws its mark without parsing the model string.
+    ForemanStandingRoute = typing.TypedDict("ForemanStandingRoute", {
+        "harness": "str",
+        "model": "str",
+        "effort": "typing.NotRequired[str]",
+        "maker": "typing.NotRequired[str]",
+        "kind": "typing.Literal[\"managed\", \"fleet\"]",
+        "bench": "typing.Literal[\"passed\", \"failed\", \"none\"]",
+    })
+
+    # ForemanKey is safe model-key metadata; key material never crosses this wire.
+    ForemanKey = typing.TypedDict("ForemanKey", {
+        "provider": "str",
+        "state": "typing.Literal[\"present\", \"refused\", \"absent\"]",
+        "hint": "typing.NotRequired[str]",
+        "set_at": "typing.NotRequired[str | None]",
+        "vendor_status": "typing.NotRequired[str]",
+    })
+
+    # ForemanHealth is the foreman's health as its row reads: up until when, or down and why, and how
+    # many answers that were not an act it has counted in its window.
+    ForemanHealth = typing.TypedDict("ForemanHealth", {
+        "up": "bool",
+        "up_until": "typing.NotRequired[str | None]",
+        "down": "typing.NotRequired[typing.Literal[\"never-beat\", \"beat-lapsed\", \"no-route\", \"invalid-answers\", \"key-refused\", \"quota\", \"paced\", \"route-gone\", \"request-refused\"]]",
+        "paused_until": "typing.NotRequired[str | None]",
+        "down_why": "typing.NotRequired[str]",
+        "invalid_answers": "int",
+    })
+
+    # ForemanBench is one bench run: the route, when it was asked, placed and settled, and its score.
+    ForemanBench = typing.TypedDict("ForemanBench", {
+        "id": "str",
+        "route": "ForemanRoute",
+        "requested_at": "str",
+        "placed_at": "typing.NotRequired[str | None]",
+        "settled_at": "typing.NotRequired[str | None]",
+        "total": "int",
+        "matched": "int",
+        "invalid": "int",
+        "passed": "typing.NotRequired[bool | None]",
+    })
+
+    # ForemanInvocation is one invocation as the card's record holds it: the leg it was handed, the
+    # route it asked, and what came of its answer.
+    ForemanInvocation = typing.TypedDict("ForemanInvocation", {
+        "id": "str",
+        "card": "ForemanCard | None",
+        "source": "str",
+        "kind": "str",
+        "seen": "ForemanSeen",
+        "route": "ForemanRoute",
+        "state": "str",
+        "act": "typing.NotRequired[str]",
+        "why": "typing.NotRequired[str]",
+        "fields": "ForemanFields",
+        "outcome": "str",
+        "refused": "typing.NotRequired[ForemanRefused | None]",
+        "need": "typing.NotRequired[ForemanNeed | None]",
+        "seat": "typing.NotRequired[ForemanSeatCase | None]",
+        "rule": "typing.NotRequired[typing.Literal[\"relaunch-unstarted\"]]",
+        "at": "str",
+    })
+
+    ForemanCard = typing.TypedDict("ForemanCard", {
+        "id": "str",
+        "name": "str",
+    })
+
+    ForemanSeen = typing.TypedDict("ForemanSeen", {
+        "kind": "str",
+        "brief_bytes": "int",
+        "handed_by": "str",
+    })
+
+    ForemanRefused = typing.TypedDict("ForemanRefused", {
+        "check": "typing.Literal[\"answer-too-long\", \"answer-not-json\", \"answer-unknown-key\", \"answer-not-an-act\", \"foreman-fence-invalid\", \"foreman-act-unadmitted\", \"foreman-session-not-executing\", \"foreman-head-unpassed\", \"foreman-pull-not-the-cards\", \"foreman-act-unbudgeted\", \"foreman-key-invalid\", \"foreman-session-invalid\", \"foreman-head-invalid\", \"foreman-key-reused\", \"card-absent\", \"card-retired\", \"card-concluded\", \"leg-not-held\", \"call-unanswered\", \"foreman-calls-spent\"] | None",
+        "detail": "str",
+    })
+
+    ForemanFields = typing.TypedDict("ForemanFields", {
+        "step": "typing.NotRequired[str]",
+        "session": "typing.NotRequired[str]",
+        "red": "typing.NotRequired[ForemanRed | None]",
+        "escalation": "typing.NotRequired[ForemanEscalation | None]",
+    })
+
+    ForemanRed = typing.TypedDict("ForemanRed", {
+        "verdict": "str",
+        "guard": "str",
+        "run": "int",
+        "url": "typing.NotRequired[str]",
+        "card": "typing.NotRequired[str]",
+    })
+
+    ForemanEscalation = typing.TypedDict("ForemanEscalation", {
+        "blocked": "str",
+        "tried": "str",
+        "options": "list[NeedOptionDTO] | None",
+        "recommended": "str",
+    })
+
+    ForemanNeed = typing.TypedDict("ForemanNeed", {
+        "id": "str",
+        "state": "str",
+        "audience": "str",
+        "disposition": "typing.NotRequired[ForemanDisposition | None]",
+    })
+
+    ForemanDisposition = typing.TypedDict("ForemanDisposition", {
+        "kind": "str",
+        "reason": "str",
+        "by": "WorkActor",
+        "at": "str",
+    })
+
+    ForemanBudget = typing.TypedDict("ForemanBudget", {
+        "budget": "str",
+        "spent": "int",
+        "limit": "int",
+        "window_minutes": "int",
+        "resets_at": "str | None",
+    })
+
+    ForemanActivity = typing.TypedDict("ForemanActivity", {
+        "entries": "list[ForemanInvocation] | None",
+        "next": "typing.NotRequired[str]",
+    })
+
+    # ForemanStanding is where the workspace's foreman stands: its health, the route the bench chose
+    # (none when no route passes), its latest bench runs, newest first, and its latest invocations,
+    # newest first.
+    ForemanStanding = typing.TypedDict("ForemanStanding", {
+        "health": "ForemanHealth",
+        "key": "typing.NotRequired[ForemanKey | None]",
+        "route": "typing.NotRequired[ForemanStandingRoute | None]",
+        "benches": "list[ForemanBench] | None",
+        "invocations": "list[ForemanInvocation] | None",
+        "now": "ForemanNow",
+        "usage": "ForemanUsage",
+        "today": "ForemanToday",
+        "to_seat_open": "int",
+        "scope": "ForemanScope | None",
+    })
+
+    # ForemanScope is the cut by act on one route (seen.md D28): the acts the platform carries itself,
+    # and the cases it hands to the seat with why.
+    ForemanScope = typing.TypedDict("ForemanScope", {
+        "carries": "list[str] | None",
+        "seat": "list[ForemanSeatCase] | None",
+    })
+
+    # ForemanSeatCase is one case the foreman hands to the seat, and why.
+    ForemanSeatCase = typing.TypedDict("ForemanSeatCase", {
+        "case": "typing.Literal[\"wake\", \"interrupt\", \"relaunch\", \"classify-red\", \"drive-on-stuck\", \"credential\", \"migration-edit\", \"unbenched-signal\", \"relaunch-unstarted\"]",
+        "why": "typing.Literal[\"not-carried\", \"unreliable\", \"ruled\", \"unbenched\"]",
+    })
+
+    # ForemanNow is what the foreman is doing now, and the invocations still open.
+    ForemanNow = typing.TypedDict("ForemanNow", {
+        "state": "typing.Literal[\"calling\", \"sweeping\", \"idle\", \"paused\", \"down\"]",
+        "legs": "list[ForemanLeg] | None",
+    })
+
+    # ForemanLeg is one invocation still open: the card it is on, the exception it was handed, and
+    # since when.
+    ForemanLeg = typing.TypedDict("ForemanLeg", {
+        "invocation": "str",
+        "card": "ForemanCard",
+        "kind": "str",
+        "since": "str",
+    })
+
+    # ForemanUsage is what the workspace's key has answered.
+    ForemanUsage = typing.TypedDict("ForemanUsage", {
+        "month": "ForemanTokens",
+    })
+
+    # ForemanTokens sums the calls that reported their tokens, in the calendar month, UTC.
+    ForemanTokens = typing.TypedDict("ForemanTokens", {
+        "input_tokens": "int",
+        "output_tokens": "int",
+        "calls": "int",
+    })
+
+    # ForemanToday is the UTC day's invocations: acted on its own authority, gone to the seat, refused
+    # admission, counted by check, and answered with no act.
+    ForemanToday = typing.TypedDict("ForemanToday", {
+        "acted": "int",
+        "to_seat": "int",
+        "refused": "dict[str, int] | None",
+        "invalid": "int",
+    })
+
+    # ForemanInvocationList is one card's invocations, newest first to its latest fifty, as its drill
+    # reads them (D10): the card's own record of the foreman's decisions on it — ForemanStanding holds
+    # only the workspace's latest, so it cannot stand in for a card's own week.
+    ForemanInvocationList = typing.TypedDict("ForemanInvocationList", {
+        "entries": "list[ForemanInvocation] | None",
+        "budgets": "list[ForemanBudget] | None",
+    })
+
+    # ForgeLogin is the workspace's pinned login, Account, and its State here, with Why the failing
+    # step's words.
+    ForgeLogin = typing.TypedDict("ForgeLogin", {
+        "state": "str",
+        "account": "typing.NotRequired[str]",
+        "why": "typing.NotRequired[str]",
+    })
+
+    # GateRow is one commission, under the incumbent's wire names where it has them. By names the
+    # requesting session; Why is the commission's reason, or its result's; Findings counts the
+    # verdict's findings; Review is the published review's URL. A review names its PR, a critique its
+    # Branch and the Doc it judges.
+    GateRow = typing.TypedDict("GateRow", {
+        "id": "str",
+        "kind": "str",
+        "repo": "str",
+        "pr": "int | None",
+        "branch": "str | None",
+        "doc": "str | None",
+        "round": "int",
+        "cap": "int",
+        "final": "bool",
+        "tier": "str",
+        "access": "str",
+        "harness": "str",
+        "sha": "str",
+        "base": "str",
+        "by": "str",
+        "card": "GateCard | None",
+        "commissioned_at": "str",
+        "phase": "str",
+        "why": "str | None",
+        "verdict": "str | None",
+        "findings": "int",
+        "findings_open": "int",
+        "handed_on": "int",
+        "ended_at": "str | None",
+        "review": "str | None",
+        "reviewer": "GateReviewer | None",
+        "run": "GateRun | None",
+        "passed_over": "typing.NotRequired[dict[str, list[str] | None]]",
+        "waiting": "typing.NotRequired[str | None]",
+        "priority": "typing.NotRequired[str]",
+        "ahead": "typing.NotRequired[int | None]",
+        "floor": "typing.NotRequired[GateFloor | None]",
+    })
+
+    # GateFloor is where a round's floor came from: its author's ask ("requested"), a tier it named
+    # ("legacy"), the rung its series kept ("series"), its card's triage or retier ("triage",
+    # "retier"), or the floor the seat, the owner or a goal's steward set on its series ("seat", #9789,
+    # #9792). Reason is the ask's or the setting's; By says who set a series' floor.
+    GateFloor = typing.TypedDict("GateFloor", {
+        "source": "str",
+        "reason": "typing.NotRequired[str | None]",
+        "by": "typing.NotRequired[str | None]",
+    })
+
+    # GateCard is a commission's card by its id and its name now.
+    GateCard = typing.TypedDict("GateCard", {
+        "id": "str",
+        "name": "str",
+    })
+
+    # GateReviewer is who the commission's attempt was given to: the route and effort it was offered
+    # with, and, once judged, the model its receipt observed.
+    GateReviewer = typing.TypedDict("GateReviewer", {
+        "vendor": "str",
+        "account": "str",
+        "route": "str | None",
+        "effort": "str | None",
+        "model": "str | None",
+        "model_source": "str | None",
+        "maker": "typing.NotRequired[str]",
+        "rarity": "str | None",
+        "deeper": "typing.NotRequired[bool]",
+        "reused": "typing.NotRequired[bool]",
+    })
+
+    # GateRun is the current attempt's run, open or ended (go-run-record-design.md §3.4): its offer's
+    # timeline and outcome, the machine it went to, what that machine last signed of it, and what it
+    # measured once it ended. Measures are the machine's word.
+    GateRun = typing.TypedDict("GateRun", {
+        "offered_at": "str",
+        "delivered_at": "str | None",
+        "deadline_at": "str",
+        "settled_at": "str | None",
+        "outcome": "str | None",
+        "lost_why": "typing.NotRequired[str | None]",
+        "machine": "str | None",
+        "host": "typing.NotRequired[str]",
+        "cli": "str | None",
+        "phase": "str | None",
+        "started_at": "str | None",
+        "last_sign_at": "str | None",
+        "seconds": "int | None",
+        "first_output_seconds": "int | None",
+        "preparation": "list[GatePrepStep] | None",
+        "tokens": "GateTokens | None",
+    })
+
+    # GatePrepStep is one step of a run's preparation on its machine, between delivery and its judge's
+    # start (#7762), in the order the machine took it.
+    GatePrepStep = typing.TypedDict("GatePrepStep", {
+        "step": "str",
+        "seconds": "float",
+    })
+
+    # GateTokens are a run's tokens by class, under the basis its harness counts them on.
+    GateTokens = typing.TypedDict("GateTokens", {
+        "basis": "str | None",
+        "input": "int | None",
+        "output": "int | None",
+        "reasoning": "int | None",
+        "cache_read": "int | None",
+        "cache_write": "int | None",
+    })
+
+    # GateList answers GET /gates, newest commission first; Next asks for the page after it.
+    GateList = typing.TypedDict("GateList", {
+        "items": "list[GateRow] | None",
+        "next": "typing.NotRequired[str]",
+    })
+
+    # GateRead answers GET /gates/{gate}: the row, its result once there is one, and every attempt
+    # it was offered to, oldest first.
+    GateRead = typing.TypedDict("GateRead", {
+        "id": "str",
+        "kind": "str",
+        "repo": "str",
+        "pr": "int | None",
+        "branch": "str | None",
+        "doc": "str | None",
+        "round": "int",
+        "cap": "int",
+        "final": "bool",
+        "tier": "str",
+        "access": "str",
+        "harness": "str",
+        "sha": "str",
+        "base": "str",
+        "by": "str",
+        "card": "GateCard | None",
+        "commissioned_at": "str",
+        "phase": "str",
+        "why": "str | None",
+        "verdict": "str | None",
+        "findings": "int",
+        "findings_open": "int",
+        "handed_on": "int",
+        "ended_at": "str | None",
+        "review": "str | None",
+        "reviewer": "GateReviewer | None",
+        "run": "GateRun | None",
+        "passed_over": "typing.NotRequired[dict[str, list[str] | None]]",
+        "waiting": "typing.NotRequired[str | None]",
+        "priority": "typing.NotRequired[str]",
+        "ahead": "typing.NotRequired[int | None]",
+        "floor": "typing.NotRequired[GateFloor | None]",
+        "result": "GateResult | None",
+        "attempts": "list[GateAttempt] | None",
+    })
+
+    # GateAttempt is one judge the commission was offered to: who and where, its run, the persona it
+    # judged with, and why it was declined where it was.
+    GateAttempt = typing.TypedDict("GateAttempt", {
+        "vendor": "str",
+        "account": "str",
+        "route": "str | None",
+        "effort": "str | None",
+        "model": "str | None",
+        "run": "GateRun | None",
+        "persona": "GatePersona | None",
+        "declined": "GateDeclined | None",
+        "lost_at": "str | None",
+        "refusals": "list[str] | None",
+    })
+
+    # GatePersona is where a judge's lens came from: the project's, at its path, or the bundled one.
+    GatePersona = typing.TypedDict("GatePersona", {
+        "source": "str | None",
+        "path": "str | None",
+        "sha": "str | None",
+    })
+
+    # GateDeclined is why a judge's attempt did not judge the commission, and the class of its failure.
+    GateDeclined = typing.TypedDict("GateDeclined", {
+        "reason": "str",
+        "class": "str | None",
+        "at": "str",
+    })
+
+    # GateResult is what the judge's receipt settled: a verdict with its findings, or unresolved with
+    # its reason. Declared is the verdict the judge gave where its findings derive another.
+    GateResult = typing.TypedDict("GateResult", {
+        "state": "str",
+        "verdict": "str | None",
+        "declared": "str | None",
+        "model": "str | None",
+        "reason": "str | None",
+        "summary": "str | None",
+        "findings": "list[GateFinding] | None",
+    })
+
+    GateFinding = typing.TypedDict("GateFinding", {
+        "id": "str",
+        "severity": "str",
+        "file": "str",
+        "line": "str",
+        "claim": "str",
+        "status": "str",
+    })
+
+    # GateStats answers GET /gates/stats: the open commissions by phase and by priority — the live
+    # card priority each is offered by (#6850) — and, over each window, the throughput and per-vendor
+    # run facts the incumbent's panel reads. Hosts are this workspace's gate hosts; work sizes are
+    # what a Go run does not report, so their counts are 0 and their medians nil.
+    GateStats = typing.TypedDict("GateStats", {
+        "open": "dict[str, int] | None",
+        "open_by_priority": "dict[str, int] | None",
+        "hosts": "list[GateHost] | None",
+        "windows": "dict[str, GateWindow] | None",
+    })
+
+    # GateHost is a machine of this workspace that runs gates, by the name its runs' machine is read by,
+    # with the gate limit admission holds it to, absent where the team holds no live login there, and
+    # the gate runs held on it now, of any team. Host is its place
+    # (settings.HostPlace), the id its settings are read at.
+    GateHost = typing.TypedDict("GateHost", {
+        "machine_id": "str",
+        "host": "str",
+        "gate_host_limit": "int | None",
+        "gate_runs": "int",
+    })
+
+    # GateWindow is one window of the stats: what was commissioned in it, how the commissions that
+    # ended in it ended, and the timings and per-vendor facts over those ends.
+    GateWindow = typing.TypedDict("GateWindow", {
+        "commissioned": "int",
+        "verdict": "int",
+        "refused": "int",
+        "unresolved": "int",
+        "cancelled": "int",
+        "handed_on": "int",
+        "median_seconds_to_first_offer": "float | None",
+        "median_seconds_to_verdict": "float | None",
+        "vendors": "dict[str, GateVendor] | None",
+    })
+
+    # GateVendor is one vendor's ends within a stats window.
+    GateVendor = typing.TypedDict("GateVendor", {
+        "verdicts": "int",
+        "timeouts": "int",
+        "failures": "int",
+        "median_run_seconds": "float | None",
+        "p90_run_seconds": "float | None",
+        "max_run_seconds": "float | None",
+        "work_size": "GateWorkSize",
+    })
+
+    # GateWorkSize is how much the runs carried, which a Go run does not report.
+    GateWorkSize = typing.TypedDict("GateWorkSize", {
+        "review": "GateWorkSizeReview",
+        "critic": "GateWorkSizeCritic",
+    })
+
+    GateWorkSizeReview = typing.TypedDict("GateWorkSizeReview", {
+        "count": "int",
+        "median_files": "float | None",
+        "median_text_lines": "float | None",
+    })
+
+    GateWorkSizeCritic = typing.TypedDict("GateWorkSizeCritic", {
+        "count": "int",
+        "median_bytes": "float | None",
+    })
+
+    # GateAnalysis answers GET /gates/analysis: the ends of a window, per vendor and route, per
+    # machine, and per series the round that first passed.
+    GateAnalysis = typing.TypedDict("GateAnalysis", {
+        "window": "str",
+        "kind": "str",
+        "since": "str | None",
+        "routes": "list[GateRouteStats] | None",
+        "machines": "list[GateMachine] | None",
+        "series": "GateSeriesStats",
+    })
+
+    # GateRouteStats is one vendor and route's ends in the window: its verdicts and how they passed,
+    # its ends without a verdict, its queue wait and run seconds, and its findings per verdict.
+    GateRouteStats = typing.TypedDict("GateRouteStats", {
+        "vendor": "str",
+        "route": "str",
+        "models": "list[str] | None",
+        "efforts": "list[str] | None",
+        "verdicts": "int",
+        "passed": "int",
+        "started_failed": "int",
+        "timed_out": "int",
+        "busy": "int",
+        "indeterminate": "int",
+        "wait": "GateSpread",
+        "run": "GateSpread",
+        "findings_per_verdict": "float | None",
+    })
+
+    # GateMachine is one machine's ends in the window, by the host its attempts ran on.
+    GateMachine = typing.TypedDict("GateMachine", {
+        "machine_id": "str | None",
+        "vendors": "list[str] | None",
+        "verdicts": "int",
+        "passed": "int",
+        "started_failed": "int",
+        "timed_out": "int",
+        "busy": "int",
+        "indeterminate": "int",
+        "run": "GateSpread",
+    })
+
+    # GateSeriesStats is the window's series whose pass fell in it: the round each first passed at.
+    GateSeriesStats = typing.TypedDict("GateSeriesStats", {
+        "passed": "int",
+        "rounds": "GateRounds",
+        "longest": "list[GateSeriesRun] | None",
+    })
+
+    GateRounds = typing.TypedDict("GateRounds", {
+        "median": "float | None",
+        "p90": "float | None",
+        "max": "int | None",
+    })
+
+    GateSeriesRun = typing.TypedDict("GateSeriesRun", {
+        "repo": "str",
+        "pr": "int",
+        "doc": "str | None",
+        "rounds": "int",
+        "cap": "int",
+    })
+
+    # GateSpread is a sample of seconds: how many, their median and their p90, nearest rank.
+    GateSpread = typing.TypedDict("GateSpread", {
+        "n": "int",
+        "median": "float | None",
+        "p90": "float | None",
+    })
+
+    # GateBenches answers GET /gates/benches: the parts of the workspace's judges benched — standing,
+    # and those whose window passed while their streak stands (#9815) — each with the evidence that
+    # decided its charge (#9817), the platform's own failures by refusal code, which charge no judge,
+    # and the shadow, what a bench that reordered would have done (go-gate-failure-attribution-design.md
+    # §3, §4; the charge by evidence, #9817).
+    GateBenches = typing.TypedDict("GateBenches", {
+        "benches": "list[GateBench] | None",
+        "platform": "list[GateCount] | None",
+        "shadow": "GateBenchShadow",
+    })
+
+    # GateBench is one benched part: its dimension and key as a lift names them, when its bench ends,
+    # the classes of the strikes that benched it, and the evidence that decided the charge — what the
+    # desk shows beside the strikes. An until in the past is a bench whose window has passed while its
+    # streak stands: the next strike re-benches the part, until a verdict resets the streak (#9815).
+    GateBench = typing.TypedDict("GateBench", {
+        "dimension": "str",
+        "key": "str",
+        "until": "str",
+        "strikes": "int",
+        "classes": "list[str] | None",
+        "evidence": "str",
+    })
+
+    # GateCount is a count under a name.
+    GateCount = typing.TypedDict("GateCount", {
+        "name": "str",
+        "count": "int",
+    })
+
+    # GateBenchShadow is what the bench does not do: the parts one unreset strike would order behind their
+    # peers, and how many deadline declines the window holds — charges the limit's ladder or the cap still
+    # owes a part, below the cap none at all (#9817).
+    GateBenchShadow = typing.TypedDict("GateBenchShadow", {
+        "would_reorder": "list[str] | None",
+        "timeouts_widened": "int",
+    })
+
+    # HostShare is the body of POST /api/v1/hosts/{host}/co-owners: the host's owner shares the machine
+    # with a GitHub account, by its numeric id and the login the console resolved it to (doc 218 §5.2).
+    HostShare = typing.TypedDict("HostShare", {
+        "github_id": "int",
+        "login": "str",
+    })
+
+    # HostCoOwner is one open share of a host: the login it names, the subject's own once they signed
+    # in, and whether they have. A share's answer is the share as it stands.
+    HostCoOwner = typing.TypedDict("HostCoOwner", {
+        "id": "str",
+        "login": "str",
+        "bound": "bool",
+    })
+
+    # HostCoOwners is every open share of a host, read by its owner alone.
+    HostCoOwners = typing.TypedDict("HostCoOwners", {
+        "co_owners": "list[HostCoOwner] | None",
+    })
+
+    # HostUnshareAnswer is the answer to DELETE /api/v1/hosts/{host}/co-owners/{id}.
+    HostUnshareAnswer = typing.TypedDict("HostUnshareAnswer", {
+        "id": "str",
+        "revoked": "bool",
+    })
+
+    # HostPlacement is one placement of a host, open or leaving, in whichever team it stands (doc 218 §8):
+    # its workspace by repository and address as the console names workspaces, its team's name, what it
+    # rests on, its state, and when the host's owner asked for the machine back.
+    HostPlacement = typing.TypedDict("HostPlacement", {
+        "id": "str",
+        "team": "str",
+        "team_name": "str",
+        "workspace": "str",
+        "repo": "str",
+        "address": "str",
+        "basis": "str",
+        "state": "str",
+        "take_back_asked_at": "typing.NotRequired[str | None]",
+    })
+
+    # HostPlacements is GET /api/v1/hosts/{host}/placements: where the host serves. Its owner reads every
+    # placement; a person it is shared with, those they placed (§5.3).
+    HostPlacements = typing.TypedDict("HostPlacements", {
+        "placements": "list[HostPlacement] | None",
+    })
+
+    # HostTakenBack is the answer to POST /api/v1/hosts/{host}/placements/{id}/take-back: the host's owner
+    # asked for the machine back from a placement of it in any team. State is asked until that team's
+    # drain takes it back, and the placement's own state once it is leaving or has ended.
+    HostTakenBack = typing.TypedDict("HostTakenBack", {
+        "placement": "str",
+        "state": "str",
+    })
+
+    # InterventionBody records an act no platform verb saw, fenced by the seat's generation.
+    # The authenticated carrier supplies the actor, never this body.
+    InterventionBody = typing.TypedDict("InterventionBody", {
+        "card": "str",
+        "cause": "str",
+        "why": "str",
+        "generation": "int",
+    })
+
+    # InterventionAnswer acknowledges the first recording or its replay.
+    InterventionAnswer = typing.TypedDict("InterventionAnswer", {
+        "card": "str",
+        "recorded": "bool",
+        "replayed": "bool",
+    })
+
+    # InterventionActor is the authenticated subject or seated session, not prose attribution.
+    InterventionActor = typing.TypedDict("InterventionActor", {
+        "kind": "str",
+        "id": "str",
+    })
+
+    # InterventionRecord is one non-decision act from the workspace's ledger.
+    InterventionRecord = typing.TypedDict("InterventionRecord", {
+        "card": "str",
+        "actor": "InterventionActor",
+        "act": "str",
+        "cause": "str",
+        "why": "str",
+        "at": "str",
+        "action_id": "typing.NotRequired[str | None]",
+    })
+
+    # InterventionMeasures exposes the facts presently sourced for D17. The rate is null without a
+    # denominator. Decisions, release timing, touchless rate, escalations and foreman cost are not yet
+    # sourced; their absence is not a measured zero.
+    InterventionMeasures = typing.TypedDict("InterventionMeasures", {
+        "since": "str",
+        "until": "str",
+        "interventions": "int",
+        "merged_pull_requests": "int",
+        "by_cause": "dict[str, int] | None",
+        "per_merged_pull_request": "float | None",
+    })
+
+    # InterventionList is the owner-pulled ledger and its measures for a requested window.
+    InterventionList = typing.TypedDict("InterventionList", {
+        "interventions": "list[InterventionRecord] | None",
+        "measures": "InterventionMeasures",
+    })
+
+    # KeepBody is the seat keeping a session idle on purpose, because it expects work in that
+    # session's territory soon: why, and until when, as an RFC 3339 time or a duration from now ("45m",
+    # "2h"). A keep has no ceiling; a long one is the brain's call, seen with its reason.
+    KeepBody = typing.TypedDict("KeepBody", {
+        "to": "str",
+        "until": "typing.NotRequired[str]",
+        "reason": "str",
+    })
+
+    # UnkeepBody is the seat clearing its keep on a session.
+    UnkeepBody = typing.TypedDict("UnkeepBody", {
+        "to": "str",
+    })
+
+    # KeepAnswer is the keep a keep or an unkeep settled on: kept or unkept, with its reason and until.
+    KeepAnswer = typing.TypedDict("KeepAnswer", {
+        "id": "str",
+        "session": "str",
+        "status": "str",
+        "reason": "str",
+        "until": "str",
+        "replayed": "bool",
+    })
+
+    KnowledgeUnit = typing.TypedDict("KnowledgeUnit", {
+        "kind": "str",
+        "id": "str",
+        "scope": "list[str] | None",
+        "status": "str",
+        "source": "list[str] | None",
+        "superseded_by": "typing.NotRequired[str]",
+        "path": "str",
+        "title": "typing.NotRequired[str]",
+        "blob": "str | None",
+        "at": "str | None",
+        "utc": "str | None",
+    })
+
+    KnowledgeSource = typing.TypedDict("KnowledgeSource", {
+        "repo": "str | None",
+        "index": "str | None",
+        "commit": "str | None",
+        "synced_at": "str | None",
+        "how": "str | None",
+    })
+
+    KnowledgeDrift = typing.TypedDict("KnowledgeDrift", {
+        "since": "str",
+        "commit": "str",
+        "reason": "str",
+    })
+
+    KnowledgeUnits = typing.TypedDict("KnowledgeUnits", {
+        "items": "list[KnowledgeUnit] | None",
+        "source": "KnowledgeSource",
+        "stale": "bool",
+        "drift": "KnowledgeDrift | None",
+    })
+
+    # KnowledgeSyncState answers GET /knowledge/sync: where the workspace's knowledge stands against the
+    # repository it follows. Behind is true while the mirror has verified a commit the knowledge has not
+    # applied; Mirror says how far the fetch got, Applied what the knowledge holds, and Drift why a sync
+    # that saw the verified commit did not apply it.
+    KnowledgeSyncState = typing.TypedDict("KnowledgeSyncState", {
+        "repo": "str",
+        "path": "str",
+        "behind": "bool",
+        "mirror": "KnowledgeMirror | None",
+        "applied": "str | None",
+        "seen": "str | None",
+        "applied_at": "str | None",
+        "drift": "KnowledgeDrift | None",
+    })
+
+    # KnowledgeMirror is the team's mirror of the repository: the commit it last verified, the tip the
+    # last forge read observed, when it last tried a fetch, how that went, and whether a fetch is wanted.
+    KnowledgeMirror = typing.TypedDict("KnowledgeMirror", {
+        "verified": "str | None",
+        "verified_at": "str | None",
+        "observed": "str | None",
+        "attempted_at": "str | None",
+        "failure": "str | None",
+        "wanted": "bool",
+    })
+
+    KnowledgeSyncBody = typing.TypedDict("KnowledgeSyncBody", {})
+
+    KnowledgeSyncAnswer = typing.TypedDict("KnowledgeSyncAnswer", {
+        "sync": "str",
+        "result": "str",
+        "commit": "str | None",
+        "changes": "typing.NotRequired[int | None]",
+        "reason": "typing.NotRequired[str]",
+    })
+
+    # KnowledgeContracts answers GET /knowledge/contracts: each contract with how many commits to its code
+    # its document is behind, and how many documents the index does not reach, as the sync measured them
+    # at its commit. It is the incumbent's documentation read, console/src/desk/board.ts's `Knowledge`.
+    KnowledgeContracts = typing.TypedDict("KnowledgeContracts", {
+        "contracts": "list[KnowledgeContract] | None",
+        "orphaned": "int",
+        "source": "KnowledgeSource",
+    })
+
+    # KnowledgeContract is one contract: its document, the one lane every path of its code is in, if any,
+    # and its commits behind.
+    KnowledgeContract = typing.TypedDict("KnowledgeContract", {
+        "path": "str",
+        "lane": "str | None",
+        "behind": "int",
+    })
+
+    # KnowledgeBrief answers GET /knowledge/brief (go-el6c-briefs-design.md D3): what a brief for the
+    # paths, and the branch's own diff, carries at the applied commit. Partial says a branch's diff or
+    # the ownership table could not be read, so contracts and records may be missing.
+    KnowledgeBrief = typing.TypedDict("KnowledgeBrief", {
+        "paths": "list[str] | None",
+        "every": "list[KnowledgeUnit] | None",
+        "units": "list[KnowledgeUnit] | None",
+        "contracts": "list[KnowledgeBriefContract] | None",
+        "records": "list[KnowledgeBriefRecord] | None",
+        "source": "KnowledgeSource",
+        "stale": "bool",
+        "drift": "KnowledgeDrift | None",
+        "partial": "bool",
+    })
+
+    # KnowledgeBriefContract is a shared surface's document and the code it is the contract for.
+    KnowledgeBriefContract = typing.TypedDict("KnowledgeBriefContract", {
+        "path": "str",
+        "code": "list[str] | None",
+    })
+
+    # KnowledgeBriefRecord is a track's document a brief carries.
+    KnowledgeBriefRecord = typing.TypedDict("KnowledgeBriefRecord", {
+        "path": "str",
+        "track": "str",
+    })
+
+    # LaunchSiblingReport is what became of one of the workspace's other sources a launch offered its
+    # worker (#11130): the folder it was cloned into, read-only, or the reason it was not, as one of the
+    # SiblingReason codes. Why is the machine's own words for its log and record; a brief never carries
+    # them.
+    LaunchSiblingReport = typing.TypedDict("LaunchSiblingReport", {
+        "repo": "str",
+        "path": "typing.NotRequired[str]",
+        "reason": "typing.NotRequired[str]",
+        "why": "typing.NotRequired[str]",
+    })
+
+    # LaunchBody is the seat's launch: a model or floor to place, with an optional harness override,
+    # where when it names a machine or an account, and why. Go requires what the agent cannot start without.
+    LaunchBody = typing.TypedDict("LaunchBody", {
+        "harness": "typing.NotRequired[str]",
+        "machine": "typing.NotRequired[str | None]",
+        "machine_name": "typing.NotRequired[str]",
+        "vendor": "typing.NotRequired[str]",
+        "account": "typing.NotRequired[str]",
+        "model": "typing.NotRequired[str]",
+        "floor": "typing.NotRequired[str]",
+        "thinking": "typing.NotRequired[str]",
+        "effort": "typing.NotRequired[str]",
+        "window": "typing.NotRequired[bool]",
+        "fast": "typing.NotRequired[bool]",
+        "reason": "str",
+        "brief": "typing.NotRequired[str]",
+        "card": "typing.NotRequired[str]",
+        "resolves": "typing.NotRequired[IssueRef | None]",
+        "notify": "typing.NotRequired[str]",
+        "checkpoint": "typing.NotRequired[str]",
+    })
+
+    # LaunchWithdrawal withdraws a launch still waiting. It names nothing: the launch is the route's.
+    LaunchWithdrawal = typing.TypedDict("LaunchWithdrawal", {})
+
+    # LaunchAnswer is the launch recorded and its request's state: admitted, its offer on its way to a
+    # machine, or waiting with the reason no machine took it yet.
+    LaunchAnswer = typing.TypedDict("LaunchAnswer", {
+        "id": "str",
+        "request": "str",
+        "state": "str",
+        "reason": "typing.NotRequired[str]",
+        "how": "typing.NotRequired[str]",
+        "barred": "typing.NotRequired[list[str] | None]",
+        "account": "typing.NotRequired[LaunchAccount | None]",
+        "outcome": "str | None",
+        "refused": "str | None",
+        "replayed": "bool",
+        "reclaimable": "typing.NotRequired[list[ReclaimableSession] | None]",
+        "remedy": "typing.NotRequired[str]",
+        "host_overloaded": "typing.NotRequired[HostOverloaded | None]",
+        "preferred_harness": "typing.NotRequired[LaunchPreferred | None]",
+    })
+
+    # LaunchPreferred is a placed machine's stated harness for the winning account's vendor, which a
+    # launch that named another one still runs: the brain hears it so it can leave the harness out next
+    # time and let placement choose.
+    LaunchPreferred = typing.TypedDict("LaunchPreferred", {
+        "harness": "str",
+        "machine": "str",
+        "vendor": "str",
+    })
+
+    # LaunchRead is one launch as the brain reads it: its answer, why each vendor was passed over at its
+    # last decision, each machine it was offered to, and the session it started.
+    LaunchRead = typing.TypedDict("LaunchRead", {
+        "id": "str",
+        "request": "str",
+        "state": "str",
+        "reason": "typing.NotRequired[str]",
+        "how": "typing.NotRequired[str]",
+        "barred": "typing.NotRequired[list[str] | None]",
+        "account": "typing.NotRequired[LaunchAccount | None]",
+        "outcome": "str | None",
+        "refused": "str | None",
+        "replayed": "bool",
+        "reclaimable": "typing.NotRequired[list[ReclaimableSession] | None]",
+        "remedy": "typing.NotRequired[str]",
+        "host_overloaded": "typing.NotRequired[HostOverloaded | None]",
+        "preferred_harness": "typing.NotRequired[LaunchPreferred | None]",
+        "passed_over": "dict[str, list[str] | None] | None",
+        "attempts": "list[LaunchAttempt] | None",
+        "session": "str | None",
+        "summary": "str | None",
+    })
+
+    # LaunchAttempt is one offer of a launch: the machine, by the name it reported or else its hardware,
+    # how the offer stands, what its agent answered once it did and why it refused, and what it was
+    # offered to start: the vendor and account it spends, the account's team number where it has one, and
+    # the harness, model and effort, each null where it named none. HarnessWhy is the placement's fixed
+    # words for why a fallback did not start the vendor's own harness, never the machine's free census
+    # text, and null once the placement journal no longer holds the attempt's admission (#10509). Offered, Delivered and Settled are when the offer was made, taken by its machine and answered
+    # or ended.
+    LaunchAttempt = typing.TypedDict("LaunchAttempt", {
+        "machine": "str",
+        "state": "str",
+        "outcome": "str | None",
+        "refused": "str | None",
+        "vendor": "str",
+        "account": "str",
+        "account_number": "int | None",
+        "team_owner_label": "str | None",
+        "harness": "str | None",
+        "harness_why": "str | None",
+        "model": "str | None",
+        "effort": "str | None",
+        "offered": "str | None",
+        "delivered": "str | None",
+        "settled": "str | None",
+    })
+
+    # HostOverloaded is a host's measured load as its placement judged it overloaded: its one- and
+    # five-minute loads over its logical cores — the higher of the two judged it, so a burst shows as
+    # the one-minute figure — and the share of its memory in use; a figure the host did not report
+    # fresh, or a record from before the one-minute load was judged, is absent.
+    HostOverloaded = typing.TypedDict("HostOverloaded", {
+        "load_one": "typing.NotRequired[float | None]",
+        "load_five": "typing.NotRequired[float | None]",
+        "logical_cores": "typing.NotRequired[int | None]",
+        "memory_used": "typing.NotRequired[float | None]",
+    })
+
+    # ReclaimableSession is a session a waiting launch names, with its standing.
+    ReclaimableSession = typing.TypedDict("ReclaimableSession", {
+        "name": "str",
+        "standing": "SessionStanding",
+    })
+
+    # LaunchAccount is a numbered account: the vendor's own id, the number the team gave it, and the
+    # member who brought it.
+    LaunchAccount = typing.TypedDict("LaunchAccount", {
+        "vendor": "str",
+        "number": "int",
+        "account_id": "str",
+        "brought_by": "str",
+        "team_owner_label": "str | None",
+    })
+
+    # LaunchOffer is how the offered launch starts its harness, as the seat asked.
+    LaunchOffer = typing.TypedDict("LaunchOffer", {
+        "model": "typing.NotRequired[str]",
+        "thinking": "typing.NotRequired[str]",
+        "effort": "typing.NotRequired[str]",
+        "window": "typing.NotRequired[bool]",
+        "prove_model": "typing.NotRequired[list[str] | None]",
+        "forge": "typing.NotRequired[str]",
+        "card": "typing.NotRequired[str]",
+        "repo": "typing.NotRequired[str]",
+        "repo_id": "typing.NotRequired[int]",
+        "default_branch": "typing.NotRequired[str]",
+        "served": "typing.NotRequired[bool]",
+        "siblings": "typing.NotRequired[list[LaunchSibling] | None]",
+        "unread_siblings": "typing.NotRequired[list[str] | None]",
+        "omitted_siblings": "typing.NotRequired[list[str] | None]",
+    })
+
+    # LaunchSibling is one of the workspace's other sources a launch's offer names: its name now, GitHub's
+    # pinned id, by which a clone token for it is minted, and its default branch as its mirror last read
+    # it, none before a read.
+    LaunchSibling = typing.TypedDict("LaunchSibling", {
+        "repo": "str",
+        "repo_id": "int",
+        "default_branch": "typing.NotRequired[str]",
+    })
+
+    # WaitingLaunches answers the waiting launches a reader may see, in the order the recheck takes
+    # them (#6604).
+    WaitingLaunches = typing.TypedDict("WaitingLaunches", {
+        "items": "list[WaitingLaunch] | None",
+    })
+
+    # WaitingLaunch is one launch still waiting: what the seat asked for, why it waits, its place
+    # among the team's waiting launches, and the machines whose room it waits for.
+    WaitingLaunch = typing.TypedDict("WaitingLaunch", {
+        "id": "str",
+        "workspace": "WaitingWorkspace",
+        "harness": "str",
+        "model": "str | None",
+        "floor": "str | None",
+        "card": "str | None",
+        "reason": "str",
+        "machine": "str | None",
+        "host": "typing.NotRequired[str]",
+        "pool_box": "typing.NotRequired[bool]",
+        "account": "typing.NotRequired[LaunchAccount | None]",
+        "since": "str",
+        "recheck_at": "str | None",
+        "place": "int",
+        "priority": "str",
+        "decided_at": "str | None",
+        "hosts": "list[WaitingHost] | None",
+    })
+
+    # WaitingWorkspace is the workspace a waiting launch belongs to.
+    WaitingWorkspace = typing.TypedDict("WaitingWorkspace", {
+        "id": "str",
+        "name": "str",
+    })
+
+    # WaitingHost is a machine a waiting launch's last decision passed over for want of room there.
+    # Limit and Used are its worker headroom now, absent when Headroom says why they cannot be told.
+    # Sessions are the team's sessions on it the reader may name; Elsewhere counts those in workspaces
+    # the reader may not; Unnamed estimates the workers its census counts that no session of the team
+    # accounts for, which are never named.
+    WaitingHost = typing.TypedDict("WaitingHost", {
+        "machine": "str",
+        "host": "typing.NotRequired[str]",
+        "pool_box": "typing.NotRequired[bool]",
+        "reason": "str",
+        "limit": "int | None",
+        "used": "int | None",
+        "headroom": "typing.NotRequired[str]",
+        "sessions": "list[HoldingSession] | None",
+        "elsewhere": "int",
+        "unnamed": "int",
+    })
+
+    # HoldingSession is an enrolled session on a machine a launch waits for.
+    HoldingSession = typing.TypedDict("HoldingSession", {
+        "name": "str",
+        "workspace": "str",
+    })
+
+    # EndedLaunches answers the launches that ended without starting a session, the latest first, a
+    # page at a time: Next, when set, is the `before` that reads the page after it (#6687).
+    EndedLaunches = typing.TypedDict("EndedLaunches", {
+        "items": "list[EndedLaunch] | None",
+        "next": "typing.NotRequired[int | None]",
+    })
+
+    # EndedLaunch is one launch that ended without starting a session: what the seat asked for, when
+    # and how it ended, and the reason its machine gave when one refused it.
+    EndedLaunch = typing.TypedDict("EndedLaunch", {
+        "id": "str",
+        "harness": "str",
+        "model": "str | None",
+        "floor": "str | None",
+        "card": "str | None",
+        "reason": "str",
+        "machine": "str | None",
+        "ended": "str",
+        "cause": "str",
+        "how": "str",
+        "refused": "str | None",
+        "barred": "typing.NotRequired[list[str] | None]",
+    })
+
+    # MachineAccountMoveBinding is what both the door and the receiving agent name a move by: the move
+    # id, the account that moves, the two machines, and the target's public key. The target recomputes
+    # it from what it was told and its own identity; a mismatch fails authentication.
+    MachineAccountMoveBinding = typing.TypedDict("MachineAccountMoveBinding", {
+        "move": "str",
+        "source": "str",
+        "target": "str",
+        "account": "str",
+        "target_key": "str",
+    })
+
+    # MachineAccountExportBody is what the door offers a source machine: the binding of the move whose
+    # account it holds, and the move's deadline as the action's own.
+    MachineAccountExportBody = typing.TypedDict("MachineAccountExportBody", {
+        "move": "str",
+        "source": "str",
+        "target": "str",
+        "account": "str",
+        "target_key": "str",
+    })
+
+    # MachineAccountExportAnswer is a source machine's answer: the account's profile, packed as a tar
+    # and sealed under the target's key. A refusal is the answer's own status, never a blob.
+    MachineAccountExportAnswer = typing.TypedDict("MachineAccountExportAnswer", {
+        "status": "str",
+        "blob": "typing.NotRequired[str]",
+        "size": "typing.NotRequired[int]",
+    })
+
+    # MachineAccountReceiveBody is what the door offers a target machine: the binding, and the sealed
+    # profile the source answered.
+    MachineAccountReceiveBody = typing.TypedDict("MachineAccountReceiveBody", {
+        "move": "str",
+        "source": "str",
+        "target": "str",
+        "account": "str",
+        "target_key": "str",
+        "blob": "str",
+    })
+
+    # MachineAccountReceiveAnswer is a target machine's answer: the profile installed and its key
+    # account verified equal to the move's, or `present` where it already reports the account.
+    MachineAccountReceiveAnswer = typing.TypedDict("MachineAccountReceiveAnswer", {
+        "status": "str",
+    })
+
+    # AccountMove is an account's owner asking for a copy of it on a machine. The door picks the source. One naming its login
+    # is a request of one, read and cancelled as an AccountCopyAsk's.
+    AccountMove = typing.TypedDict("AccountMove", {
+        "vendor": "str",
+        "account_id": "str",
+        "host": "str",
+        "os_login": "typing.NotRequired[str]",
+        "fingerprint": "typing.NotRequired[str]",
+        "trusts": "typing.NotRequired[bool]",
+    })
+
+    # AccountCopyAsk is an account's owner asking for a copy of it on several machine logins at once. Each is judged alone,
+    # as an AccountMove naming it is, and becomes a copy of its own; together they are one request.
+    AccountCopyAsk = typing.TypedDict("AccountCopyAsk", {
+        "vendor": "str",
+        "account_id": "str",
+        "destinations": "list[AccountCopyFor] | None",
+    })
+
+    # AccountCopyFor is one login an AccountCopyAsk names, its fields an AccountMove's.
+    AccountCopyFor = typing.TypedDict("AccountCopyFor", {
+        "host": "str",
+        "os_login": "str",
+        "fingerprint": "typing.NotRequired[str]",
+        "trusts": "typing.NotRequired[bool]",
+    })
+
+    # AccountCopiesAsked is a request for several copies: its id, and each login as it was asked, in the ask's order.
+    # At least one was taken; a request none of whose logins can take a copy is refused whole.
+    AccountCopiesAsked = typing.TypedDict("AccountCopiesAsked", {
+        "request": "str",
+        "destinations": "list[AccountCopyTaken] | None",
+    })
+
+    # AccountCopyTaken is one login of a request: the copy to it, its id and state as an AccountMoved's, or why there is none.
+    AccountCopyTaken = typing.TypedDict("AccountCopyTaken", {
+        "os_login": "str",
+        "id": "typing.NotRequired[str | None]",
+        "state": "typing.NotRequired[str | None]",
+        "refused": "typing.NotRequired[AccountRefused | None]",
+    })
+
+    # AccountCopyCancel is who asked for a request cancelling it.
+    AccountCopyCancel = typing.TypedDict("AccountCopyCancel", {
+        "request": "str",
+    })
+
+    # AccountCopiesCancelled is what a cancel left of a request: the copies it ended, and those whose machine had already
+    # been offered the key, which run to their own end.
+    AccountCopiesCancelled = typing.TypedDict("AccountCopiesCancelled", {
+        "request": "str",
+        "cancelled": "list[str] | None",
+        "running": "list[str] | None",
+    })
+
+    # AccountMoved is a copy that was asked for: its id, how it stands, the two machines, and the target's key
+    # fingerprint to check against the one the target itself prints.
+    AccountMoved = typing.TypedDict("AccountMoved", {
+        "id": "str",
+        "state": "str",
+        "need": "str",
+        "vendor": "str",
+        "account_id": "str",
+        "source": "str",
+        "target": "str",
+        "fingerprint": "str",
+    })
+
+    # AccountMoveAnswer is the owner's answer to an open move need.
+    AccountMoveAnswer = typing.TypedDict("AccountMoveAnswer", {
+        "need": "str",
+        "accept": "bool",
+    })
+
+    # AccountMoveAnswered is what the owner's answer did: confirmed, and the export is on its way to
+    # the source, or refused.
+    AccountMoveAnswered = typing.TypedDict("AccountMoveAnswered", {
+        "status": "str",
+        "move": "typing.NotRequired[str]",
+    })
+
+    # MachineAccountExportReceipt is the source's answer to its move's export, as the answer route
+    # takes it: the uplink the offer rode, the action it names, and the result of the machine's own
+    # work — the export's sealed profile or its refusal.
+    MachineAccountExportReceipt = typing.TypedDict("MachineAccountExportReceipt", {
+        "uplink": "str",
+        "id": "str",
+        "result": "MachineAccountExportAnswer",
+    })
+
+    # MachineAccountReceiveReceipt is the target's answer to its move's receive, as the answer route
+    # takes it.
+    MachineAccountReceiveReceipt = typing.TypedDict("MachineAccountReceiveReceipt", {
+        "uplink": "str",
+        "id": "str",
+        "result": "MachineAccountReceiveAnswer",
+    })
+
+    # MachineAccountReceiptAnswer is what an account answer's route answers: the action, the state its
+    # answer took, and whether it replayed one already recorded.
+    MachineAccountReceiptAnswer = typing.TypedDict("MachineAccountReceiptAnswer", {
+        "id": "str",
+        "state": "str",
+        "replayed": "bool",
+    })
+
+    # MachineSample is one independently ordered machine fact. Value contains the validated JSON value.
+    MachineSample = typing.TypedDict("MachineSample", {
+        "status": "str",
+        "attempted_at": "str",
+        "value": "typing.NotRequired[typing.Any]",
+        "taken_at": "typing.NotRequired[str | None]",
+        "reason": "typing.NotRequired[str]",
+    })
+
+    # MachineReport is the bounded v1 machine observation.
+    MachineReport = typing.TypedDict("MachineReport", {
+        "v": "int",
+        "inventory": "dict[str, MachineSample] | None",
+        "readings": "dict[str, MachineSample] | None",
+        "policy": "MachineSample",
+    })
+
+    # MachineReportBody is the native report body before admission binds its uplink.
+    MachineReportBody = typing.TypedDict("MachineReportBody", {
+        "uplink": "str",
+        "machine_report": "MachineReport",
+    })
+
+    MachineEvidence = typing.TypedDict("MachineEvidence", {
+        "status": "str",
+        "attempted_at": "str",
+        "value": "typing.NotRequired[typing.Any]",
+        "taken_at": "typing.NotRequired[str | None]",
+        "reason": "typing.NotRequired[str]",
+        "expires_at": "str | None",
+        "historical": "bool",
+        "alternatives": "typing.NotRequired[list[MachineEvidenceAlternative] | None]",
+    })
+
+    MachineEvidenceAlternative = typing.TypedDict("MachineEvidenceAlternative", {
+        "registration": "str",
+        "evidence": "MachineEvidence",
+    })
+
+    FleetProfile = typing.TypedDict("FleetProfile", {
+        "registration": "str",
+        "profile": "str",
+    })
+
+    # FleetUnreadableReport is one registration's stored machine report the fleet could not read:
+    # the validation reason and its safe field, with none of the report's evidence projected.
+    FleetUnreadableReport = typing.TypedDict("FleetUnreadableReport", {
+        "registration": "str",
+        "reason": "str",
+        "field": "str",
+    })
+
+    FleetCensus = typing.TypedDict("FleetCensus", {
+        "v": "int",
+        "taken_at": "str",
+        "total": "int",
+        "processless": "typing.NotRequired[int]",
+        "unattributed": "int",
+        "complete": "bool",
+        "gaps": "list[str] | None",
+        "draining": "typing.NotRequired[bool]",
+        "runtimes": "typing.NotRequired[list[CensusRuntime] | None]",
+        "unaccounted": "typing.NotRequired[list[str] | None]",
+        "rehomes": "typing.NotRequired[list[str] | None]",
+        "places_by_repository": "typing.NotRequired[bool]",
+        "serves_folders": "typing.NotRequired[bool]",
+        "signs_in_claude": "typing.NotRequired[bool | None]",
+        "expires_at": "str",
+        "historical": "bool",
+    })
+
+    FleetCensusAlternative = typing.TypedDict("FleetCensusAlternative", {
+        "registration": "str",
+        "census": "FleetCensus",
+    })
+
+    FleetSource = typing.TypedDict("FleetSource", {
+        "registrations": "list[str] | None",
+        "profiles": "list[FleetProfile] | None",
+        "inventory": "dict[str, MachineEvidence] | None",
+        "readings": "dict[str, MachineEvidence] | None",
+        "policy": "MachineEvidence | None",
+        "unreadable_reports": "typing.NotRequired[list[FleetUnreadableReport] | None]",
+        "worker_census": "FleetCensus | None",
+        "worker_census_alternatives": "typing.NotRequired[list[FleetCensusAlternative] | None]",
+        "checkout": "FleetCheckout | None",
+        "offers": "typing.NotRequired[list[FleetOffer] | None]",
+        "no_account": "typing.NotRequired[list[FleetNoAccount] | None]",
+        "unlaunchable": "typing.NotRequired[list[FleetUnlaunchable] | None]",
+        "unmet": "typing.NotRequired[list[FleetUnmet] | None]",
+        "key_fingerprint": "typing.NotRequired[str | None]",
+        "session_kit": "typing.NotRequired[FleetSessionKit | None]",
+        "registry": "typing.NotRequired[FleetRegistry | None]",
+        "sandbox": "typing.NotRequired[MachineSandbox | None]",
+        "disposing": "typing.NotRequired[list[str] | None]",
+        "takes_token_file": "typing.NotRequired[bool]",
+    })
+
+    # FleetRegistry is the registry a machine routes by, and whether it is the registry this coordination
+    # sends now: the part's version once the route store has been written, the machine's own gold before.
+    FleetRegistry = typing.TypedDict("FleetRegistry", {
+        "version": "typing.NotRequired[str]",
+        "gold": "typing.NotRequired[str]",
+        "current": "bool",
+    })
+
+    # FleetSessionKit is one machine's session kit — each CLI utility a session's PATH must reach —
+    # as its newest census reported it, and which registration said.
+    FleetSessionKit = typing.TypedDict("FleetSessionKit", {
+        "tools": "list[KitTool] | None",
+        "registration": "str",
+    })
+
+    # FleetOffer is one account a machine's launchers can start, and which registration said.
+    FleetOffer = typing.TypedDict("FleetOffer", {
+        "vendor": "str",
+        "account_id": "str",
+        "unrouted": "typing.NotRequired[bool]",
+        "registration": "str",
+        "unserving": "typing.NotRequired[bool]",
+        "unready": "typing.NotRequired[str]",
+        "unready_cause": "typing.NotRequired[str]",
+    })
+
+    # FleetNoAccount is one launcher a machine's census said offers nothing, its one cause, since
+    # when it first did, and which registration said (#6793).
+    FleetNoAccount = typing.TypedDict("FleetNoAccount", {
+        "launcher": "str",
+        "cause": "str",
+        "since": "str",
+        "registration": "str",
+    })
+
+    # FleetUnlaunchable is one harness a machine's census said cannot start, its first cause, its
+    # whole checklist, since when it first did, and which registration said (#7629, #12454).
+    FleetUnlaunchable = typing.TypedDict("FleetUnlaunchable", {
+        "harness": "str",
+        "cause": "str",
+        "causes": "typing.NotRequired[list[str] | None]",
+        "since": "str",
+        "registration": "str",
+    })
+
+    # FleetUnmet is one condition a machine's judges report said it cannot meet, `environment:<kind>` or
+    # `judge:<vendor>`, its one cause, since when it first did, and which registration said (doc 222).
+    FleetUnmet = typing.TypedDict("FleetUnmet", {
+        "condition": "str",
+        "cause": "str",
+        "since": "str",
+        "registration": "str",
+    })
+
+    FleetCheckout = typing.TypedDict("FleetCheckout", {
+        "state": "str",
+        "repo": "str",
+        "observed_at": "str",
+        "why": "typing.NotRequired[str]",
+        "worktrees": "list[CheckoutWorktree] | None",
+        "worktrees_dropped": "typing.NotRequired[int]",
+        "lfs": "typing.NotRequired[bool | None]",
+        "registration": "str",
+    })
+
+    FleetMachine = typing.TypedDict("FleetMachine", {
+        "id": "str",
+        "identity_scope": "str",
+        "registrations": "list[str] | None",
+        "sources": "list[FleetSource] | None",
+        "host": "str",
+        "name": "str | None",
+        "reported_name": "typing.NotRequired[str | None]",
+        "state": "MachineState",
+        "registration_states": "typing.NotRequired[dict[str, MachineState]]",
+        "mine": "bool",
+        "signs_in_claude": "typing.NotRequired[bool]",
+        "pool_box": "typing.NotRequired[bool]",
+        "pool_write_unproven": "typing.NotRequired[bool]",
+        "linked_at": "str | None",
+        "nested": "typing.NotRequired[list[str] | None]",
+        "nested_omitted": "typing.NotRequired[int]",
+    })
+
+    # MachineState is a machine's liveness as coordination reads it from what its agent already sends
+    # — its uplink, its renewals and its reports (doc 195 §1). Liveness is online while a sign of it is
+    # younger than the uplink's freshness and a credential of it stands, offline once none is, and
+    # expired once no credential stands. The fleet reads a suspended review box as asleep in
+    # place of offline or expired while its credential may still renew (doc 220 §3.3). Since is its
+    # newest sign where it is not online, nil where it is or has none.
+    MachineState = typing.TypedDict("MachineState", {
+        "liveness": "str",
+        "since": "str | None",
+    })
+
+    MachineFleetPage = typing.TypedDict("MachineFleetPage", {
+        "items": "list[FleetMachine] | None",
+        "next": "str | None",
+        "read_at": "str",
+    })
+
+    # MachineKeyBody is what an agent posts to /steering/agent/key: its machine's HPKE public key,
+    # base64, as hpke.PublicKey.Bytes serializes it.
+    MachineKeyBody = typing.TypedDict("MachineKeyBody", {
+        "public_key": "str",
+    })
+
+    # MachineKeyAnswer says what the door did with the post: the key it holds for the machine, with its
+    # fingerprint, which the machine page shows (sha256(pub)[:8]).
+    MachineKeyAnswer = typing.TypedDict("MachineKeyAnswer", {
+        "status": "str",
+        "fingerprint": "str",
+    })
+
+    # MachinePlacementRequest is the owner placing a machine in the workspace, named by a candidate's
+    # registration as GET /machine-placements lists it.
+    MachinePlacementRequest = typing.TypedDict("MachinePlacementRequest", {
+        "machine": "str",
+    })
+
+    # MachinePlacement is one placement of a machine in the workspace, as the desk reads it. State is
+    # pending until the machine claims it, claimed until it answers, serving once it does, leaving while
+    # it drains after a take-back; left, withdrawn, lapsed and refused end it, and a refused one names its
+    # Check. Machine is the registration it is shown by: the one it was placed from until it serves here,
+    # this workspace's own after. Sessions counts the work of this workspace a leaving machine still runs.
+    # Basis is what it rests on (doc 218 §4): team, owner or share.
+    # ClaimedAt, PreparedAt and SettledAt date the join's stages that were recorded: the claim, the
+    # machine's report that the workspace is set up, and the refusal or end. Claimed says a claim was
+    # made, which a placement claimed before ClaimedAt was recorded shows without its time. Words is
+    # Check's sentence.
+    MachinePlacement = typing.TypedDict("MachinePlacement", {
+        "id": "str",
+        "machine": "str",
+        "name": "str | None",
+        "pool_box": "typing.NotRequired[bool]",
+        "state": "str",
+        "basis": "str",
+        "check": "typing.NotRequired[str]",
+        "words": "typing.NotRequired[str]",
+        "sessions": "int",
+        "placed_at": "str",
+        "deadline": "typing.NotRequired[str | None]",
+        "claimed": "typing.NotRequired[bool]",
+        "claimed_at": "typing.NotRequired[str | None]",
+        "prepared_at": "typing.NotRequired[str | None]",
+        "settled_at": "typing.NotRequired[str | None]",
+    })
+
+    # MachinePlacementCandidate is a machine the owner may place in the workspace: its registration in
+    # the team, its name and its liveness there. Basis is what its placement would rest on (doc 218 §4):
+    # team, owner or share.
+    MachinePlacementCandidate = typing.TypedDict("MachinePlacementCandidate", {
+        "machine": "str",
+        "name": "str | None",
+        "state": "MachineState",
+        "basis": "str",
+        "pool_box": "typing.NotRequired[bool]",
+    })
+
+    # MachinePlacements is GET /machine-placements: the workspace's recent placements, newest first,
+    # and the machines it may place.
+    MachinePlacements = typing.TypedDict("MachinePlacements", {
+        "items": "list[MachinePlacement] | None",
+        "candidates": "list[MachinePlacementCandidate] | None",
+    })
+
+    # MachineTakeBack is the owner taking a machine back from the workspace. Now retires its sessions
+    # here rather than letting them run to their end.
+    MachineTakeBack = typing.TypedDict("MachineTakeBack", {
+        "now": "typing.NotRequired[bool]",
+    })
+
+    # MachineTakenBack is what a take-back did: the placement it moved, leaving while the machine's work
+    # here drains and left once its credentials here are revoked, and how much work it waits on. CIJobs
+    # is the part of that work that is the leaving logins' CI runners still holding room. CIReset is what
+    # the take-back does to the host's Lent for CI, no other team holding the host: CIResetDone for a left
+    # that ended it, a replay's left saying nothing, and CIResetEnds for a leaving machine whose left will.
+    MachineTakenBack = typing.TypedDict("MachineTakenBack", {
+        "machine": "str",
+        "placement": "str",
+        "state": "str",
+        "sessions": "int",
+        "ci_jobs": "int",
+        "ci_reset": "str",
+        "replayed": "bool",
+    })
+
+    # AgentHandBack is a machine handing itself back from the workspace, on its own credential and the
+    # uplink it holds: its host's take-back with now, and no other form. It names no machine; the
+    # credential that carries it is the machine.
+    AgentHandBack = typing.TypedDict("AgentHandBack", {
+        "uplink": "str",
+        "now": "typing.NotRequired[bool]",
+    })
+
+    # WorkspaceJoinIdentity is the commit identity the joined workspace's root gives its clones: the
+    # placing person's GitHub login and noreply address.
+    WorkspaceJoinIdentity = typing.TypedDict("WorkspaceJoinIdentity", {
+        "name": "str",
+        "email": "str",
+    })
+
+    # MachineWorkspaceJoinBody is what a join offers the machine: the workspace by its id and its
+    # address, `<team>/<workspace>`, whose door is the carrying link's base joined to it; the
+    # repository its root is a clone of, by name and GitHub's id where it is pinned; the identity its
+    # clones commit as; and when the placement lapses unclaimed.
+    MachineWorkspaceJoinBody = typing.TypedDict("MachineWorkspaceJoinBody", {
+        "workspace_id": "str",
+        "address": "str",
+        "repository": "str",
+        "repository_id": "typing.NotRequired[int]",
+        "identity": "WorkspaceJoinIdentity",
+        "deadline": "str",
+    })
+
+    # StreamWorkspaceJoin is a placement offered to the machine, by the placement's id.
+    StreamWorkspaceJoin = typing.TypedDict("StreamWorkspaceJoin", {
+        "kind": "str",
+        "id": "str",
+        "workspace_id": "str",
+        "address": "str",
+        "repository": "str",
+        "repository_id": "typing.NotRequired[int]",
+        "identity": "WorkspaceJoinIdentity",
+        "deadline": "str",
+    })
+
+    # StreamWorkspaceLeave tells the machine, on the leaving workspace's own link, that it is taken back:
+    # it starts nothing more there, and coordination revokes its credentials once its work there ends.
+    StreamWorkspaceLeave = typing.TypedDict("StreamWorkspaceLeave", {
+        "kind": "str",
+        "id": "str",
+        "workspace_id": "str",
+        "address": "str",
+    })
+
+    # WorkspaceJoinClaim is the machine claiming a join on the link that carried it.
+    WorkspaceJoinClaim = typing.TypedDict("WorkspaceJoinClaim", {
+        "uplink": "str",
+        "id": "str",
+    })
+
+    # WorkspaceJoinClaimed is the device approval the claim was issued, answered once: the secret the
+    # machine exchanges at the workspace's door, and the workspace it opens.
+    WorkspaceJoinClaimed = typing.TypedDict("WorkspaceJoinClaimed", {
+        "id": "str",
+        "secret": "str",
+        "workspace_id": "str",
+        "address": "str",
+    })
+
+    # WorkspaceJoinAnswer is how a join ended on the machine: serving, or refused with the check of the
+    # step that failed.
+    WorkspaceJoinAnswer = typing.TypedDict("WorkspaceJoinAnswer", {
+        "status": "str",
+        "check": "typing.NotRequired[str]",
+    })
+
+    # WorkspaceJoinReceipt is the machine's answer to a join, on the link that carried it.
+    WorkspaceJoinReceipt = typing.TypedDict("WorkspaceJoinReceipt", {
+        "uplink": "str",
+        "id": "str",
+        "result": "WorkspaceJoinAnswer",
+    })
+
+    # WorkspaceJoinProgress is the machine reporting a step of a join it claimed, on the link that carried
+    # it. A report, never a step of the join: the join goes on whether it lands or not.
+    WorkspaceJoinProgress = typing.TypedDict("WorkspaceJoinProgress", {
+        "uplink": "str",
+        "id": "str",
+        "step": "str",
+    })
+
+    # WorkspaceLeaveAnswer acknowledges a leave: status "leaving".
+    WorkspaceLeaveAnswer = typing.TypedDict("WorkspaceLeaveAnswer", {
+        "status": "str",
+    })
+
+    # WorkspaceLeaveReceipt is the machine's acknowledgement of a leave, on the leaving workspace's link.
+    WorkspaceLeaveReceipt = typing.TypedDict("WorkspaceLeaveReceipt", {
+        "uplink": "str",
+        "id": "str",
+        "result": "WorkspaceLeaveAnswer",
+    })
+
+    # WorkspacePlacementReceiptAnswer is the door's answer to a join or leave receipt: the placement's
+    # state after it, and whether it repeated an answer already recorded.
+    WorkspacePlacementReceiptAnswer = typing.TypedDict("WorkspacePlacementReceiptAnswer", {
+        "id": "str",
+        "state": "str",
+        "replayed": "bool",
+    })
+
+    # MachineRegistry is the registry a machine routes by, as its census says it (#10142, slice 7
+    # decision 7). Version is the registry part's version when the machine routes by the part it took
+    # from the coordination it reports to; Gold is the sha256 of its own gold's canonical routes when it
+    # holds no part. Exactly one is set, each 64 lowercase hex digits.
+    MachineRegistry = typing.TypedDict("MachineRegistry", {
+        "version": "typing.NotRequired[str]",
+        "gold": "typing.NotRequired[str]",
+    })
+
+    # MachineRehomeBinding names one session move. Session is the coordination subject,
+    # not the enrollment name. Both hops use these fields in this order for HPKE info.
+    MachineRehomeBinding = typing.TypedDict("MachineRehomeBinding", {
+        "rehome": "str",
+        "session": "str",
+        "source": "str",
+        "target": "str",
+        "account": "str",
+        "target_key": "str",
+    })
+
+    # MachineRehomeExportBody is an export hop. Action pins the source process and
+    # names the enrollment, epoch, provider conversation and target launch account.
+    # The binding is separate so its subject cannot be mistaken for the action's name.
+    MachineRehomeExportBody = typing.TypedDict("MachineRehomeExportBody", {
+        "binding": "MachineRehomeBinding",
+        "action": "MachineAction",
+        "deadline": "str",
+        "report_source_stop": "typing.NotRequired[bool]",
+        "source_branch": "typing.NotRequired[BranchBody | None]",
+    })
+
+    # MachineRehomeReceiveBody is the target's hop. Its action still names the source
+    # process; it is not a target runtime fence. Blob is the opaque export answer.
+    MachineRehomeReceiveBody = typing.TypedDict("MachineRehomeReceiveBody", {
+        "binding": "MachineRehomeBinding",
+        "action": "MachineAction",
+        "deadline": "str",
+        "report_source_stop": "typing.NotRequired[bool]",
+        "source_branch": "typing.NotRequired[BranchBody | None]",
+        "blob": "str",
+    })
+
+    # StreamRehomeExport offers the source's export hop, whose ID is the receipt's ID.
+    StreamRehomeExport = typing.TypedDict("StreamRehomeExport", {
+        "kind": "str",
+        "id": "str",
+        "binding": "MachineRehomeBinding",
+        "action": "MachineAction",
+        "deadline": "str",
+        "report_source_stop": "typing.NotRequired[bool]",
+        "source_branch": "typing.NotRequired[BranchBody | None]",
+    })
+
+    # StreamRehomeReceive offers the target's receive hop with the sealed export.
+    StreamRehomeReceive = typing.TypedDict("StreamRehomeReceive", {
+        "kind": "str",
+        "id": "str",
+        "binding": "MachineRehomeBinding",
+        "action": "MachineAction",
+        "deadline": "str",
+        "report_source_stop": "typing.NotRequired[bool]",
+        "source_branch": "typing.NotRequired[BranchBody | None]",
+        "blob": "str",
+    })
+
+    # MachineRehomeAnswer is a hop's answer. Only an exported answer carries Blob;
+    # only that ciphertext crosses the door. Status is exported, resumed, or a named
+    # non-secret refusal. The stored answer omits Blob on every path.
+    MachineRehomeAnswer = typing.TypedDict("MachineRehomeAnswer", {
+        "status": "str",
+        "blob": "typing.NotRequired[str]",
+        "size": "typing.NotRequired[int]",
+        "cwd": "typing.NotRequired[str]",
+        "compacted": "typing.NotRequired[bool]",
+        "source_stopped": "typing.NotRequired[bool]",
+        "standing": "typing.NotRequired[AccountSpend | None]",
+    })
+
+    # MachineRehomeBranch is the source's selected transfer branch, reported before it stops.
+    # ID is the export hop's ID; the branch is evidence for the target's preflight, never
+    # the export's answer.
+    MachineRehomeBranch = typing.TypedDict("MachineRehomeBranch", {
+        "uplink": "str",
+        "id": "str",
+        "branch": "str",
+    })
+
+    # MachineRehomeReceipt is an export or receive answer on its current uplink.
+    MachineRehomeReceipt = typing.TypedDict("MachineRehomeReceipt", {
+        "uplink": "str",
+        "id": "str",
+        "result": "MachineRehomeAnswer",
+    })
+
+    # MachineRehomeReceiptAnswer identifies the recorded hop, not the session action.
+    MachineRehomeReceiptAnswer = typing.TypedDict("MachineRehomeReceiptAnswer", {
+        "id": "str",
+        "state": "str",
+        "replayed": "bool",
+    })
+
+    # MachineRehomeStatus is visible only to a participating machine. Bound is the
+    # target incarnation's qualifying bind, never the machine's claim of startup.
+    MachineRehomeStatus = typing.TypedDict("MachineRehomeStatus", {
+        "state": "str",
+        "outcome": "typing.NotRequired[str]",
+        "bound": "bool",
+        "preflight": "typing.NotRequired[str]",
+        "source_branch": "typing.NotRequired[str]",
+    })
+
+    # MachineRemovalBody is the seat or team owner removing a dead machine's registrations from the fleet, with the
+    # reason it gives.
+    MachineRemovalBody = typing.TypedDict("MachineRemovalBody", {
+        "reason": "str",
+    })
+
+    # MachineRemovalAnswer is the host removed, named by the registration the request named, and how many
+    # machine credentials the removal revoked, none on an answer replayed from the first.
+    MachineRemovalAnswer = typing.TypedDict("MachineRemovalAnswer", {
+        "machine": "str",
+        "status": "str",
+        "credentials": "int",
+        "replayed": "bool",
+    })
+
+    # MachineReportAnswer is what the door answers a machine's report with. MachineKey is the census's
+    # alone: "held" while the door holds the machine's HPKE public key, "none" while it holds none, so
+    # the agent posts it again (key-account-move design §Machine keys); absent when the answering door
+    # predates machine keys.
+    #
+    # SandboxDisposals is the census's too: the launches among those it named as held whose sandbox the
+    # owner or the seat asked to be disposed of (doc 209 §4.7). Absent when none, when the door could not
+    # read them, or predates them; a machine that predates them ignores it.
+    #
+    # HeldBranches is the census's too: the branches of the census's repository that a session enrolled
+    # now executes a card on, whose worktrees the machine's reaper keeps. Absent when the door could not
+    # read them, or predates them; empty when nothing is held.
+    MachineReportAnswer = typing.TypedDict("MachineReportAnswer", {
+        "status": "str",
+        "machine_key": "typing.NotRequired[str]",
+        "held_branches": "typing.NotRequired[list[str] | None]",
+        "sandbox_disposals": "typing.NotRequired[list[str] | None]",
+    })
+
+    # MachineSandbox is what a machine's census says of its sandboxing (doc 209 §4.3). Enabled says
+    # whether new launches run in session images, and ImageGib, said only then, caps each image's size
+    # in GiB. Live and Held are the image records the agent holds, said whether or not sandboxing is
+    # enabled, since turning it off leaves the images that exist in place; Held names each image kept
+    # until it is disposed of, at most SandboxHeldMax of them, and HeldTotal counts every image held,
+    # named or not; a census that leaves it out holds no more than it names. HeldBytes is the disk every
+    # kept image in the agent's store takes, of whichever workspace the login serves, since the store is
+    # shared, and OwnBytes the part of it this census's own root's kept images take, every one of them
+    # whether Held names it or not, and only its seat can dispose of them (#13083); an agent before the
+    # field says none, and zero said is none held. The store is the sandbox records of the home of the OS
+    # login the agent runs as: another login of the machine keeps another, and only that login's 2mw2lt
+    # sandbox list reads it (#13083). StoreBytes is the size of the disk that store stands on, which
+    # held_bytes and own_bytes are a share of, since a served checkout may stand on another disk, and
+    # StoreLogin the name of the login that keeps it, as a portable account name and nothing more. Both
+    # are said whenever held_bytes is and the agent could read them, and neither otherwise; an agent
+    # before the fields says neither. A census that says them is read by itself, by ReadAt, and one that
+    # does not beside the disk reading of a served checkout, which stood in for the store's. ReadAt is when the
+    # agent read those records, apart from the worker census, and orders one report against another. An
+    # agent says the field only when it read every record, so leaving it out keeps what was said. A
+    # machine-local fact, as KitTool is: it keys nothing and composes with nothing across machines.
+    MachineSandbox = typing.TypedDict("MachineSandbox", {
+        "enabled": "bool",
+        "image_gib": "typing.NotRequired[int]",
+        "live": "typing.NotRequired[int]",
+        "held": "typing.NotRequired[list[SandboxHeld]]",
+        "held_total": "typing.NotRequired[int]",
+        "held_bytes": "typing.NotRequired[int]",
+        "own_bytes": "typing.NotRequired[int]",
+        "store_bytes": "typing.NotRequired[int]",
+        "store_login": "typing.NotRequired[str]",
+        "read_at": "str",
+    })
+
+    # SandboxHeld is one image the machine keeps until it is disposed of: the launch it belonged to and
+    # the reason in the machine's words.
+    SandboxHeld = typing.TypedDict("SandboxHeld", {
+        "launch": "str",
+        "why": "str",
+    })
+
+    # SandboxTokenRequest asks for an App token reading a launch's repository on the machine's own
+    # credential (doc 209 §4.6): the one the launch recorded by GitHub's id, or the workspace's own for a
+    # launch that recorded none (#11130). It is asked for the clone a launch starts from (Scope is clone,
+    # and Launch names the launch the machine holds open) or, once a sandboxed session has ended, for the
+    # proof that its kept image holds nothing unpublished (§4.11: Scope is verify, and Session names the
+    # session, whose enrolment must have ended, and whose launch's repository is read). A clone may name
+    # in RepositoryID one of the launch's siblings, another live source of the workspace by its pinned id,
+    # whose token reads that repository alone, minted on its own installation (#11130, task 7).
+    SandboxTokenRequest = typing.TypedDict("SandboxTokenRequest", {
+        "uplink": "str",
+        "scope": "str",
+        "launch": "typing.NotRequired[str]",
+        "session": "typing.NotRequired[str]",
+        "repository_id": "typing.NotRequired[int]",
+    })
+
+    # SandboxTokenAnswer is GitHub's installation token, when it lapses in RFC 3339, and the repository
+    # it was minted for as GitHub's mint answered it: the full name GitHub holds now for the pinned id,
+    # and that id.
+    SandboxTokenAnswer = typing.TypedDict("SandboxTokenAnswer", {
+        "token": "str",
+        "expires_at": "str",
+        "repository": "str",
+        "repository_id": "int",
+    })
+
+    # MachineUnmet is one condition a machine offering judges says it cannot meet, with its cause (doc
+    # 222): an environment kind it cannot prepare, `environment:<kind>`, or a judge it withholds,
+    # `judge:<vendor>`.
+    MachineUnmet = typing.TypedDict("MachineUnmet", {
+        "condition": "str",
+        "cause": "str",
+    })
+
+    # MainMergeCICost is an owner-pulled reading, derived from existing executor writes and GitHub
+    # workflow-run events. Counts are observed lower bounds when Complete is false. GitHub's events
+    # carry no cancellation cause, so CancelledByMainMerges is unknown, never a measured zero.
+    MainMergeCICost = typing.TypedDict("MainMergeCICost", {
+        "since": "str",
+        "until": "str",
+        "started": "int",
+        "cancelled_on_bot_heads": "int",
+        "cancelled_by_main_merges": "int | None",
+        "complete": "bool",
+        "repositories": "list[MainMergeCICostRepo] | None",
+    })
+
+    # MainMergeCICostRepo states coverage separately for each repository; an unread source never
+    # turns into an apparently complete workspace zero. No workflow payload is stored by this read.
+    MainMergeCICostRepo = typing.TypedDict("MainMergeCICostRepo", {
+        "repository": "str",
+        "started": "int",
+        "cancelled_on_bot_heads": "int",
+        "complete": "bool",
+        "unread": "bool",
+    })
+
+    # ManagementReading is one whole successful source capture. Missing members are unknown, not
+    # retained members of a previous capture. Event times never advance just because capture succeeds.
+    ManagementReading = typing.TypedDict("ManagementReading", {
+        "sampled_at": "str",
+        "turn": "typing.NotRequired[ManagementTurn | None]",
+        "step": "typing.NotRequired[ManagementStep | None]",
+        "request": "typing.NotRequired[ManagementRequest | None]",
+    })
+
+    ManagementTurn = typing.TypedDict("ManagementTurn", {
+        "id": "str",
+        "state": "str",
+        "started_at": "typing.NotRequired[str]",
+        "ended_at": "typing.NotRequired[str]",
+        "outcome": "typing.NotRequired[str]",
+    })
+
+    ManagementStep = typing.TypedDict("ManagementStep", {
+        "id": "str",
+        "at": "str",
+        "kind": "str",
+        "tool": "typing.NotRequired[str]",
+        "child": "typing.NotRequired[str]",
+    })
+
+    # ManagementRequest contains measured foreground request facts only. Error text and provider
+    # bodies never leave the machine; Reason is a normalized class, Status a numeric HTTP status.
+    # RetryAt is the scheduled due time, not the scheduling event's time or proof a retry occurred.
+    ManagementRequest = typing.TypedDict("ManagementRequest", {
+        "id": "str",
+        "state": "typing.NotRequired[str]",
+        "started_at": "typing.NotRequired[str]",
+        "attempt": "typing.NotRequired[int | None]",
+        "retry_at": "typing.NotRequired[str]",
+        "delay_ms": "typing.NotRequired[int | None]",
+        "status": "typing.NotRequired[int | None]",
+        "reason": "typing.NotRequired[str]",
+        "vendor": "typing.NotRequired[str]",
+        "model": "typing.NotRequired[str]",
+    })
+
+    # ManagementFailure reports an unsuccessful capture without renewing the last successful one.
+    ManagementFailure = typing.TypedDict("ManagementFailure", {
+        "attempted_at": "str",
+        "reason": "str",
+    })
+
+    # MemberList is GET /api/v1/teams/{team}/members: the team's live members, its owner first, then by
+    # when they joined.
+    MemberList = typing.TypedDict("MemberList", {
+        "members": "list[MemberDTO] | None",
+    })
+
+    # MemberDTO is one member. Login is the GitHub login Go holds for them, for display and never
+    # authority; null when it holds none. JoinedAt is null for a member whose joining the journal does
+    # not record.
+    MemberDTO = typing.TypedDict("MemberDTO", {
+        "subject": "str",
+        "login": "str | None",
+        "owner": "bool",
+        "you": "bool",
+        "joined_at": "str | None",
+    })
+
+    # MemberRemoveAnswer is the member removed, or who left, and whether this was a retry answered
+    # from the first.
+    MemberRemoveAnswer = typing.TypedDict("MemberRemoveAnswer", {
+        "id": "str",
+        "replayed": "bool",
+    })
+
+    # TeamInvitationList is GET /api/v1/teams/{team}/invitations: every invitation of the team, newest
+    # first.
+    TeamInvitationList = typing.TypedDict("TeamInvitationList", {
+        "invitations": "list[TeamInvitationDTO] | None",
+    })
+
+    # TeamInvitationDTO is one invitation as its owner sees it. It names either GitHubID and Login or
+    # Email, or neither on a legacy row; CreatedAt is null where the journal does
+    # not record its issue. UsedBy is the subject that redeemed it.
+    TeamInvitationDTO = typing.TypedDict("TeamInvitationDTO", {
+        "id": "str",
+        "github_id": "int | None",
+        "login": "str | None",
+        "email": "typing.NotRequired[str | None]",
+        "status": "typing.Literal[\"open\", \"used\", \"revoked\", \"expired\", \"awaiting-owner\"]",
+        "created_at": "str | None",
+        "expires_at": "str",
+        "used_at": "str | None",
+        "used_by": "str | None",
+        "revoked_at": "str | None",
+    })
+
+    # InvitationApproveAnswer is the invitation the owner approved, and whether this was a retry
+    # answered from the first.
+    InvitationApproveAnswer = typing.TypedDict("InvitationApproveAnswer", {
+        "id": "str",
+        "replayed": "bool",
+    })
+
+    # InvitationRevokeAnswer is the invitation revoked, and whether this was a retry answered from the
+    # first.
+    InvitationRevokeAnswer = typing.TypedDict("InvitationRevokeAnswer", {
+        "id": "str",
+        "replayed": "bool",
+    })
+
+    # ModelKeyBody is write-only. Its value is never part of an answer or event.
+    ModelKeyBody = typing.TypedDict("ModelKeyBody", {
+        "key": "str",
+    })
+
+    # ModelKey is the public metadata of a sealed workspace credential.
+    ModelKey = typing.TypedDict("ModelKey", {
+        "provider": "str",
+        "revision": "int",
+        "hint": "str",
+        "set_by": "str",
+        "set_at": "str",
+    })
+
+    ModelKeyRemoval = typing.TypedDict("ModelKeyRemoval", {
+        "removed": "bool",
+    })
+
+    # Momentum answers GET /momentum: where the workspace's live work is stuck, how its gates are
+    # pressed, who is free while work waits, and how often work merges (go-momentum-design.md). It is
+    # the incumbent's wire shape, console/src/desk/momentum.ts's `Momentum`. Merges is each UTC hour
+    # in the window that holds a merge, `[hours since the epoch, merged]`, oldest first.
+    Momentum = typing.TypedDict("Momentum", {
+        "window": "str",
+        "since": "str",
+        "repo": "str | None",
+        "merged": "int",
+        "merges": "list[list[int] | None] | None",
+        "stuck": "int",
+        "ageing": "MomentumAgeing",
+        "placement": "MomentumPlacement",
+        "gates": "MomentumGates",
+    })
+
+    # MomentumCard is a card as a momentum list names it: Since is the time it has stood from.
+    MomentumCard = typing.TypedDict("MomentumCard", {
+        "id": "str",
+        "name": "str | None",
+        "lane": "str | None",
+        "st": "str | None",
+        "since": "str | None",
+        "pr": "int | None",
+        "session": "str | None",
+    })
+
+    # MomentumCards is a list's count over every card it holds and its oldest rows.
+    MomentumCards = typing.TypedDict("MomentumCards", {
+        "n": "int",
+        "rows": "list[MomentumCard] | None",
+    })
+
+    # MomentumAgeing is live work in the first bucket each card meets. Unheld is in flight with no live
+    # executor, which Go cannot hold: being in flight is having one.
+    MomentumAgeing = typing.TypedDict("MomentumAgeing", {
+        "unheld": "MomentumCards",
+        "ungated": "MomentumCards",
+        "still": "MomentumCards",
+    })
+
+    MomentumIdle = typing.TypedDict("MomentumIdle", {
+        "name": "str",
+    })
+
+    MomentumPlacement = typing.TypedDict("MomentumPlacement", {
+        "idle": "list[MomentumIdle] | None",
+        "waiting": "MomentumCards",
+    })
+
+    # MomentumQueued is a commission still waiting for a reviewer.
+    MomentumQueued = typing.TypedDict("MomentumQueued", {
+        "id": "str",
+        "kind": "str | None",
+        "pr": "int | None",
+        "repo": "str | None",
+        "state": "str",
+        "commissioned_at": "str | None",
+    })
+
+    MomentumQueue = typing.TypedDict("MomentumQueue", {
+        "n": "int",
+        "rows": "list[MomentumQueued] | None",
+    })
+
+    # MomentumRounds is a card's open pull request by the review rounds it has taken. Outcome is the
+    # newest result's: pass, fail or unresolved.
+    MomentumRounds = typing.TypedDict("MomentumRounds", {
+        "id": "str",
+        "name": "str | None",
+        "pr": "int",
+        "rounds": "int",
+        "ceiling": "int | None",
+        "outcome": "str | None",
+        "verdict": "str | None",
+    })
+
+    MomentumRoundList = typing.TypedDict("MomentumRoundList", {
+        "n": "int",
+        "rows": "list[MomentumRounds] | None",
+    })
+
+    # MomentumLatency is the median seconds from commission to verdict over the verdicts given in the
+    # window, nil when none was.
+    MomentumLatency = typing.TypedDict("MomentumLatency", {
+        "n": "int",
+        "median": "float | None",
+    })
+
+    MomentumGates = typing.TypedDict("MomentumGates", {
+        "queued": "MomentumQueue",
+        "rounds": "MomentumRoundList",
+        "latency": "MomentumLatency",
+    })
+
+    # MovingRead is GET /moving: what the phone's "What's moving" tab draws, the sessions the desk's
+    # fleet shows with the cards they execute and, above them, the team's accounts as the usage strip
+    # reads them. It is the phone's projection of the desk's session and account reads: it names an account
+    # by the team's number and the reader's own label, and carries no account, machine or credential id.
+    MovingRead = typing.TypedDict("MovingRead", {
+        "sessions": "list[MovingSession] | None",
+        "resting": "list[MovingSession] | None",
+        "parked": "int",
+        "accounts": "list[MovingAccount] | None",
+        "may_write": "bool",
+    })
+
+    # MovingSession is one enrolled session: who it is, what it runs on, how it stands and since when,
+    # what it last said it is doing, and the cards it executes.
+    MovingSession = typing.TypedDict("MovingSession", {
+        "name": "str",
+        "harness": "str",
+        "model": "str | None",
+        "model_maker": "str | None",
+        "rarity": "str | None",
+        "enrolled_at": "str",
+        "machine_name": "str | None",
+        "account": "MovingSessionAccount | None",
+        "parked": "bool",
+        "seat": "bool",
+        "activity": "str | None",
+        "since": "str | None",
+        "stale": "bool",
+        "stuck": "bool",
+        "doing": "str | None",
+        "blocked_on": "str | None",
+        "turn": "str | None",
+        "turn_since": "str | None",
+        "tool": "str | None",
+        "tool_since": "str | None",
+        "thinking_since": "str | None",
+        "background": "int | None",
+        "effort": "str | None",
+        "context": "SessionContext | None",
+        "cards": "list[MovingCard] | None",
+        "capabilities": "list[str] | None",
+        "files_max": "typing.NotRequired[int | None]",
+    })
+
+    # MovingSessionAccount names the account a session spends, as MovingAccount names one.
+    MovingSessionAccount = typing.TypedDict("MovingSessionAccount", {
+        "vendor": "str",
+        "number": "int | None",
+        "label": "str | None",
+    })
+
+    # MovingCard is a card a session executes, by its wire id and name; Done is whether the session has
+    # said done for it.
+    MovingCard = typing.TypedDict("MovingCard", {
+        "id": "str",
+        "name": "str",
+        "done": "bool",
+    })
+
+    # MovingAccount is one account the team reads, named by vendor, the team's number and the reader's
+    # own label, with its published verdict's state and its reading's windows.
+    MovingAccount = typing.TypedDict("MovingAccount", {
+        "vendor": "str",
+        "number": "int | None",
+        "label": "str | None",
+        "harness": "str",
+        "serves": "bool",
+        "verdict": "str",
+        "verdict_reason": "str",
+        "taken_at": "str",
+        "live_until": "str",
+        "windows": "list[MovingWindow] | None",
+        "plan": "str | None",
+        "organization_type": "str | None",
+    })
+
+    # MovingWindow is one window of a reading in UsageLimit's own shapes, with what the desk's health
+    # reads of it: Used is a fraction, ResetsAt as the reading wrote it.
+    MovingWindow = typing.TypedDict("MovingWindow", {
+        "name": "str",
+        "role": "str | None",
+        "window_minutes": "float | None",
+        "used": "float | None",
+        "resets_at": "str | None",
+        "held": "bool | None",
+        "projection": "UsageProjection | None",
+        "linear": "typing.NotRequired[UsageLinear | None]",
+        "waste": "typing.NotRequired[MovingWaste | None]",
+        "scope": "str | None",
+        "scopes": "typing.NotRequired[list[str] | None]",
+        "group": "typing.NotRequired[str | None]",
+    })
+
+    # MovingWaste is a window's waste state alone.
+    MovingWaste = typing.TypedDict("MovingWaste", {
+        "state": "str",
+    })
+
+    # MovingMachines is GET /moving/machines: the workspace's machines as the phone's Fleet draws them,
+    # with whether the fleet is held.
+    MovingMachines = typing.TypedDict("MovingMachines", {
+        "items": "list[MovingMachine] | None",
+        "more": "bool",
+        "read_at": "str",
+        "held": "MovingHold | None",
+    })
+
+    # MovingMachine is one machine: the fleet read's own FleetMachine, carrying only what the phone
+    # draws — no machine, host, registration or account id, every nested root counted in NestedOmitted
+    # rather than named — the workers its host runs against the cap it applied, nil where the host states
+    # none, and the logins this reader may drain.
+    MovingMachine = typing.TypedDict("MovingMachine", {
+        "key": "str",
+        "machine": "FleetMachine",
+        "workers": "HostWorkers | None",
+        "logins": "list[MovingLogin] | None",
+    })
+
+    # MovingLogin is one hardware and OS user of a machine, which is what a take-back takes.
+    MovingLogin = typing.TypedDict("MovingLogin", {
+        "number": "int",
+        "registration": "typing.NotRequired[str]",
+        "leaving": "bool",
+        "work": "int",
+    })
+
+    # MovingHold is who holds the fleet and why.
+    MovingHold = typing.TypedDict("MovingHold", {
+        "name": "str",
+        "why": "str",
+    })
+
+    ApproveDeviceRequest = typing.TypedDict("ApproveDeviceRequest", {
+        "hardware": "str",
+        "os_node": "str",
+        "profile": "str",
+        "reach": "str",
+    })
+
+    ExchangeDeviceRequest = typing.TypedDict("ExchangeDeviceRequest", {
+        "hardware": "str",
+        "os_node": "str",
+    })
+
+    DeviceApproval = typing.TypedDict("DeviceApproval", {
+        "approval_id": "str",
+        "secret": "str",
+        "machine": "str",
+        "os_node": "str",
+        "profile": "str",
+        "reach": "str",
+        "iat": "int",
+        "exp": "int",
+    })
+
+    RenewalProgress = typing.TypedDict("RenewalProgress", {
+        "status": "str",
+        "reason": "str",
+        "recheck_at": "int",
+    })
+
+    # MachineRevocation answers a machine's revocation of its own admission.
+    MachineRevocation = typing.TypedDict("MachineRevocation", {
+        "status": "str",
+    })
+
+    # ObservationBatchBody is POST /{team}/{workspace}/steering/observe/batch: one to sixteen of a session's
+    # spooled observations of one incarnation that names its runtime, oldest first, each the body of the
+    # single observe route (#11575).
+    ObservationBatchBody = typing.TypedDict("ObservationBatchBody", {
+        "observations": "list[typing.Any] | None",
+    })
+
+    # ObservationBatchAnswer is a result for each observation of the batch, in its order.
+    ObservationBatchAnswer = typing.TypedDict("ObservationBatchAnswer", {
+        "results": "list[ObservationResult] | None",
+    })
+
+    # ObservationResult is what the single observe route answers one observation: Status, the Release the
+    # door runs and, for an event that accepts one, the Notice its session is told; or Refused, the check
+    # that quarantines it, which no retry of it changes.
+    ObservationResult = typing.TypedDict("ObservationResult", {
+        "status": "typing.NotRequired[str]",
+        "release": "typing.NotRequired[str]",
+        "notice": "typing.NotRequired[str]",
+        "refused": "typing.NotRequired[str]",
+    })
+
+    # OwnershipOffers is the open offers of one kind a person is party to (#8430): those offered to
+    # them, less any they declined, and those they made, which never show a decline.
+    OwnershipOffers = typing.TypedDict("OwnershipOffers", {
+        "to_you": "list[OwnershipOffer] | None",
+        "from_you": "list[OwnershipOffer] | None",
+    })
+
+    # OwnershipOffer is one open offer. Login is the giver's in ToYou and the recipient's as the giver
+    # typed it in FromYou. An account offer names the account by Vendor and AccountID.
+    OwnershipOffer = typing.TypedDict("OwnershipOffer", {
+        "id": "str",
+        "kind": "str",
+        "vendor": "str",
+        "account_id": "str",
+        "login": "str",
+        "made_at": "str",
+        "lapses_at": "str",
+    })
+
+    # OfferAnswer is the answer to a party's word on an offer: accepted, declined or withdrawn.
+    OfferAnswer = typing.TypedDict("OfferAnswer", {
+        "id": "str",
+        "status": "str",
+    })
+
+    # InstallationClaimBody connects GitHub for a team: the code GitHub handed back when its owner
+    # authorized the App, and the repository whose installation the owner administers. Verifier is
+    # the PKCE verifier when the authorization carried a challenge.
+    InstallationClaimBody = typing.TypedDict("InstallationClaimBody", {
+        "code": "str",
+        "verifier": "typing.NotRequired[str]",
+        "repository": "str",
+    })
+
+    # InstallationClaimAnswer is the team's hold on the installation: newly "claimed", or already the
+    # team's ("held"), and the workspaces serving the repository that now read it as their source. A
+    # replay has no installation to name, and says so with Replayed.
+    InstallationClaimAnswer = typing.TypedDict("InstallationClaimAnswer", {
+        "status": "str",
+        "installation_id": "typing.NotRequired[int]",
+        "repository": "typing.NotRequired[str]",
+        "sources": "typing.NotRequired[list[str] | None]",
+        "replayed": "typing.NotRequired[bool]",
+    })
+
+    # InstallationReleaseAnswer is the team's giving up of an installation it holds: "released", or
+    # the same answer a retry reads ("replayed").
+    InstallationReleaseAnswer = typing.TypedDict("InstallationReleaseAnswer", {
+        "status": "str",
+        "replayed": "typing.NotRequired[bool]",
+    })
+
+    # WorkspaceCreateBody makes a team's workspace (#11130, stage 2 design S3): its name, a label that
+    # suggests the slug its address takes; the repositories it wants, each with GitHub's id where known;
+    # and home, the repository a classic workspace is made for. A body without home is a folder, refused
+    # folder-unserved until the release that serves folders. The old body names only repository, read
+    # as a classic create of it.
+    WorkspaceCreateBody = typing.TypedDict("WorkspaceCreateBody", {
+        "repository": "typing.NotRequired[str]",
+        "name": "typing.NotRequired[str]",
+        "repositories": "typing.NotRequired[list[WorkspaceRepositoryBody] | None]",
+        "home": "typing.NotRequired[str]",
+    })
+
+    # RepositoriesBody wants more repositories for a workspace, the owner's or the seat's (#11130, stage 2
+    # design S3); RepositoriesAnswer is every live want after it.
+    RepositoriesBody = typing.TypedDict("RepositoriesBody", {
+        "repositories": "list[WorkspaceRepositoryBody] | None",
+    })
+
+    RepositoriesAnswer = typing.TypedDict("RepositoriesAnswer", {
+        "repositories": "list[WorkspaceRepositoryDTO] | None",
+        "replayed": "typing.NotRequired[bool]",
+        "position": "int",
+    })
+
+    # RepositoryReleaseAnswer is a want released by its own id, the owner's alone; the source reading it
+    # is retired in the same command.
+    RepositoryReleaseAnswer = typing.TypedDict("RepositoryReleaseAnswer", {
+        "want": "str",
+        "status": "str",
+        "replayed": "typing.NotRequired[bool]",
+        "position": "int",
+    })
+
+    # RepositoryCharterBody chooses a live want as the workspace's charter, the owner's or the seat's;
+    # RepositoryCharterAnswer is the choice kept on that want and bound while its source is live.
+    RepositoryCharterBody = typing.TypedDict("RepositoryCharterBody", {
+        "want": "str",
+    })
+
+    RepositoryCharterAnswer = typing.TypedDict("RepositoryCharterAnswer", {
+        "want": "str",
+        "status": "str",
+        "replayed": "typing.NotRequired[bool]",
+        "position": "int",
+    })
+
+    # WorkspaceRepositoryBody is one repository a workspace is to want, with GitHub's id where the
+    # client read it.
+    WorkspaceRepositoryBody = typing.TypedDict("WorkspaceRepositoryBody", {
+        "repository": "str",
+        "repository_id": "typing.NotRequired[int]",
+    })
+
+    # WorkspaceCreateAnswer is the new workspace as access lists it, and its source: "registered" when
+    # the team already held the repository's installation, so the source is read from now; empty when
+    # Connect GitHub has yet to run for it.
+    WorkspaceCreateAnswer = typing.TypedDict("WorkspaceCreateAnswer", {
+        "id": "str",
+        "workspace_id": "str",
+        "team_id": "str",
+        "repo": "str",
+        "address": "str",
+        "source": "typing.NotRequired[str]",
+        "replayed": "typing.NotRequired[bool]",
+    })
+
+    # TeamNameBody is the name a team's owner gives it; TeamNameAnswer is the name kept, trimmed.
+    TeamNameBody = typing.TypedDict("TeamNameBody", {
+        "name": "str",
+    })
+
+    TeamNameAnswer = typing.TypedDict("TeamNameAnswer", {
+        "name": "str",
+    })
+
+    # SlugBody is the slug a team's owner moves the team or a workspace to; TeamSlugAnswer is the team's
+    # new slug, and WorkspaceAddressAnswer the workspace's new `<team>/<workspace>`.
+    SlugBody = typing.TypedDict("SlugBody", {
+        "slug": "str",
+    })
+
+    TeamSlugAnswer = typing.TypedDict("TeamSlugAnswer", {
+        "slug": "str",
+    })
+
+    WorkspaceAddressAnswer = typing.TypedDict("WorkspaceAddressAnswer", {
+        "address": "str",
+    })
+
+    # WorkspaceRetireAnswer names the workspace retired, by the alias it was reached at.
+    WorkspaceRetireAnswer = typing.TypedDict("WorkspaceRetireAnswer", {
+        "retired": "str",
+    })
+
+    # TeamRetireBody is the owner's word for a team's retirement: the team's address, typed.
+    TeamRetireBody = typing.TypedDict("TeamRetireBody", {
+        "confirm": "str",
+    })
+
+    # TeamRetireAnswer names the team retired, by its id; Already when an earlier request retired it.
+    TeamRetireAnswer = typing.TypedDict("TeamRetireAnswer", {
+        "retired": "str",
+        "already": "bool",
+    })
+
+    # TeamIntentBody is an operator's authorization of a team of one's own for a GitHub identity, which
+    # need not have signed up yet: its numeric id, and its login for display.
+    TeamIntentBody = typing.TypedDict("TeamIntentBody", {
+        "github_id": "int",
+        "login": "str",
+    })
+
+    # TeamIntentAnswer names the authorization, which the person's access lists as a "team" invitation.
+    TeamIntentAnswer = typing.TypedDict("TeamIntentAnswer", {
+        "id": "str",
+        "replayed": "typing.NotRequired[bool]",
+    })
+
+    # TeamCreateBody creates the team an authorization reserved for the caller, with its first
+    # workspace: the repository it serves is the workspace's name. Each takes the address its name
+    # suggests, `<team>/<workspace>`.
+    TeamCreateBody = typing.TypedDict("TeamCreateBody", {
+        "authorization": "str",
+        "team_name": "str",
+        "workspace_name": "str",
+    })
+
+    # TeamCreateAnswer is the new team, of which the caller is the owner, and its first workspace.
+    TeamCreateAnswer = typing.TypedDict("TeamCreateAnswer", {
+        "id": "str",
+        "workspace": "WorkspaceDTO",
+        "replayed": "typing.NotRequired[bool]",
+    })
+
+    # InstallationHeld says whether the team holds the App's installation on a repository, which is
+    # when its workspaces' sources can be read: what the install engine waits for after the owner is
+    # sent to Connect GitHub.
+    InstallationHeld = typing.TypedDict("InstallationHeld", {
+        "held": "bool",
+        "installation_id": "typing.NotRequired[int]",
+        "repository": "typing.NotRequired[str]",
+        "refused": "typing.NotRequired[InstallationRefused | None]",
+        "reconciling": "typing.NotRequired[InstallationReconciling | None]",
+        "waiting": "typing.NotRequired[InstallationWaiting | None]",
+    })
+
+    # WorkspaceRepositories is where each repository a workspace wants stands (stage 2 design S4).
+    WorkspaceRepositories = typing.TypedDict("WorkspaceRepositories", {
+        "repositories": "list[WorkspaceRepositoryStanding] | None",
+    })
+
+    # WorkspaceRepositoryStanding is one want: held, waiting and why, or refused and on what.
+    WorkspaceRepositoryStanding = typing.TypedDict("WorkspaceRepositoryStanding", {
+        "id": "str",
+        "repository": "str",
+        "repository_id": "typing.NotRequired[int]",
+        "state": "str",
+        "installation_id": "typing.NotRequired[int]",
+        "why": "typing.NotRequired[str]",
+        "check": "typing.NotRequired[str]",
+        "approver": "typing.NotRequired[str]",
+    })
+
+    # InstallationWaiting is what a repository not yet held waits on.
+    InstallationWaiting = typing.TypedDict("InstallationWaiting", {
+        "check": "str",
+        "approver": "typing.NotRequired[str]",
+        "account": "typing.NotRequired[str]",
+        "installation_id": "typing.NotRequired[int]",
+    })
+
+    # InstallationReconciling is where the webhook's reconcile of an installation stands.
+    InstallationReconciling = typing.TypedDict("InstallationReconciling", {
+        "check": "str",
+        "at": "str",
+        "settled": "typing.NotRequired[bool]",
+    })
+
+    # InstallationRefused is a Connect GitHub claim coordination refused.
+    InstallationRefused = typing.TypedDict("InstallationRefused", {
+        "check": "str",
+        "at": "str",
+        "request": "str",
+    })
+
+    # PeakWindowRead describes one binding's offering, not an account-wide quota verdict.
+    PeakWindowRead = typing.TypedDict("PeakWindowRead", {
+        "state": "str",
+        "binding": "str",
+        "vendor": "str",
+        "account": "str",
+        "offering": "typing.NotRequired[str]",
+        "from": "typing.NotRequired[str | None]",
+        "to": "typing.NotRequired[str | None]",
+        "buffer_start": "typing.NotRequired[str | None]",
+        "factor": "typing.NotRequired[float]",
+        "source": "typing.NotRequired[str]",
+        "source_taken_at": "typing.NotRequired[str | None]",
+        "frozen": "bool",
+        "reason": "typing.NotRequired[str]",
+    })
+
+    # PeakOverrideBody is the seat or the owner running a vendor's peak through for this workspace's
+    # work: builds, gates or both, until an RFC 3339 time or a duration from now (the vendor's known
+    # window's end when it names none), and why (#9712).
+    PeakOverrideBody = typing.TypedDict("PeakOverrideBody", {
+        "vendor": "str",
+        "work": "str",
+        "until": "typing.NotRequired[str]",
+        "why": "str",
+    })
+
+    # PeakOverrideEndBody ends the override standing for a vendor, with why when one is given.
+    PeakOverrideEndBody = typing.TypedDict("PeakOverrideEndBody", {
+        "vendor": "str",
+        "why": "typing.NotRequired[str]",
+    })
+
+    # PeakOverrideRead is a peak override as it was recorded: who, by kind (owner or seat), and when.
+    PeakOverrideRead = typing.TypedDict("PeakOverrideRead", {
+        "id": "str",
+        "vendor": "str",
+        "work": "str",
+        "until": "str",
+        "why": "str",
+        "by": "str",
+        "at": "str",
+    })
+
+    # PeakOverrideAnswer is the override a record or an end settled on.
+    PeakOverrideAnswer = typing.TypedDict("PeakOverrideAnswer", {
+        "status": "str",
+        "override": "PeakOverrideRead",
+        "replayed": "bool",
+    })
+
+    # PlacementRead is where the arbiter would place a launch, read without placing it: each judged
+    # candidate, the chosen one first and the rest by the order they were ranked by, then the ones a
+    # check took out before judging. Reason is why none would be chosen, empty when one would.
+    PlacementRead = typing.TypedDict("PlacementRead", {
+        "arbiter_first": "bool",
+        "reason": "typing.NotRequired[str]",
+        "candidates": "list[PlacementCandidate] | None",
+        "filtered": "list[PlacementFiltered] | None",
+    })
+
+    # PlacementCandidate is one judged machine and account: the account's verdict and number, the
+    # host's measured room and worker cap, the launch terms and their weighted order, and the check that
+    # passed it over, empty when it was ranked.
+    PlacementCandidate = typing.TypedDict("PlacementCandidate", {
+        "machine": "str",
+        "host": "typing.NotRequired[str]",
+        "vendor": "str",
+        "account": "typing.NotRequired[str]",
+        "chosen": "bool",
+        "account_number": "typing.NotRequired[int | None]",
+        "account_sessions": "typing.NotRequired[int | None]",
+        "verdict": "typing.NotRequired[PlacementVerdict | None]",
+        "overloaded": "bool",
+        "load_room": "typing.NotRequired[float | None]",
+        "worker_limit": "typing.NotRequired[int | None]",
+        "worker_used": "typing.NotRequired[int | None]",
+        "terms": "typing.NotRequired[PlacementTerms | None]",
+        "order": "typing.NotRequired[float | None]",
+        "passed": "typing.NotRequired[str]",
+        "model": "typing.NotRequired[str]",
+        "fast": "typing.NotRequired[bool]",
+        "fast_model": "typing.NotRequired[str]",
+        "fast_eligible": "typing.NotRequired[bool]",
+        "fast_kept_by": "typing.NotRequired[str]",
+        "above": "typing.NotRequired[int]",
+        "rung": "typing.NotRequired[str]",
+        "harness": "typing.NotRequired[str]",
+        "harness_from": "typing.NotRequired[str]",
+        "preferred_harness": "typing.NotRequired[str]",
+        "harness_why": "typing.NotRequired[str]",
+        "effort": "typing.NotRequired[str]",
+        "thinking": "typing.NotRequired[str]",
+        "multiplier": "typing.NotRequired[float | None]",
+        "launcher_command": "typing.NotRequired[str]",
+        "draw": "typing.NotRequired[PlacementDraw | None]",
+        "scarcity_bottleneck": "typing.NotRequired[ScarcityBottleneck | None]",
+        "waste": "typing.NotRequired[PlacementWaste | None]",
+        "binding": "typing.NotRequired[str]",
+        "peak": "typing.NotRequired[PlacementPeak | None]",
+        "peak_exception": "typing.NotRequired[str]",
+        "frozen": "typing.NotRequired[bool]",
+    })
+
+    # PlacementWaste is the largest-window capacity fact a placement candidate was ranked by.
+    PlacementWaste = typing.TypedDict("PlacementWaste", {
+        "window": "str",
+        "resets_at": "typing.NotRequired[str | None]",
+        "state": "str",
+        "trigger": "typing.NotRequired[str]",
+        "waste_at_near_peak": "typing.NotRequired[float | None]",
+        "unspent": "typing.NotRequired[float | None]",
+    })
+
+    # PlacementPeak is a candidate's retained peak evidence as its placement reads answer it (#7503):
+    # the reading's wire as capacity_state returned it and when it was taken, the models and offering
+    # it read, and the work, buffer and reading-age bound the peak was judged against.
+    PlacementPeak = typing.TypedDict("PlacementPeak", {
+        "reading": "typing.NotRequired[PlacementReading | None]",
+        "models": "list[str] | None",
+        "offering": "str",
+        "work_ns": "int",
+        "buffer_ns": "int",
+        "max_reading_age_ns": "int",
+    })
+
+    # PlacementReading is a reading's wire and when it was taken.
+    PlacementReading = typing.TypedDict("PlacementReading", {
+        "wire": "typing.Any",
+        "taken_at": "str",
+    })
+
+    # PlacementVerdict is the account's verdict as placement judged it.
+    PlacementVerdict = typing.TypedDict("PlacementVerdict", {
+        "state": "str",
+        "reason": "typing.NotRequired[str]",
+        "tier": "int",
+        "score": "float",
+    })
+
+    # PlacementTerms are a launch candidate's terms before weighting.
+    PlacementTerms = typing.TypedDict("PlacementTerms", {
+        "scarcity": "typing.NotRequired[float]",
+        "runway": "float",
+        "room": "float",
+        "load": "float",
+        "spread": "float",
+        "share": "float",
+        "dedicated": "float",
+        "on_battery": "typing.NotRequired[float]",
+    })
+
+    # PlacementFiltered is a candidate a check took out before judging, and the check. NoAccount is
+    # the launchers this machine's census said offer nothing, each with its one cause (#6793), on the
+    # entries the launcher's absence filtered: what the entry's own machine could have said.
+    PlacementFiltered = typing.TypedDict("PlacementFiltered", {
+        "machine": "str",
+        "host": "typing.NotRequired[str]",
+        "vendor": "str",
+        "account": "typing.NotRequired[str]",
+        "reason": "str",
+        "no_account": "typing.NotRequired[list[FleetNoAccount] | None]",
+        "forge_login": "typing.NotRequired[ForgeLogin | None]",
+    })
+
+    # PlacementDraw is a candidate's measured quota-draw forecast as the decision journal keeps it
+    # (#7167, design.md "Journal contract"): version 1, the fleet occupancy the decision read, the
+    # team's own allocation count when one paired (absent when none did — a window fitted on the
+    # team's basis composes over it, one fitted on the fleet's over the occupancy, each window its
+    # own, because the basis travels with the estimate), the meter's age, the calibration applied,
+    # the stage, whether the account's draw is measured, the forecast verdict and the per-window
+    # fits. Immutable once written.
+    PlacementDraw = typing.TypedDict("PlacementDraw", {
+        "version": "int",
+        "occupancy": "int",
+        "team_occupancy": "typing.NotRequired[int | None]",
+        "age_ns": "int",
+        "calibration_percent": "int",
+        "stage": "str",
+        "measured": "bool",
+        "forecast_verdict": "typing.NotRequired[PlacementVerdict | None]",
+        "windows": "list[PlacementDrawWindow] | None",
+    })
+
+    # PlacementDrawWindow is one window's fitted draw: the current resets_at, the fitted
+    # fraction-of-quota per second (absent when unmeasured), where the fit came from, how many
+    # retained samples fed it, their reading range, the reset the samples were taken under when a
+    # prior supplied the fit, and which count basis the estimate travels with.
+    PlacementDrawWindow = typing.TypedDict("PlacementDrawWindow", {
+        "window": "str",
+        "window_minutes": "float",
+        "resets_at": "str",
+        "rate_per_second": "typing.NotRequired[float | None]",
+        "source": "str",
+        "samples": "int",
+        "first_reading": "typing.NotRequired[str | None]",
+        "last_reading": "typing.NotRequired[str | None]",
+        "sample_resets_at": "typing.NotRequired[str | None]",
+        "count_basis": "typing.NotRequired[str]",
+    })
+
+    # ScarcityBottleneck explains a host's most restricted other standing route. Replay uses only the
+    # retained numeric scarcity term, never this explanation or today's topology.
+    ScarcityBottleneck = typing.TypedDict("ScarcityBottleneck", {
+        "vendor": "str",
+        "model": "str",
+        "homes": "int",
+    })
+
+    # PlacementDecisions answers a workspace's recorded placement decisions, newest first (#6655): asked
+    # for one launch's, gate round's or session's placement, each run of it; otherwise each placement's
+    # newest decision in the last day that was not a wait.
+    PlacementDecisions = typing.TypedDict("PlacementDecisions", {
+        "items": "list[PlacementRun] | None",
+    })
+
+    # PlacementRun is one placement decision, or a run of waiting decisions alike in all but their
+    # scores, collapsed into the newest: Count of them, the first at First.
+    PlacementRun = typing.TypedDict("PlacementRun", {
+        "id": "str",
+        "work_kind": "str",
+        "work_id": "str",
+        "outcome": "str",
+        "reason": "str | None",
+        "policy": "int",
+        "decided_at": "str",
+        "first": "str",
+        "count": "int",
+        "asked": "PlacementAsk",
+        "candidates": "list[PlacementCandidate] | None",
+        "filtered": "list[PlacementFiltered] | None",
+    })
+
+    # PlacementAsk is what was asked to be placed: a launch's harness, model or floor, effort and card;
+    # a gate round's kind, repository, pull request or branch, and round.
+    PlacementAsk = typing.TypedDict("PlacementAsk", {
+        "harness": "typing.NotRequired[str | None]",
+        "model": "typing.NotRequired[str | None]",
+        "floor": "typing.NotRequired[str | None]",
+        "effort": "typing.NotRequired[str | None]",
+        "card": "typing.NotRequired[str | None]",
+        "gate": "typing.NotRequired[str | None]",
+        "repo": "typing.NotRequired[str | None]",
+        "pr": "typing.NotRequired[int | None]",
+        "branch": "typing.NotRequired[str | None]",
+        "round": "typing.NotRequired[int | None]",
+        "fast": "typing.NotRequired[bool]",
+    })
+
+    # PoolBoxBody is write-only. Its key is never part of an answer or event.
+    PoolBoxBody = typing.TypedDict("PoolBoxBody", {
+        "key": "str",
+        "purpose": "typing.NotRequired[str]",
+        "generation": "typing.NotRequired[int]",
+    })
+
+    # PoolBoxRemovalBody is a removal's body, which the owner's browser may leave empty.
+    PoolBoxRemovalBody = typing.TypedDict("PoolBoxRemovalBody", {
+        "generation": "typing.NotRequired[int]",
+    })
+
+    # PoolBox is a box's entry in the workspace's pool, without its key (doc 220 §3.3).
+    PoolBox = typing.TypedDict("PoolBox", {
+        "provider": "str",
+        "machine_id": "str",
+        "hardware": "str",
+        "purpose": "str",
+        "host": "str",
+        "hint": "str",
+        "revision": "int",
+        "set_by": "str",
+        "set_at": "str",
+        "linked_after_seconds": "typing.NotRequired[int | None]",
+        "counted_since": "str",
+        "counted_to": "str",
+        "awake_seconds": "int",
+        "unread_seconds": "int",
+        "judging_seconds": "int",
+    })
+
+    # PoolBoxList is never null: an empty pool answers an empty list.
+    PoolBoxList = typing.TypedDict("PoolBoxList", {
+        "boxes": "list[PoolBox]",
+    })
+
+    PoolBoxRemoval = typing.TypedDict("PoolBoxRemoval", {
+        "removed": "bool",
+    })
+
+    # AgentRefusal is the body an agent route's own handler refuses with, as application/json: the
+    # incumbent's shape, which the machine's agent reads. A refusal before the handler (admission,
+    # routing) is still the Problem.
+    AgentRefusal = typing.TypedDict("AgentRefusal", {
+        "refused": "str",
+        "title": "typing.NotRequired[str]",
+        "detail": "typing.NotRequired[str]",
+        "request": "typing.NotRequired[str]",
+    })
+
+    # Problem is a refusal's body (RFC 9457). Code names the check that refused,
+    # never a value; Title is a human sentence and never carries a secret or token.
+    Problem = typing.TypedDict("Problem", {
+        "type": "str",
+        "status": "int",
+        "code": "str",
+        "field": "typing.NotRequired[str]",
+        "title": "typing.NotRequired[str]",
+        "detail": "typing.NotRequired[str]",
+        "remedy": "typing.Literal[\"reconnect\", \"fix-input\", \"resend\", \"wait\", \"update-plugin\", \"none\"]",
+        "standing": "typing.NotRequired[AccountSpend | None]",
+        "destinations": "typing.NotRequired[list[AccountCopyTaken] | None]",
+        "wait_seconds": "typing.NotRequired[int]",
+        "request": "typing.NotRequired[str]",
+    })
+
+    # ProductionHoldBody holds production on the release it serves (documentation/ci/34 §5), fenced by
+    # the seat's generation. The authenticated carrier names the holder, never this body.
+    ProductionHoldBody = typing.TypedDict("ProductionHoldBody", {
+        "why": "str",
+        "generation": "int",
+    })
+
+    # ProductionHoldAnswer is the hold as serve wrote it.
+    ProductionHoldAnswer = typing.TypedDict("ProductionHoldAnswer", {
+        "by": "str",
+        "generation": "int",
+    })
+
+    # ProductionReleaseBody releases the seat's hold on production, fenced by the seat's generation.
+    ProductionReleaseBody = typing.TypedDict("ProductionReleaseBody", {
+        "generation": "int",
+    })
+
+    # ProductionReleaseAnswer says whether the seat's hold stood to release, and whether the watch
+    # workspace's fleet hold still holds production, which only the fleet's release lifts.
+    ProductionReleaseAnswer = typing.TypedDict("ProductionReleaseAnswer", {
+        "released": "bool",
+        "fleet_held": "bool",
+    })
+
+    # ProductionRetryBody asks the next pass to deploy again the release whose attempt it names,
+    # fenced by the seat's generation.
+    ProductionRetryBody = typing.TypedDict("ProductionRetryBody", {
+        "attempt": "str",
+        "generation": "int",
+    })
+
+    # ProductionRetryAnswer is the attempt the retry names.
+    ProductionRetryAnswer = typing.TypedDict("ProductionRetryAnswer", {
+        "attempt": "str",
+    })
+
+    # PushSubscriptionBody is the body of POST /push/subscriptions: the browser's PushSubscription as
+    # its toJSON() writes it, whose expiry is taken and not kept; or a phone's native address, its
+    # transport (fcm), the build variant it names as a routing hint, and its device token. A body is
+    # one shape or the other, never a mixture.
+    PushSubscriptionBody = typing.TypedDict("PushSubscriptionBody", {
+        "endpoint": "typing.NotRequired[str]",
+        "expirationTime": "typing.NotRequired[float | None]",
+        "keys": "typing.NotRequired[PushSubscriptionKeys]",
+        "transport": "typing.NotRequired[str]",
+        "variant": "typing.NotRequired[str]",
+        "token": "typing.NotRequired[str]",
+    })
+
+    # PushSubscriptionKeys are the browser's two keys, base64url: its P-256 public key and its
+    # authentication secret.
+    PushSubscriptionKeys = typing.TypedDict("PushSubscriptionKeys", {
+        "p256dh": "str",
+        "auth": "str",
+    })
+
+    # PushSubscriptionAnswer is a registration's answer: the subscription and the revision it now holds.
+    PushSubscriptionAnswer = typing.TypedDict("PushSubscriptionAnswer", {
+        "id": "str",
+        "revision": "int",
+        "sign_in_bound": "typing.NotRequired[bool]",
+    })
+
+    # PushSubscriptionList is GET /push/subscriptions: the reader's own active subscriptions, never
+    # where they deliver.
+    PushSubscriptionList = typing.TypedDict("PushSubscriptionList", {
+        "subscriptions": "list[PushSubscriptionDTO] | None",
+    })
+
+    PushSubscriptionDTO = typing.TypedDict("PushSubscriptionDTO", {
+        "id": "str",
+        "revision": "int",
+        "created_at": "str",
+    })
+
+    # PushRevocationAnswer is a revocation's answer: the subscription it ended.
+    PushRevocationAnswer = typing.TypedDict("PushRevocationAnswer", {
+        "id": "str",
+    })
+
+    # PushKey is the workspace's VAPID public key, base64url of its uncompressed P-256 point: the
+    # applicationServerKey a browser subscribes with.
+    PushKey = typing.TypedDict("PushKey", {
+        "public_key": "str",
+    })
+
+    # PushCommandBody is the body of a push command its path names whole: the key's and a
+    # revocation's, {}.
+    PushCommandBody = typing.TypedDict("PushCommandBody", {})
+
+    # PushTestAnswer is a test's answer: the one push it enqueued to the caller's own subscription.
+    PushTestAnswer = typing.TypedDict("PushTestAnswer", {
+        "effect": "str",
+    })
+
+    # PushRaiseBody is the body of POST /sessions/{session}/push/raises: the seat's generation, what
+    # the push shows, and the need or session its click lands on.
+    PushRaiseBody = typing.TypedDict("PushRaiseBody", {
+        "generation": "int",
+        "title": "str",
+        "text": "str",
+        "need": "typing.NotRequired[str]",
+        "session": "typing.NotRequired[str]",
+    })
+
+    # PushRaiseAnswer is a raise's answer: the raise and how many pushes it enqueued. Each is sent
+    # later; none has been delivered yet.
+    PushRaiseAnswer = typing.TypedDict("PushRaiseAnswer", {
+        "raise": "str",
+        "enqueued": "int",
+    })
+
+    # RebindBody is the seat moving a session to the machine that succeeded its own: the session, and
+    # that machine's registration as the session list names it (`machine_registration`).
+    RebindBody = typing.TypedDict("RebindBody", {
+        "to": "str",
+        "machine": "str",
+    })
+
+    # RebindAnswer is the session a rebind moved and the machine registration it now stands on.
+    RebindAnswer = typing.TypedDict("RebindAnswer", {
+        "session": "str",
+        "machine": "str",
+        "status": "str",
+        "replayed": "bool",
+    })
+
+    # Registry is the makers and the account vendors that differ from the default, the model cards, the
+    # platform ladder's ratings, the gate catalog's judges, the routes and the vendors' peak rules. Each section is read from the store that holds it today; the document is their one
+    # contract, and its version is the digest of its canonical encoding.
+    Registry = typing.TypedDict("Registry", {
+        "schema": "int",
+        "makers": "list[str] | None",
+        "vendors": "dict[str, RegistryVendor] | None",
+        "cards": "dict[str, ModelCard] | None",
+        "ladder": "list[RegistryRating] | None",
+        "judges": "list[RegistryJudge] | None",
+        "routes": "list[RegistryRoute] | None",
+        "peaks": "list[RegistryPeak] | None",
+    })
+
+    # RegistryGold is the gold document: the routes and peak rules a release ships, which the registry reads
+    # for a section its store has never been written, and the routes alone a machine routes by until a
+    # coordination sends it a part (#10142 slice 7).
+    RegistryGold = typing.TypedDict("RegistryGold", {
+        "schema": "int",
+        "routes": "list[RegistryRoute] | None",
+        "peaks": "typing.NotRequired[list[RegistryPeak] | None]",
+    })
+
+    # RegistryRoute is how a harness reaches a model on a vendor: the id its runtime is handed, the provider
+    # template where it has several, and the spec it declares where its own catalog does not list the model.
+    RegistryRoute = typing.TypedDict("RegistryRoute", {
+        "harness": "str",
+        "vendor": "str",
+        "model": "str",
+        "wire": "str",
+        "template": "typing.NotRequired[str | None]",
+        "window": "typing.NotRequired[int | None]",
+        "max_output": "typing.NotRequired[int | None]",
+        "roles": "typing.NotRequired[list[str] | None]",
+        "efforts": "typing.NotRequired[list[str] | None]",
+    })
+
+    # RegistryPeak is one rule of a vendor's peak schedule, keyed by its vendor and name: the hours in
+    # which the vendor charges an account's quota at Factor times its usual rate (#10142 slice 6). A rule
+    # with a Meter binds only an account whose reading names that limit kind; Models narrow it to work on
+    # those canonical models. From and To are clocks in TZ, a fixed offset, and a From after its To wraps
+    # past midnight, the window belonging to the day it starts on; a rule giving neither is the whole day. Since and
+    # Until are dates in TZ bounding the days a window may start on, Until's own excluded.
+    RegistryPeak = typing.TypedDict("RegistryPeak", {
+        "vendor": "str",
+        "name": "str",
+        "meter": "typing.NotRequired[str]",
+        "models": "typing.NotRequired[list[str] | None]",
+        "days": "typing.NotRequired[list[str] | None]",
+        "from": "typing.NotRequired[str]",
+        "to": "typing.NotRequired[str]",
+        "tz": "str",
+        "factor": "float",
+        "since": "typing.NotRequired[str]",
+        "until": "typing.NotRequired[str]",
+    })
+
+    # RegistryVendor is an account vendor's record where it differs from the default, which carries its own
+    # name's maker, resells nothing and lists what it serves (#10142 slice 7k).
+    RegistryVendor = typing.TypedDict("RegistryVendor", {
+        "carries": "VendorCarriage",
+        "unrouted": "list[str] | None",
+        "resells": "bool",
+        "lists_more_than_serves": "bool",
+    })
+
+    # VendorCarriage is which makers a vendor's accounts serve: own, its own name's maker, so a vendor named
+    # for no maker carries none; or listed, the makers it names, never empty.
+    VendorCarriage = typing.TypedDict("VendorCarriage", {
+        "kind": "str",
+        "makers": "typing.NotRequired[list[str] | None]",
+    })
+
+    # RegistryRating is one platform ladder row.
+    RegistryRating = typing.TypedDict("RegistryRating", {
+        "selector": "str",
+        "rarity": "str",
+        "model": "typing.NotRequired[str]",
+    })
+
+    # RegistryJudge is one gate catalog row, every column but its policy version.
+    RegistryJudge = typing.TypedDict("RegistryJudge", {
+        "vendor": "str",
+        "tier": "str",
+        "final": "bool",
+        "selector": "str",
+        "expected_model": "str",
+        "effort": "str",
+        "deeper": "bool",
+        "observation": "str",
+        "preference": "float",
+        "base_model": "typing.NotRequired[str | None]",
+        "maker": "typing.NotRequired[str | None]",
+    })
+
+    # RegistryPins are the versions of the stores the document was read from.
+    RegistryPins = typing.TypedDict("RegistryPins", {
+        "ladder": "int",
+        "catalog": "int",
+        "catalog_digest": "str",
+        "prices": "str",
+        "routes": "int",
+        "peaks": "int",
+    })
+
+    # RegistryRead is the registry as it stands, its version and the pins it was read at, and what
+    # coordination resolves of each model the document names: derived from the document, so no part of
+    # its version.
+    RegistryRead = typing.TypedDict("RegistryRead", {
+        "version": "str",
+        "registry": "Registry",
+        "pins": "RegistryPins",
+        "models": "dict[str, RegistryModel] | None",
+    })
+
+    # RegistryModel is a model the registry names, by its maker and its rung on the platform ladder the
+    # read holds; each is absent where nothing resolves it.
+    RegistryModel = typing.TypedDict("RegistryModel", {
+        "maker": "typing.NotRequired[str]",
+        "rung": "typing.NotRequired[str]",
+    })
+
+    # RegistryView is what every member reads of the registry (#10142 slice 6): the routes a brain is
+    # seated on, and the platform ladder's rung for each model they or the ladder's rows name. It carries no
+    # judge, evidence or held write; those are the platform team's to read.
+    RegistryView = typing.TypedDict("RegistryView", {
+        "routes": "list[BrainRoute] | None",
+        "rungs": "dict[str, str] | None",
+    })
+
+    # BrainRoute is a model a brain runs on in a harness whose brains are routed, and the levels it is
+    # launched at, shallowest first.
+    BrainRoute = typing.TypedDict("BrainRoute", {
+        "harness": "str",
+        "model": "str",
+        "efforts": "list[str] | None",
+    })
+
+    # RegistryOp is one change to the document: card.set replaces a model's card and card.delete removes
+    # it; ladder.rate rates a selector on the platform ladder at a rung with the model a floor starts, or
+    # takes it off with the rarity none; judge.add catalogues a judge with the evidence a harness reported
+    # it as its expected model, and judge.end takes the judge its vendor, tier, final and expected model name
+    # out of the catalog; route.set writes a route whole, and route.end takes out the route its harness,
+    # vendor and model name; peak.set writes a peak rule whole, and peak.end takes out the rule keyed by its
+    # vendor and name.
+    RegistryOp = typing.TypedDict("RegistryOp", {
+        "op": "str",
+        "model": "typing.NotRequired[str]",
+        "card": "typing.NotRequired[ModelCard | None]",
+        "selector": "typing.NotRequired[str]",
+        "rarity": "typing.NotRequired[str]",
+        "judge": "typing.NotRequired[RegistryJudge | None]",
+        "evidence": "typing.NotRequired[RegistryEvidence | None]",
+        "route": "typing.NotRequired[RegistryRoute | None]",
+        "peak": "typing.NotRequired[RegistryPeak | None]",
+    })
+
+    # RegistryEvidence is what a judge's harness reported as the reviewer's model, and where it read it.
+    RegistryEvidence = typing.TypedDict("RegistryEvidence", {
+        "model": "str",
+        "model_source": "str",
+    })
+
+    # RegistryBody changes the registry at base, the version the writer read.
+    RegistryBody = typing.TypedDict("RegistryBody", {
+        "base": "str",
+        "why": "str",
+        "ops": "list[RegistryOp] | None",
+    })
+
+    # RegistryAnswer is a write's outcome and the registry read after it.
+    RegistryAnswer = typing.TypedDict("RegistryAnswer", {
+        "status": "str",
+        "replayed": "bool",
+        "registry": "RegistryRead",
+    })
+
+    # RegroupBody is a regroup asked for by hand, by the seat or from the desk: why, and the request id
+    # that names this invocation, so a resend returns the regroup the first one raised or joined.
+    RegroupBody = typing.TypedDict("RegroupBody", {
+        "reason": "str",
+        "request_id": "str",
+    })
+
+    # RegroupAnswer is the regroup a request raised or joined, and the episode the brain answers it by.
+    RegroupAnswer = typing.TypedDict("RegroupAnswer", {
+        "regroup": "str",
+        "episode": "str",
+        "status": "str",
+        "replayed": "bool",
+    })
+
+    # RegroupReasonDTO is one occurrence a regroup carries.
+    RegroupReasonDTO = typing.TypedDict("RegroupReasonDTO", {
+        "producer": "str",
+        "reason": "str",
+        "at": "str",
+    })
+
+    # RegroupDTO is a pending regroup with every reason it carries.
+    RegroupDTO = typing.TypedDict("RegroupDTO", {
+        "id": "str",
+        "episode": "str",
+        "day": "str",
+        "created_by": "str",
+        "at": "str",
+        "reasons": "list[RegroupReasonDTO] | None",
+    })
+
+    # RegroupList is the workspace's pending regroups, oldest first, and how many more are pending.
+    RegroupList = typing.TypedDict("RegroupList", {
+        "regroups": "list[RegroupDTO] | None",
+        "omitted": "int",
+    })
+
+    # Releases answers GET /releases (5831-ledger-releases design.md): a page of the workspace's
+    # observed releases, newest published first, each with the range of commits it holds over the
+    # release before it, its merged commits marked shipped when a published release's tested content
+    # holds them, not merely reachable from a tag (doc 202 D9). The first page also answers each
+    # repository's tail, what merged after its newest release, and the pull requests open on its
+    # default branch. Next is where the page stopped.
+    Releases = typing.TypedDict("Releases", {
+        "releases": "list[ReleaseDTO] | None",
+        "next": "typing.NotRequired[str]",
+        "tails": "list[ReleaseRangeDTO] | None",
+        "open": "list[ReleasePullDTO] | None",
+        "red": "typing.NotRequired[list[ReleaseRedDTO] | None]",
+        "runs": "list[ReleaseRunDTO] | None",
+    })
+
+    # ReleaseRunDTO is one run of the workspace's release workflow as the record keeps it: GitHub's own
+    # status and conclusion, never folded away, with Stage the desk's read of them (queued, running,
+    # passed, failed or cancelled), its jobs done of total and its failed jobs' names once its read
+    # filled them, and the tag a release observed on its head, empty while none matches one.
+    ReleaseRunDTO = typing.TypedDict("ReleaseRunDTO", {
+        "repository": "str",
+        "run": "int",
+        "workflow": "str",
+        "event": "str",
+        "head_branch": "str",
+        "head": "str",
+        "url": "str",
+        "status": "str",
+        "conclusion": "typing.NotRequired[str]",
+        "stage": "str",
+        "jobs_done": "int | None",
+        "jobs_total": "int | None",
+        "failed_jobs": "list[str] | None",
+        "started_at": "typing.NotRequired[str | None]",
+        "ended_at": "typing.NotRequired[str | None]",
+        "tag": "typing.NotRequired[str]",
+    })
+
+    # ReleaseRedDTO is a red streak as CI's read states it, and when it was raised.
+    ReleaseRedDTO = typing.TypedDict("ReleaseRedDTO", {
+        "question": "str",
+        "since": "str",
+    })
+
+    # ReleaseDTO is one published release as its repository's read observed it: Release is GitHub's id,
+    # Commit the commit its tag resolved to, and MovedFrom each commit an earlier read found the tag on.
+    ReleaseDTO = typing.TypedDict("ReleaseDTO", {
+        "repository": "str",
+        "release": "int",
+        "tag": "str",
+        "name": "str",
+        "url": "str",
+        "prerelease": "bool",
+        "published_at": "str",
+        "commit": "str",
+        "shipped_from": "typing.NotRequired[str]",
+        "committed_at": "str",
+        "moved_from": "list[str] | None",
+        "range": "ReleaseRangeDTO",
+        "deployed": "list[ReleaseDeploymentDTO] | None",
+        "deploying": "typing.NotRequired[ReleaseDeployingDTO | None]",
+    })
+
+    # ReleaseDeployingDTO is a release's step in the host's deploy: `rehearsing` or `activating` while the
+    # pass is in it, `served` once production serves it, `failed` with the pass's own Reason when its
+    # attempt failed. At is when the step began, absent when the record does not say.
+    ReleaseDeployingDTO = typing.TypedDict("ReleaseDeployingDTO", {
+        "step": "str",
+        "at": "typing.NotRequired[str | None]",
+        "reason": "typing.NotRequired[str]",
+    })
+
+    # ReleaseDeploymentDTO is an environment a release reached: when the first succeeded deployment
+    # holding it there succeeded, and the sha it deployed.
+    ReleaseDeploymentDTO = typing.TypedDict("ReleaseDeploymentDTO", {
+        "environment": "str",
+        "at": "str",
+        "sha": "str",
+    })
+
+    # ReleaseRangeDTO is what the mirror proved a release holds: the commits after From's (the
+    # predecessor's tag, empty when there is none) up to ToCommit, as the merged pull requests they are.
+    # Unmatched counts the commits no observed pull request merged as. State is `known`, `unknown` with
+    # its Reason (`no-predecessor`, `not-on-line`, `commit-not-fetched`, `mirror-behind`,
+    # `range-too-large`), or `pending` until the mirror has read it. A tail's ToCommit is its default
+    # branch's verified commit.
+    ReleaseRangeDTO = typing.TypedDict("ReleaseRangeDTO", {
+        "repository": "str",
+        "from": "str",
+        "to_commit": "str",
+        "state": "str",
+        "reason": "typing.NotRequired[str]",
+        "pulls": "list[ReleasePullDTO] | None",
+        "unmatched": "int",
+    })
+
+    # ReleasePullDTO is a pull request a release range or the open list names, with the card the keeper
+    # joined it to when there is one. MergedAt is absent for one still open.
+    #
+    # An open one also says where it stands, as the platform observed it: Head and Branch, its head's
+    # commit and branch; Review, its newest review round that was not cancelled; Passed, whether a
+    # passing review is published on the head it is open at; QueuedAt, when it joined the merge queue
+    # on that head, while it waits there; LeftQueueAt, when it left the queue on that head unmerged.
+    # Draft says it is a draft. QueuePosition is its place in line as the queue was last read, while it
+    # waits; QueueState its entry's state as GitHub's MergeQueueEntryState names it, lowercased, as last
+    # read on that stay; LeftReason why it left, as the dequeue said (failed_checks, manual, ...).
+    ReleasePullDTO = typing.TypedDict("ReleasePullDTO", {
+        "repository": "str",
+        "number": "int",
+        "title": "str",
+        "merged_at": "str | None",
+        "shipped": "bool",
+        "card": "typing.NotRequired[str]",
+        "head": "typing.NotRequired[str]",
+        "branch": "typing.NotRequired[str]",
+        "review": "typing.NotRequired[GateRow | None]",
+        "passed": "typing.NotRequired[bool]",
+        "queued_at": "typing.NotRequired[str | None]",
+        "left_queue_at": "typing.NotRequired[str | None]",
+        "draft": "typing.NotRequired[bool]",
+        "queue_position": "typing.NotRequired[int]",
+        "queue_state": "typing.NotRequired[str]",
+        "left_reason": "typing.NotRequired[str]",
+    })
+
+    RoomAuthor = typing.TypedDict("RoomAuthor", {
+        "kind": "str",
+        "id": "str",
+        "name": "typing.NotRequired[str | None]",
+        "title": "typing.NotRequired[str | None]",
+    })
+
+    RoomRedaction = typing.TypedDict("RoomRedaction", {
+        "by": "RoomAuthor",
+        "at": "str",
+    })
+
+    # Room's CreatedBy is a RoomAuthor, or the string "platform" for the workspace's default room.
+    Room = typing.TypedDict("Room", {
+        "id": "str",
+        "name": "str",
+        "default": "bool",
+        "created_by": "typing.Any",
+        "created_at": "str",
+        "head": "int",
+    })
+
+    # RoomMessage's Text is null once redacted; ReplyTo and Act are absent when the message has none.
+    RoomMessage = typing.TypedDict("RoomMessage", {
+        "id": "str",
+        "seq": "int",
+        "room": "str",
+        "author": "RoomAuthor",
+        "at": "str",
+        "text": "str | None",
+        "reply_to": "typing.NotRequired[str | None]",
+        "act": "typing.NotRequired[typing.Any]",
+        "redacted": "RoomRedaction | None",
+    })
+
+    RoomRequest = typing.TypedDict("RoomRequest", {
+        "id": "str",
+        "state": "str",
+        "requester": "RoomAuthor",
+        "addressee": "RoomAuthor",
+        "acceptance": "str",
+        "last_seq": "int",
+    })
+
+    # RoomPage is messages oldest first. Next pages forward, Before back and is null at the room's
+    # start; Head is true when nothing newer is committed.
+    RoomPage = typing.TypedDict("RoomPage", {
+        "items": "list[RoomMessage] | None",
+        "next": "str",
+        "before": "str | None",
+        "head": "bool",
+    })
+
+    # SandboxDisposalAnswer is the seat's or the team owner's request that a kept sandbox be disposed of,
+    # as it now stands: requested until the machine's census stops naming the launch as held.
+    SandboxDisposalAnswer = typing.TypedDict("SandboxDisposalAnswer", {
+        "launch": "str",
+        "status": "str",
+        "replayed": "bool",
+    })
+
+    # SayBody is the body of POST /sessions/{session}/says (go-session-say-design.md decision 7): the
+    # speaker's own occurrence, the session it speaks to (none for the brain) and its words.
+    SayBody = typing.TypedDict("SayBody", {
+        "occurrence": "str",
+        "to": "typing.NotRequired[str]",
+        "text": "str",
+        "inform": "typing.NotRequired[bool]",
+    })
+
+    # SayAnswer is where a say went: `sent` to a session at its epoch, or `unheard`, kept on the
+    # brain's queue as the need its id names because nobody holds the seat.
+    SayAnswer = typing.TypedDict("SayAnswer", {
+        "id": "str",
+        "state": "str",
+        "to": "typing.NotRequired[str]",
+        "epoch": "typing.NotRequired[int]",
+        "held": "typing.NotRequired[bool]",
+    })
+
+    # SayReceipt is the agent's report that a say it was written is in its session's hands.
+    SayReceipt = typing.TypedDict("SayReceipt", {
+        "session": "str",
+        "id": "str",
+    })
+
+    # SayReceiptAnswer says whether the say is settled: false when it lapsed first.
+    SayReceiptAnswer = typing.TypedDict("SayReceiptAnswer", {
+        "session": "str",
+        "id": "str",
+        "received": "bool",
+    })
+
+    # SeatBriefRead is the seat's composed brief (doc 229): what the seat holds, read per request from the
+    # records the platform keeps and stored nowhere, bounded, with the words every harness shows in Text.
+    SeatBriefRead = typing.TypedDict("SeatBriefRead", {
+        "brief": "SeatBrief",
+        "text": "str",
+    })
+
+    # SeatBrief is the brief's parts. Cut names, in order, each cut that fit it under its bound.
+    SeatBrief = typing.TypedDict("SeatBrief", {
+        "seat": "SeatBriefSeat",
+        "note": "typing.NotRequired[SeatBriefNote | None]",
+        "since_note": "list[DigestEntry] | None",
+        "commitments": "list[SeatBriefTimer] | None",
+        "standing": "list[SeatBriefRuling] | None",
+        "cautions": "list[SeatBriefCaution] | None",
+        "withdrawn": "list[SeatBriefLaunch] | None",
+        "waiting": "SeatBriefWaiting",
+        "cut": "typing.NotRequired[list[str] | None]",
+    })
+
+    # SeatBriefSeat is who holds the seat, or that nobody does, and who held it before.
+    SeatBriefSeat = typing.TypedDict("SeatBriefSeat", {
+        "holder": "typing.NotRequired[str]",
+        "generation": "int",
+        "since": "typing.NotRequired[str | None]",
+        "predecessor": "typing.NotRequired[str]",
+        "predecessor_since": "typing.NotRequired[str | None]",
+    })
+
+    # SeatBriefNote is the workspace's latest checkpoint written while holding the seat. Current holds
+    # while no act of the seat came after it; ActsSince counts those that did. Text is shown only to a
+    # reader its checkpoint shows it to, and not once expired; TextCut says the bound shortened it.
+    SeatBriefNote = typing.TypedDict("SeatBriefNote", {
+        "id": "str",
+        "by": "str",
+        "boundary": "str",
+        "at": "str",
+        "generation": "int",
+        "acts_since": "int",
+        "current": "bool",
+        "text": "typing.NotRequired[str | None]",
+        "expired": "typing.NotRequired[bool]",
+        "pointer": "typing.NotRequired[str]",
+        "text_cut": "typing.NotRequired[bool]",
+    })
+
+    # SeatBriefTimer is a commitment: a timer that will fire to whoever holds the seat. Moved says it was
+    # a session's, moved to the seat when that session's epoch ended.
+    SeatBriefTimer = typing.TypedDict("SeatBriefTimer", {
+        "id": "str",
+        "text": "str",
+        "due": "str",
+        "moved": "typing.NotRequired[bool]",
+    })
+
+    # SeatBriefRuling is a standing ruling in effect, or recorded by the seat and awaiting the owner.
+    SeatBriefRuling = typing.TypedDict("SeatBriefRuling", {
+        "id": "str",
+        "text": "str",
+        "given_on": "str",
+        "condition": "str",
+        "expires_at": "typing.NotRequired[str | None]",
+        "state": "str",
+    })
+
+    # SeatBriefCaution is a live bulletin line a seat posted: where the seat's host changes and standing
+    # cautions live.
+    SeatBriefCaution = typing.TypedDict("SeatBriefCaution", {
+        "key": "str",
+        "text": "str",
+        "author": "str",
+        "until": "typing.NotRequired[str | None]",
+    })
+
+    # SeatBriefLaunch is a launch the predecessor asked for that never reached a machine: a seat change
+    # withdraws it.
+    SeatBriefLaunch = typing.TypedDict("SeatBriefLaunch", {
+        "id": "str",
+        "harness": "typing.NotRequired[str]",
+        "floor": "typing.NotRequired[str]",
+        "reason": "str",
+        "at": "str",
+    })
+
+    # SeatBriefWaiting counts the needs on the seat's queue, which reach a holder as their own notices.
+    SeatBriefWaiting = typing.TypedDict("SeatBriefWaiting", {
+        "backlog": "int",
+    })
+
+    # SeatGlance is a workspace's seat as the Mac app's row draws it (design open-session §6.2): who holds
+    # it, or, while it stands vacant, the brain that held it last. Both are null for a workspace whose
+    # seat no session ever took.
+    SeatGlance = typing.TypedDict("SeatGlance", {
+        "holder": "GlanceHolder | None",
+        "last": "GlanceLast | None",
+    })
+
+    # GlanceHolder is the seat's holder as the seat verbs read it, with its session's standing and the
+    # form it runs in: cli, vscode or app, or empty where nothing says. Machine is the registration the
+    # machine fleet names, the id a machine's own credential holds, empty when none stands.
+    GlanceHolder = typing.TypedDict("GlanceHolder", {
+        "session": "str",
+        "machine": "str",
+        "machine_name": "str | None",
+        "harness": "str",
+        "harness_name": "str",
+        "form": "str",
+        "provider_session": "str | None",
+        "activity": "str | None",
+        "since": "str | None",
+        "stuck": "bool",
+    })
+
+    # GlanceLast is the latest epoch to have held a vacant seat, and when the seat's checkpoint was
+    # recorded, null when none was. Its machine and form are empty once the session has enrolled again.
+    GlanceLast = typing.TypedDict("GlanceLast", {
+        "session": "str",
+        "machine": "str",
+        "machine_name": "str | None",
+        "harness": "str",
+        "harness_name": "str",
+        "form": "str",
+        "provider_session": "str | None",
+        "checkpoint_at": "str | None",
+    })
+
+    # DueAnnounce is one engagement's owed announce (doc 203 D3): the card, why a word is owed, and
+    # the moment the debt began, which for the initial reason is the engagement's start.
+    DueAnnounce = typing.TypedDict("DueAnnounce", {
+        "card": "str",
+        "name": "str",
+        "reason": "str",
+        "since": "str",
+    })
+
+    # DueRead is the session's own answer to GET /sessions/{session}/due (doc 203 D5): what its
+    # engagements owe, what the Stop hook that asked is to do — block the turn's end, tell without
+    # blocking, or nothing — and why, in the daemon's text, to which the hook adds only the launcher
+    # path it alone knows (D9). Bounded as a checkpoint read is; the daemon decides and logs (D8).
+    DueRead = typing.TypedDict("DueRead", {
+        "read_at": "str",
+        "due": "list[DueAnnounce] | None",
+        "answer": "str",
+        "why": "typing.NotRequired[str]",
+    })
+
+    # SessionForgeTokenRequest asks for the session's GitHub token, with doc 181's permissions, never the
+    # caller's. A session no launch started may name the repository of the checkout it works in, by
+    # GitHub's id where it has one (stage 2 design S6); a launched session's repository is its launch's
+    # whatever it names, and one naming none is given the workspace's own.
+    SessionForgeTokenRequest = typing.TypedDict("SessionForgeTokenRequest", {
+        "repo": "typing.NotRequired[str]",
+        "repo_id": "typing.NotRequired[int]",
+    })
+
+    # SessionForgeTokenAnswer is an App installation token for the repository the session works in, and
+    # the seconds of life it had when answered: its launch's card's repository, by the id the launch
+    # pinned, or the workspace's own for a session no launch placed elsewhere (#11130).
+    SessionForgeTokenAnswer = typing.TypedDict("SessionForgeTokenAnswer", {
+        "token": "str",
+        "repo": "str",
+        "fresh_for": "int",
+    })
+
+    # KitTool is one tool of a machine's session kit as its census reported it (doc 201): the tool's
+    # name, the first line of its own version answer, and where it stands — "kit" (the agent's pinned
+    # install, linked in), "host" (an install of the machine's own, which the kit never shadows) or
+    # "missing", or "unverified" when a found binary's version probe timed out. A machine-local fact, as LauncherNoAccount is: it keys nothing and composes with
+    # nothing across machines.
+    KitTool = typing.TypedDict("KitTool", {
+        "tool": "str",
+        "version": "typing.NotRequired[str]",
+        "origin": "str",
+    })
+
+    # SessionEvent is one event of a session's surface (design §5), scanned for credentials on the
+    # machine before it left, all but a delta's text. A page of history carries rows and compactions
+    # only, and leaves Seq 0: a seq is a place in the live stream, which the harness's record does not
+    # know, so a page is placed by its rows' ids instead.
+    SessionEvent = typing.TypedDict("SessionEvent", {
+        "v": "int",
+        "session": "str",
+        "seq": "int",
+        "kind": "str",
+        "row": "typing.NotRequired[SessionRow | None]",
+        "delta": "typing.NotRequired[SessionDelta | None]",
+        "turn": "typing.NotRequired[SessionTurn | None]",
+        "ask": "typing.NotRequired[SessionAsk | None]",
+        "settled": "typing.NotRequired[SessionSettled | None]",
+        "gap": "typing.NotRequired[SessionGap | None]",
+    })
+
+    # SessionDelta grows a text or thinking block the session is still writing (#8282): Key names the
+    # block, and Parts are the runs of text written of it since its last delta, in order. The row that
+    # names Key in Replaces stands in for everything streamed of it. Offset counts UTF-8 bytes before
+    # Parts, after Unicode replacement; absent on older producers. Stopped ends emission until the row.
+    SessionDelta = typing.TypedDict("SessionDelta", {
+        "key": "str",
+        "block": "str",
+        "parts": "typing.NotRequired[list[SessionPart] | None]",
+        "offset": "typing.NotRequired[int | None]",
+        "stopped": "typing.NotRequired[bool]",
+    })
+
+    # SessionPart is one run of a delta's text.
+    SessionPart = typing.TypedDict("SessionPart", {
+        "text": "str",
+    })
+
+    # SessionTurn is a turn starting or completing; Reason (answered, interrupted, error) says how it
+    # completed, and ID is the reach's own name for a turn that started, where its producer knows it:
+    # what a stop pressed in the live view against that turn is fenced to (#10725).
+    SessionTurn = typing.TypedDict("SessionTurn", {
+        "state": "str",
+        "reason": "typing.NotRequired[str]",
+        "id": "typing.NotRequired[str]",
+    })
+
+    # SessionAsk is a permission or a question the harness waits on: the tool's input, which for a
+    # question is the questions and their options, and the answers the harness offers. Always says a
+    # permission's suggestions carry the domain-rule shape the desk may answer as "Always allow"
+    # (#4823 unit 3.6).
+    SessionAsk = typing.TypedDict("SessionAsk", {
+        "id": "str",
+        "kind": "str",
+        "tool": "typing.NotRequired[str]",
+        "input": "typing.NotRequired[typing.Any]",
+        "options": "typing.NotRequired[list[str] | None]",
+        "always": "typing.NotRequired[bool]",
+    })
+
+    # SessionSettled is an ask the harness saw answered, by whom and with what.
+    SessionSettled = typing.TypedDict("SessionSettled", {
+        "ask": "str",
+        "by": "str",
+        "answer": "typing.NotRequired[typing.Any]",
+    })
+
+    # SessionGap says the events numbered strictly between From and To are lost, so a reader re-reads
+    # history.
+    SessionGap = typing.TypedDict("SessionGap", {
+        "from": "int",
+        "to": "int",
+    })
+
+    # SessionRow is a transcript row: the harness's id for it where it has one, its role, who wrote
+    # it (person, console user <handle>, plugin, model or engine) and its blocks. Act is the desk's act
+    # that landed it, on a live row of a desk prompt; history has no record of acts. Replaces is the key
+    # of the streamed block a live row stands in for.
+    SessionRow = typing.TypedDict("SessionRow", {
+        "id": "typing.NotRequired[str]",
+        "role": "str",
+        "origin": "typing.NotRequired[str]",
+        "act": "typing.NotRequired[str]",
+        "blocks": "list[SessionBlock] | None",
+        "replaces": "typing.NotRequired[str]",
+    })
+
+    # SessionBlock is one part of a row: text, thinking, tool-use (Tool and Input) or tool-result. ID
+    # is the harness's id for a tool call, which its use and its result share. Error marks a result
+    # the harness recorded as a failed call.
+    SessionBlock = typing.TypedDict("SessionBlock", {
+        "type": "str",
+        "id": "typing.NotRequired[str]",
+        "text": "typing.NotRequired[str]",
+        "tool": "typing.NotRequired[str]",
+        "input": "typing.NotRequired[typing.Any]",
+        "error": "typing.NotRequired[bool]",
+        "cut": "typing.NotRequired[SessionCut | None]",
+    })
+
+    # SessionCut marks a block that left shorter than it was, with the length it had.
+    SessionCut = typing.TypedDict("SessionCut", {
+        "full": "int",
+    })
+
+    # AgentHistoryBody is the agent's answer to a history frame, under the frame's request: a page,
+    # oldest first, and the cursor for the page above it ("" at the start); or a refusal, no-such-row
+    # or history-unavailable.
+    AgentHistoryBody = typing.TypedDict("AgentHistoryBody", {
+        "request": "str",
+        "events": "list[SessionEvent] | None",
+        "next": "str",
+        "refused": "typing.NotRequired[str]",
+    })
+
+    # AgentHistoryAnswer is the door's word on an agent's history answer.
+    AgentHistoryAnswer = typing.TypedDict("AgentHistoryAnswer", {
+        "status": "str",
+    })
+
+    # HistoryAnswer is a page of a session's history as the machine holding it answered, or why there
+    # is none.
+    HistoryAnswer = typing.TypedDict("HistoryAnswer", {
+        "events": "list[SessionEvent] | None",
+        "next": "str",
+        "refused": "typing.NotRequired[str]",
+    })
+
+    # AgentSurfaceBody is a batch of one watched session's live events, from the machine holding it,
+    # oldest first.
+    AgentSurfaceBody = typing.TypedDict("AgentSurfaceBody", {
+        "session": "str",
+        "producer": "str",
+        "after": "typing.NotRequired[int]",
+        "events": "list[SessionEvent] | None",
+    })
+
+    # AgentSurfaceAnswer is the door's word on a batch: relayed to the browsers watching, or dropped
+    # because none is.
+    AgentSurfaceAnswer = typing.TypedDict("AgentSurfaceAnswer", {
+        "status": "str",
+    })
+
+    # SessionLiveState is whether the machine holding a watched session took its watch, told to the
+    # browser as it changes and as a stream opens; Reason is the check that found an offline one so.
+    # Turn is the session's turn as the events relayed so far say, idle or running, absent while they
+    # have not said, and TurnID the name the running turn's start gave it, absent where it gave none
+    # (#10725); Asks are the asks those events left open.
+    SessionLiveState = typing.TypedDict("SessionLiveState", {
+        "machine": "str",
+        "reason": "typing.NotRequired[str]",
+        "turn": "typing.NotRequired[str]",
+        "turn_id": "typing.NotRequired[str]",
+        "asks": "typing.NotRequired[list[str] | None]",
+    })
+
+    # DetachExit is why a session left, kept with the epoch it ended (doc 123 §4): a handover's
+    # checkpoint, by its id or, until every client names one (6324-checkpoints plan, unit 9), its
+    # comment's URL; or a one-line reason it abandoned or retired.
+    DetachExit = typing.TypedDict("DetachExit", {
+        "kind": "str",
+        "text": "str",
+    })
+
+    # DetachBody is a detachment's body: empty, or why the session left, as an exit's kind and text.
+    DetachBody = typing.TypedDict("DetachBody", {
+        "exit": "typing.NotRequired[str]",
+        "text": "typing.NotRequired[str]",
+    })
+
+    # EnrolSessionBody is an enrolment's body: the session's name and the incarnation it runs in.
+    # CreateOnly refuses the enrolment where the name holds a standing epoch, rather than ending that
+    # epoch and revoking its credential: an agent enrolling a conversation a launch's hook named sends
+    # it, since the files the agent checks that name against are written from inside the launch's cage.
+    EnrolSessionBody = typing.TypedDict("EnrolSessionBody", {
+        "name": "str",
+        "harness": "str",
+        "provider_session": "str",
+        "runtime_id": "str",
+        "create_only": "typing.NotRequired[bool]",
+    })
+
+    # IncarnationBody is an observation's body: what a machine saw of one harness process.
+    IncarnationBody = typing.TypedDict("IncarnationBody", {
+        "harness": "str",
+        "provider_session": "str",
+        "runtime_id": "str",
+    })
+
+    # SessionAnswer is a session command's outcome.
+    SessionAnswer = typing.TypedDict("SessionAnswer", {
+        "status": "str",
+    })
+
+    # EmptyBody is a command whose route says everything: its body is an empty object.
+    EmptyBody = typing.TypedDict("EmptyBody", {})
+
+    # SessionCredential is the token a session enrolment issues, rendered once to the enrolling
+    # machine and again only to its recovery proof.
+    SessionCredential = typing.TypedDict("SessionCredential", {
+        "credential": "str",
+        "credential_id": "str",
+        "epoch": "int",
+    })
+
+    # BindBody is a bind's body: the incarnation the session now runs in, and optionally the account it
+    # spends from. The account is the harness's own opaque id for it, claimed by the session and read by
+    # the usage join; it names no credential. Codex, Claude Code proxied to an OpenAI login and
+    # Antigravity have one.
+    BindBody = typing.TypedDict("BindBody", {
+        "harness": "str",
+        "provider_session": "str",
+        "runtime_id": "str",
+        "account_id": "typing.NotRequired[str]",
+    })
+
+    # SessionList is GET /sessions: the workspace's sessions at their current epochs, by name.
+    SessionList = typing.TypedDict("SessionList", {
+        "items": "list[ListedSession] | None",
+    })
+
+    # ListedSession is one session on the fleet. Machine is the registration holding it, and
+    # MachineRegistration its live registration of the session's own login on its host — one the
+    # machine fleet also names, empty when none stands. MachineName is the name its owner knows that
+    # machine by in this workspace, nil when it reported none.
+    # Harness is the provider its incarnation runs. Account is the one its machine reports its
+    # directory spends, else the one its bind named, nil when neither names one. Status is
+    # what the session last said, at the epoch it said it, or nil when it has said nothing. Observed is
+    # what its machine saw this epoch run, newest first; a session that is no longer enrolled lists only the newest, the one every surface of the desk reads (#10894). Cards are the live cards it executes at this
+    # epoch, by wire id, first engaged first; CardsDone are those of them it said done for, its part
+    # finished (doc 199 §3). CardsBlockedOn are those cards' blocked-on lines (doc 202 D4,
+    # work.BlockedOn), aligned with Cards, so one session's row says what it waits on — the gate its
+    # round runs on, the queue its pull request sits in — as the board's card rows do; empty where it
+    # executes no live card. Presence is the basis of the hold it stands on,
+    # "stream" or "reach", or nil when none stands; DetachedSince is since when no uplink has carried
+    # that hold, or nil while one does. Vitals is this epoch's latest reading, nil before its first.
+    # MachineState is the liveness of the session's own machine login, apart from its presence: a
+    # harness that still holds its stream on a machine whose agent is gone can be spoken to, not woken.
+    #
+    # Lean says the row is a history row: one the `gone=1` list carries for a session no longer enrolled.
+    # It is listed with what the history draws of it — its name, machine, harness, status, reading, newest
+    # observed model and rarity — and not with what only its card reads: Account, Origin, Checkpoint and
+    # Gate are nil on it whatever the session holds. GET sessions/{session} reads the session's full row,
+    # which is never lean (#10910).
+    ListedSession = typing.TypedDict("ListedSession", {
+        "name": "str",
+        "epoch": "int",
+        "state": "str",
+        "machine": "str",
+        "machine_registration": "str",
+        "machine_name": "str | None",
+        "machine_state": "MachineState",
+        "harness": "str",
+        "presence": "str | None",
+        "detached_since": "str | None",
+        "enrolled_at": "str",
+        "status": "ListedStatus | None",
+        "observed": "list[ObservedReport] | None",
+        "cards": "list[str] | None",
+        "cards_done": "list[str] | None",
+        "cards_blocked_on": "list[BlockedOnDTO] | None",
+        "account": "ListedAccount | None",
+        "vitals": "SessionVitals | None",
+        "origin": "SessionOrigin | None",
+        "standing": "SessionStanding | None",
+        "checkpoint": "ListedCheckpoint | None",
+        "gate": "ListedGate | None",
+        "rarity": "str | None",
+        "stewards": "list[ListedSteward] | None",
+        "capabilities": "list[str] | None",
+        "mine": "bool",
+        "lean": "bool",
+    })
+
+    # ListedSteward is one goal a session stewards: its id and its current title.
+    ListedSteward = typing.TypedDict("ListedSteward", {
+        "goal": "str",
+        "title": "str",
+    })
+
+    # ListedGate is a session's open gate commission, as its fleet row's pill and its card draw it:
+    # the newest it holds, with Open counting every one of them. Phase is one of GateOpenPhases, so
+    # the pill clears the moment the commission leaves it — verdict, publication, refusal or
+    # cancellation each end it.
+    ListedGate = typing.TypedDict("ListedGate", {
+        "id": "str",
+        "kind": "str",
+        "phase": "str",
+        "round": "int",
+        "cap": "int",
+        "open": "int",
+        "repo": "str",
+        "pr": "int | None",
+        "branch": "str | None",
+        "doc": "str | None",
+    })
+
+    # ListedCheckpoint is a session's current checkpoint: its boundary, its note's URL and when it was
+    # recorded.
+    ListedCheckpoint = typing.TypedDict("ListedCheckpoint", {
+        "id": "str",
+        "boundary": "str",
+        "note": "str",
+        "at": "str",
+        "expires_at": "str | None",
+    })
+
+    # SessionStanding is a session's standing as Go reads it (doc 189 §1), so the Fleet draws it rather
+    # than deriving its own. It is nil for the seat's holder, and for a session never read that is
+    # neither kept nor yet stale. Activity is working, waiting, concluded, idle or dialog — a dialog
+    # somebody must answer holding the turn — signed-out where its
+    # account's login lapsed, or offline where its machine's agent is gone and it holds no hold of its
+    # own (doc 195 §3), nil when the session has not reported one; Since is when its activity began, or its enrolment where it has none. Stale
+    # is no sign of life for 30 minutes with no keep standing, whatever the session is doing; a turn's is its
+    # harness's last write, and a turn waiting on a dialog is not stale (#5615).
+    SessionStanding = typing.TypedDict("SessionStanding", {
+        "activity": "str | None",
+        "live_until": "str | None",
+        "since": "str | None",
+        "stale": "bool",
+        "stuck": "bool",
+        "step_at": "str | None",
+        "keep": "StandingKeep | None",
+        "park": "StandingPark | None",
+        "cache": "StandingCache | None",
+        "dead": "typing.NotRequired[StandingDead | None]",
+    })
+
+    # StandingDead is why a session reads dead and since when: the machine's answer for a failed resume,
+    # its liveness for a machine offline.
+    StandingDead = typing.TypedDict("StandingDead", {
+        "cause": "str",
+        "since": "str",
+    })
+
+    # StandingPark is the seat's park on a session: its process stopped, its enrolment kept, why — its
+    # action's reason — until when, and Over once that has passed with no wake (#5907 slice 5).
+    StandingPark = typing.TypedDict("StandingPark", {
+        "reason": "str",
+        "until": "str",
+        "over": "bool",
+    })
+
+    # StandingKeep is the seat's keep on a session: why, until when, and Over once that has passed with
+    # nothing placed.
+    StandingKeep = typing.TypedDict("StandingKeep", {
+        "reason": "str",
+        "until": "str",
+        "over": "bool",
+    })
+
+    # StandingCache is where a session's prompt cache stands, for a vendor whose lifetime is stated:
+    # when it lapses, and its phase, warm, lapsing or lapsed.
+    StandingCache = typing.TypedDict("StandingCache", {
+        "lapses_at": "str",
+        "phase": "str",
+    })
+
+    # RetireStanding is what Go read of a session as it admitted the seat's retire of it (#5666): its
+    # standing, nil when it was not enrolled at that epoch, the notices that standing raised, and the
+    # cards it still executed with what Go read of their landing.
+    RetireStanding = typing.TypedDict("RetireStanding", {
+        "at": "str",
+        "standing": "SessionStanding | None",
+        "notices": "list[str] | None",
+        "cards": "list[RetireCard] | None",
+    })
+
+    # RetireCard is a card the retired session still executed, by its wire id, and its landing's verdict.
+    RetireCard = typing.TypedDict("RetireCard", {
+        "card": "str",
+        "landing": "str",
+        "landed_at": "str | None",
+    })
+
+    # RetireList is the workspace's retires over a window, newest first.
+    RetireList = typing.TypedDict("RetireList", {
+        "retires": "list[RetireRecord] | None",
+    })
+
+    # RetireRecord is one retire: whom, at which epoch, who asked and why, how it settled, and the
+    # standing Go recorded when it admitted it, nil for one recorded before that or the daemon's own
+    # teardown. Outcome is "" while the retire is unsettled.
+    RetireRecord = typing.TypedDict("RetireRecord", {
+        "id": "str",
+        "session": "str",
+        "epoch": "int",
+        "by_kind": "str",
+        "by": "str | None",
+        "reason": "str",
+        "successor": "str | None",
+        "outcome": "str",
+        "requested_at": "str",
+        "settled_at": "str | None",
+        "standing": "RetireStanding | None",
+    })
+
+    # SessionOrigin is where a session epoch runs and what launched it (#5026), read from its launch
+    # and its current incarnation's targeting record. LaunchedBy is nil when no launch started it;
+    # Tmux, VSCode and App are nil where no current record says the session runs there.
+    SessionOrigin = typing.TypedDict("SessionOrigin", {
+        "launched_by": "OriginLauncher | None",
+        "provenance": "str",
+        "tmux": "OriginTmux | None",
+        "vscode": "OriginVSCode | None",
+        "app": "typing.NotRequired[OriginApp | None]",
+    })
+
+    # OriginLauncher is who asked for the launch: the seat or a goal's steward, by its session's name,
+    # or the owner.
+    OriginLauncher = typing.TypedDict("OriginLauncher", {
+        "kind": "str",
+        "session": "typing.NotRequired[str]",
+        "launch": "typing.NotRequired[str]",
+    })
+
+    # OriginTmux is the pane a session runs in, and whether a window was on its tmux session when the
+    # session last stopped; Attached is nil when that was not measured.
+    OriginTmux = typing.TypedDict("OriginTmux", {
+        "socket": "str",
+        "pane": "str",
+        "attached": "bool | None",
+    })
+
+    # OriginVSCode is the VS Code a session runs in, by the base name of its user data directory.
+    OriginVSCode = typing.TypedDict("OriginVSCode", {
+        "app": "str",
+    })
+
+    # OriginApp is the desktop app a session runs under, by its bundle identifier, as its machine's
+    # agent read it off the session's process chain: one of AppBundles.
+    OriginApp = typing.TypedDict("OriginApp", {
+        "bundle": "str",
+    })
+
+    # SessionVitals is what a session epoch's latest reading says of it (#4756). ObservedAt is when its
+    # harness took it, and ActiveAt when the machine last saw that harness write; Turn is open, ended
+    # or aborted, and TurnSince when the reading that first said so was taken. Each is nil when no
+    # reading stated it, which a client draws as unreported, never idle. Tool and ToolSince name the
+    # tool in flight and when it began, and ThinkingSince when the model took the turn with no tool
+    # between (#7465): stated by Claude Code's tool hooks and by a ZCode reading's pane, each nil
+    # when neither said.
+    SessionVitals = typing.TypedDict("SessionVitals", {
+        "management": "typing.NotRequired[ManagementReading | None]",
+        "management_failure": "typing.NotRequired[ManagementFailure | None]",
+        "management_until": "typing.NotRequired[str | None]",
+        "management_state": "typing.NotRequired[str]",
+        "observed_at": "str | None",
+        "active_at": "str | None",
+        "turn": "str | None",
+        "turn_since": "str | None",
+        "turn_id": "typing.NotRequired[str | None]",
+        "model": "str | None",
+        "model_maker": "typing.NotRequired[str | None]",
+        "effort": "str | None",
+        "context": "SessionContext",
+        "entrypoint": "str | None",
+        "background": "int | None",
+        "background_progress": "typing.NotRequired[list[BackgroundProgress] | None]",
+        "tool": "str | None",
+        "tool_since": "str | None",
+        "thinking_since": "str | None",
+        "step_at": "str | None",
+        "steps": "bool",
+        "overflow_at": "str | None",
+        "files_max": "typing.NotRequired[int | None]",
+        "app_closed_since": "typing.NotRequired[str | None]",
+        "live_until": "str",
+    })
+
+    # SessionContext is the tokens a session's context holds, against the window its reading states:
+    # where its launch set it to compact (#8523), else the window its harness itself resolves, a model's.
+    # Window is nil when neither states one, as a Claude Code session no launch pinned does; a client
+    # then guesses a nominal one, which is the 200K that read a 400K worker as full. Share is the share
+    # of its window the harness itself states the context holds, a whole percent (#7489): ZCode's pane
+    # states one, and it is drawn over a share derived from Used, into which a ZCode provider counts the
+    # cache; nil when the harness states none.
+    SessionContext = typing.TypedDict("SessionContext", {
+        "used": "int | None",
+        "window": "int | None",
+        "share": "int | None",
+    })
+
+    # ListedAccount is the account a session's last bind said it spends from, nil when it named none.
+    # Vendor is whose account it is; AccountID is that vendor's own opaque id for it, the key a reading carries.
+    # Number is the team's number for it, the one a seat names it by, nil until a machine of the team reports it.
+    ListedAccount = typing.TypedDict("ListedAccount", {
+        "vendor": "str",
+        "account_id": "str",
+        "number": "int | None",
+        "label": "str | None",
+        "team_owner_label": "str | None",
+    })
+
+    # ObservedReport is one model a session's machine observed it run. Vendor is its maker, empty when
+    # the model names none; a client draws it and never derives one.
+    ObservedReport = typing.TypedDict("ObservedReport", {
+        "model": "str",
+        "provider": "str",
+        "vendor": "str",
+        "observed_at": "str",
+    })
+
+    # ListedStatus is a session's folded status as the fleet reads it.
+    ListedStatus = typing.TypedDict("ListedStatus", {
+        "epoch": "int",
+        "work": "str | None",
+        "on": "str | None",
+        "blocked_on": "str | None",
+        "done": "str | None",
+        "at": "str",
+    })
+
+    # Setting is one key of a team's settings as a workspace reads it: what the key is, its effective
+    # value and where that came from (internal/settings).
+    Setting = typing.TypedDict("Setting", {
+        "key": "str",
+        "kind": "str",
+        "unit": "typing.NotRequired[str]",
+        "title": "str",
+        "says": "str",
+        "min": "typing.NotRequired[int | None]",
+        "max": "typing.NotRequired[int | None]",
+        "options": "typing.NotRequired[list[SettingOption] | None]",
+        "value": "typing.Any",
+        "default": "typing.Any",
+        "source": "str",
+        "version": "int",
+        "changed_by": "typing.NotRequired[str | None]",
+        "changed_by_kind": "typing.NotRequired[str]",
+        "changed_at": "typing.NotRequired[str | None]",
+        "on_machine": "typing.NotRequired[SettingOnMachine | None]",
+        "class": "str",
+        "decided_by": "str",
+        "scope": "str",
+        "may_change": "bool",
+        "inherited": "SettingInherited",
+        "pushed": "bool",
+        "ignored": "typing.NotRequired[list[SettingIgnored] | None]",
+    })
+
+    # SettingIgnored is one value of a host key that the files of Logins state, none for a value that
+    # cannot be shown, and the sentence that says so.
+    SettingIgnored = typing.TypedDict("SettingIgnored", {
+        "logins": "list[str] | None",
+        "value": "typing.NotRequired[typing.Any]",
+        "says": "str",
+    })
+
+    # SettingInherited is the value a row inherits and its source: a workspace's or a machine's from its
+    # team, else the default; a team's and a host's the default.
+    SettingInherited = typing.TypedDict("SettingInherited", {
+        "value": "typing.Any",
+        "source": "str",
+    })
+
+    # SettingOption is one value a choice takes, and its name in the console.
+    SettingOption = typing.TypedDict("SettingOption", {
+        "value": "str",
+        "title": "str",
+    })
+
+    # SettingOnMachine is a machine's answer to its policy for one key (2395-machine-policy design,
+    # decision 7): applied, waiting for the machine to answer this version, refused with why, or
+    # offline since seen_at, holding the policy it answered at held_at. A host's key is shadowed where
+    # it applied but a login's own file still sets it.
+    SettingOnMachine = typing.TypedDict("SettingOnMachine", {
+        "state": "str",
+        "why": "typing.NotRequired[str]",
+        "seen_at": "typing.NotRequired[str | None]",
+        "held_at": "typing.NotRequired[str | None]",
+    })
+
+    # SettingList is a workspace's settings, and whether the reader may change them.
+    SettingList = typing.TypedDict("SettingList", {
+        "settings": "list[Setting] | None",
+        "may_change": "bool",
+        "team": "typing.NotRequired[str | None]",
+    })
+
+    # HostSettingList is a host's settings, whether the reader is its owner and so may change them, and
+    # its workers: a count of every team's, never any team's work (7637-settings design, decision 4).
+    HostSettingList = typing.TypedDict("HostSettingList", {
+        "settings": "list[Setting] | None",
+        "may_change": "bool",
+        "workers": "typing.NotRequired[HostWorkers | None]",
+    })
+
+    # DelegationClaims is what the console signs a seated session's delegated token with: the live
+    # grant of its workspace, who granted it, and the seat's session and epoch the token acts as
+    # (7601-seat-settings design, decision 2). Seat is the workspace's id, which an alias never is.
+    # Classes are the grant's, for the client only.
+    DelegationClaims = typing.TypedDict("DelegationClaims", {
+        "seat": "str",
+        "grantor": "str",
+        "delegation": "str",
+        "session": "str",
+        "epoch": "int",
+        "classes": "list[str] | None",
+        "reach": "str",
+    })
+
+    # DelegationList is each live workspace of a team with its live grant to the seat, or none
+    # (7601-seat-settings plan, Task 6).
+    DelegationList = typing.TypedDict("DelegationList", {
+        "workspaces": "list[WorkspaceDelegation] | None",
+    })
+
+    # WorkspaceDelegation is one workspace and the grant its seat holds, nil where it holds none.
+    WorkspaceDelegation = typing.TypedDict("WorkspaceDelegation", {
+        "workspace": "str",
+        "name": "str",
+        "grant": "Delegation | None",
+    })
+
+    # Delegation is a grant as the Team dialog draws it. Lapsed is true once its grantor no longer owns
+    # the team: it then admits nothing until the owner revokes it or grants anew. GrantorLogin is drawn
+    # in place of the id where Go holds one, and is never authority.
+    Delegation = typing.TypedDict("Delegation", {
+        "id": "str",
+        "grantor": "str",
+        "grantor_login": "str | None",
+        "classes": "list[str] | None",
+        "reach": "str",
+        "granted_at": "str",
+        "lapsed": "bool",
+    })
+
+    # DelegationBody is the owner's grant: the classes the seat may change, and its reach, workspace
+    # or grantor.
+    DelegationBody = typing.TypedDict("DelegationBody", {
+        "classes": "list[str] | None",
+        "reach": "str",
+    })
+
+    # DelegationRevokeAnswer is revoked, or unchanged where no grant was live.
+    DelegationRevokeAnswer = typing.TypedDict("DelegationRevokeAnswer", {
+        "status": "str",
+    })
+
+    # HostWorkers is how many workers run on a host now, of every team, and the cap it enforces: the
+    # one it last applied, which stands while a change waits for its agents. Unknown is true where a
+    # login's census states no observation — a capture that failed — so Used is no count of zero then.
+    HostWorkers = typing.TypedDict("HostWorkers", {
+        "used": "int",
+        "of": "int",
+        "unknown": "typing.NotRequired[bool]",
+    })
+
+    # SettingBody changes a setting from the version its writer read: value null sets it back to what it
+    # inherits. Why is the reason for the change, and required for a delegated write.
+    SettingBody = typing.TypedDict("SettingBody", {
+        "value": "typing.Any",
+        "version": "int",
+        "why": "typing.NotRequired[str]",
+    })
+
+    # SignalAnswerBody is the seat's answer to a snapshot it was told: whether it acted on it or
+    # considered it and chose not to, and why, at most 2000 characters. Choosing not to act is an
+    # answer; the why runs as long as a review paragraph.
+    SignalAnswerBody = typing.TypedDict("SignalAnswerBody", {
+        "verdict": "str",
+        "disposition": "str",
+    })
+
+    # SignalAnswer is what the answer recorded: applied when it answered the seat's current snapshot,
+    # superseded when it answered an older one, which is recorded and changes nothing.
+    SignalAnswer = typing.TypedDict("SignalAnswer", {
+        "episode": "str",
+        "status": "str",
+        "replayed": "bool",
+    })
+
+    # SourceState is what the board is told of a source: when it was last read whole or in part,
+    # whether a failure since has made it stale and why, whether its last good read is past its expiry,
+    # and the gaps that read left. A source is named by its UUID.
+    SourceState = typing.TypedDict("SourceState", {
+        "id": "str",
+        "repository": "str",
+        "swept": "str | None",
+        "stale": "bool",
+        "stale_because": "str | None",
+        "expired": "bool",
+        "partial": "bool",
+        "gaps": "list[str] | None",
+    })
+
+    # BodySpeakBody is the body of POST /sessions/{session}/body/speaks: the seat's generation and
+    # the line the room hears.
+    BodySpeakBody = typing.TypedDict("BodySpeakBody", {
+        "generation": "int",
+        "text": "str",
+    })
+
+    # BodySpoken is what one serving unit did with a speak: which of its say and show were accepted,
+    # and, where one was not, the reason it was not.
+    BodySpoken = typing.TypedDict("BodySpoken", {
+        "unit": "str",
+        "said": "bool",
+        "shown": "bool",
+        "refusal": "typing.NotRequired[str]",
+    })
+
+    # BodySpeakAnswer is a speak's answer: the speak and what each linked body did. It never says
+    # "sent": a body that heard nothing is answered with its reason.
+    BodySpeakAnswer = typing.TypedDict("BodySpeakAnswer", {
+        "speak": "str",
+        "bodies": "list[BodySpoken] | None",
+    })
+
+    # StatusAnswer answers a status: its state, and for an announce naming a branch what its claim bound,
+    # or why it bound nothing (#5084).
+    StatusAnswer = typing.TypedDict("StatusAnswer", {
+        "status": "str",
+        "bound": "typing.NotRequired[BranchBound | None]",
+        "unbound": "typing.NotRequired[str]",
+        "done": "typing.NotRequired[str]",
+        "waiting": "typing.NotRequired[str]",
+        "wait": "typing.NotRequired[str]",
+    })
+
+    # BranchBound is the card an announce's branch claim gave the branch, by its wire id, and the branch
+    # that claim displaced from it.
+    BranchBound = typing.TypedDict("BranchBound", {
+        "card": "str",
+        "branch": "str",
+        "displaced": "typing.NotRequired[str]",
+    })
+
+    # SessionStatus is what a session says of itself (steering/verb_grammar.py parse_status): announce
+    # what it is doing, and on which branch; blocked, by what; done, with what; unblocked, that the
+    # block is over and why. A turn is the machine's neutral record of one ending, never the worker's
+    # done. The incumbent's line says `on` for both a branch and a blocker; the wire names them apart.
+    #
+    # An announce's repo is the repository its branch is in, which binds the branch to the card the
+    # session executes; its harness and account are the incumbent's `as <harness>/<account>`, a claim
+    # shown as one and never trusted (go-el1a-work-design.md §10).
+    SessionStatus = typing.TypedDict("SessionStatus", {
+        "state": "str",
+        "doing": "typing.NotRequired[str]",
+        "branch": "typing.NotRequired[str]",
+        "repo": "typing.NotRequired[str]",
+        "harness": "typing.NotRequired[str]",
+        "account": "typing.NotRequired[str]",
+        "blocker": "typing.NotRequired[str]",
+        "by": "typing.NotRequired[str]",
+        "what": "typing.NotRequired[str]",
+        "card": "typing.NotRequired[str]",
+    })
+
+    # StewardBody appoints a goal's steward, or changes its bounds. Steward is the session's name;
+    # accounts are `vendor/account`, and machines are named as a launch's `machine_name` is. Until is an
+    # RFC 3339 time, empty for none.
+    StewardBody = typing.TypedDict("StewardBody", {
+        "steward": "str",
+        "ceiling": "str",
+        "concurrency": "int",
+        "accounts": "typing.NotRequired[list[str] | None]",
+        "machines": "typing.NotRequired[list[str] | None]",
+        "until": "typing.NotRequired[str]",
+        "reason": "str",
+    })
+
+    # UnstewardBody ends a goal's stewardship, by the seat, the owner or the steward handing it back.
+    UnstewardBody = typing.TypedDict("UnstewardBody", {
+        "reason": "str",
+    })
+
+    # StewardshipDTO is a stewardship as it stands. GrantedBy is `owner` or `seat`; EndedByKind is who
+    # or what ended it: `owner`, `seat`, `steward`, `epoch` or `until`.
+    StewardshipDTO = typing.TypedDict("StewardshipDTO", {
+        "id": "str",
+        "goal": "str",
+        "steward": "str",
+        "steward_epoch": "int",
+        "granted_by": "str",
+        "revision": "int",
+        "ceiling": "str",
+        "concurrency": "int",
+        "accounts": "list[str] | None",
+        "machines": "list[str] | None",
+        "until": "typing.NotRequired[str]",
+        "reason": "str",
+        "created_at": "str",
+        "ended_at": "typing.NotRequired[str]",
+        "ended_by_kind": "typing.NotRequired[str]",
+        "ended_reason": "typing.NotRequired[str]",
+    })
+
+    # StewardshipAnswer is the stewardship a command settled on.
+    StewardshipAnswer = typing.TypedDict("StewardshipAnswer", {
+        "stewardship": "StewardshipDTO",
+        "replayed": "bool",
+        "position": "int",
+    })
+
+    # StewardshipRead is a goal's standing stewardship, absent when none stands.
+    StewardshipRead = typing.TypedDict("StewardshipRead", {
+        "stewardship": "StewardshipDTO | None",
+    })
+
+    # StreamFeed is one feed a stream follows and the position it has reached on it.
+    StreamFeed = typing.TypedDict("StreamFeed", {
+        "kind": "str",
+        "id": "str",
+        "position": "int",
+    })
+
+    # StreamCursor is where a stream stands on every feed it follows, at once: a snapshot answers
+    # one, each event carries the next, and a reconnect sends the last it received.
+    StreamCursor = typing.TypedDict("StreamCursor", {
+        "v": "int",
+        "kind": "str",
+        "tenant": "str",
+        "workspace": "str",
+        "recovery": "str",
+        "feeds": "list[StreamFeed] | None",
+    })
+
+    # SnapshotFeed is a feed as a client names it, `workspace` or `room:<rm_…>`, and its head.
+    SnapshotFeed = typing.TypedDict("SnapshotFeed", {
+        "feed": "str",
+        "position": "int",
+    })
+
+    SnapshotSession = typing.TypedDict("SnapshotSession", {
+        "name": "str",
+        "epoch": "int",
+        "state": "str",
+    })
+
+    SnapshotSections = typing.TypedDict("SnapshotSections", {
+        "rooms": "list[Room] | None",
+        "sessions": "typing.NotRequired[list[SnapshotSession] | None]",
+        "machines": "typing.NotRequired[MachineFleetPage | None]",
+    })
+
+    SnapshotProvenance = typing.TypedDict("SnapshotProvenance", {
+        "recovery_epoch": "str",
+        "read_at": "str",
+    })
+
+    # StreamEvent is a fact event's data on the workspace feed (`GET …/events`): one entry of a feed,
+    # rendered as /facts renders it.
+    StreamEvent = typing.TypedDict("StreamEvent", {
+        "feed": "str",
+        "position": "int",
+        "fact": "Fact",
+    })
+
+    # StampsFrame is a frame of the workspace's stamps (`GET …/stamps`): a stamp per projection the
+    # desk reads, named as its loaders name them, which moves when the projection may have.
+    StampsFrame = typing.TypedDict("StampsFrame", {
+        "pending": "str",
+        "work": "str",
+        "ledger": "str",
+        "brain": "str",
+        "machines": "str",
+        "gates": "str",
+        "momentum": "str",
+        "digest": "str",
+        "knowledge": "str",
+        "accounts": "str",
+        "bulletin": "str",
+        "timers": "str",
+        "bodies": "str",
+        "foreman": "str",
+        "ci-runners": "str",
+    })
+
+    # Snapshot is the workspace's state and the cursor that resumes after it, read in one transaction.
+    Snapshot = typing.TypedDict("Snapshot", {
+        "sections": "SnapshotSections",
+        "feeds": "list[SnapshotFeed] | None",
+        "cursor": "str",
+        "provenance": "SnapshotProvenance",
+    })
+
+    # TargetingRecord is where a session runs, as its machine observed it.
+    TargetingRecord = typing.TypedDict("TargetingRecord", {
+        "harness": "str",
+        "provider_session": "str",
+        "runtime_id": "str",
+        "entrypoint": "str",
+        "pid": "int",
+        "cwd": "str",
+        "tmux_socket": "typing.NotRequired[str]",
+        "tmux_pane": "typing.NotRequired[str]",
+        "user_data_dir": "typing.NotRequired[str]",
+        "app_pid": "typing.NotRequired[int]",
+        "tmux_attached": "typing.NotRequired[bool | None]",
+        "app_bundle": "typing.NotRequired[str]",
+    })
+
+    TargetingAnswer = typing.TypedDict("TargetingAnswer", {
+        "stored": "bool",
+    })
+
+    # TimerWhen is one absolute time or a duration anchored once by admission.
+    TimerWhen = typing.TypedDict("TimerWhen", {
+        "at": "typing.NotRequired[str | None]",
+        "after_seconds": "typing.NotRequired[int | None]",
+    })
+
+    TimerTarget = typing.TypedDict("TimerTarget", {
+        "kind": "str",
+        "session": "typing.NotRequired[str]",
+    })
+
+    TimerLodge = typing.TypedDict("TimerLodge", {
+        "text": "str",
+        "target": "TimerTarget",
+        "when": "TimerWhen",
+    })
+
+    TimerActor = typing.TypedDict("TimerActor", {
+        "session": "str",
+        "epoch": "int",
+    })
+
+    TimerRecipient = typing.TypedDict("TimerRecipient", {
+        "kind": "str",
+        "session": "typing.NotRequired[str | None]",
+        "epoch": "typing.NotRequired[int | None]",
+    })
+
+    Timer = typing.TypedDict("Timer", {
+        "id": "str",
+        "revision": "int",
+        "text": "str",
+        "creator": "TimerActor",
+        "target": "TimerRecipient",
+        "shape": "str",
+        "due_at": "str",
+        "state": "str",
+        "pending_firing": "typing.NotRequired[str | None]",
+        "held_until": "typing.NotRequired[str | None]",
+        "created_at": "str",
+        "changed_at": "str",
+    })
+
+    TimerList = typing.TypedDict("TimerList", {
+        "timers": "list[Timer] | None",
+        "next": "typing.NotRequired[str]",
+    })
+
+    TimerDelivery = typing.TypedDict("TimerDelivery", {
+        "notice": "str",
+        "recipient": "TimerRecipient",
+        "seat_generation": "typing.NotRequired[int | None]",
+        "state": "str",
+        "delivery": "typing.NotRequired[str | None]",
+        "held_until": "typing.NotRequired[str | None]",
+        "created_at": "str",
+        "settled_at": "typing.NotRequired[str | None]",
+        "ended_why": "typing.NotRequired[str | None]",
+    })
+
+    TimerFiring = typing.TypedDict("TimerFiring", {
+        "id": "str",
+        "timer": "str",
+        "text": "str",
+        "due_at": "str",
+        "fired_at": "str",
+        "state": "str",
+        "predecessor": "typing.NotRequired[str | None]",
+        "withdrawn_at": "typing.NotRequired[str | None]",
+        "withdrawn_why": "typing.NotRequired[str | None]",
+        "deliveries": "list[TimerDelivery] | None",
+        "answer": "typing.NotRequired[TimerAnswerRecord | None]",
+    })
+
+    TimerHistory = typing.TypedDict("TimerHistory", {
+        "firings": "list[TimerFiring] | None",
+        "next": "typing.NotRequired[str]",
+    })
+
+    # SeatTimerLodge carries the generation the seat command must still hold.
+    SeatTimerLodge = typing.TypedDict("SeatTimerLodge", {
+        "generation": "int",
+        "text": "str",
+        "target": "TimerTarget",
+        "when": "TimerWhen",
+    })
+
+    TimerChange = typing.TypedDict("TimerChange", {
+        "revision": "int",
+        "action": "str",
+        "when": "typing.NotRequired[TimerWhen | None]",
+        "because": "typing.NotRequired[str]",
+    })
+
+    SeatTimerChange = typing.TypedDict("SeatTimerChange", {
+        "generation": "int",
+        "revision": "int",
+        "action": "str",
+        "when": "typing.NotRequired[TimerWhen | None]",
+        "because": "typing.NotRequired[str]",
+    })
+
+    TimerAnswer = typing.TypedDict("TimerAnswer", {
+        "delivery": "str",
+        "verdict": "str",
+        "because": "str",
+    })
+
+    TimerAnswerRecord = typing.TypedDict("TimerAnswerRecord", {
+        "delivery": "str",
+        "verdict": "str",
+        "because": "str",
+        "actor": "TimerActor",
+        "seat_generation": "typing.NotRequired[int | None]",
+        "at": "str",
+    })
+
+    SeatTimerAnswer = typing.TypedDict("SeatTimerAnswer", {
+        "generation": "int",
+        "delivery": "str",
+        "verdict": "str",
+        "because": "str",
+    })
+
+    # UnderstudyCastBody is the seat's cast of a model for a rung (4754-night-shift design §2): how
+    # many rounds it contends for, and the reason the model qualifies. A cost or free basis may be sent
+    # empty: Go computes its rung and figures from the platform's model cards (#10508), and a cost basis's
+    # figures as sent are ignored.
+    UnderstudyCastBody = typing.TypedDict("UnderstudyCastBody", {
+        "model": "str",
+        "tier": "str",
+        "rounds": "int",
+        "basis": "typing.Any",
+    })
+
+    # UnderstudyFreeBasis is a free promotion the seat cast the model on, and when the promotion ends;
+    # a model the catalog itself marks free, or whose id ends -free or :free, has no until.
+    UnderstudyFreeBasis = typing.TypedDict("UnderstudyFreeBasis", {
+        "until": "str | None",
+    })
+
+    # UnderstudyMate is one rated model of the rung the candidate is measured beside.
+    UnderstudyMate = typing.TypedDict("UnderstudyMate", {
+        "model": "str",
+        "index": "float",
+        "price": "float",
+        "source": "str",
+        "as_of": "str",
+    })
+
+    # UnderstudyCostBasis is the candidate's published index and blended price beside the rung's rated
+    # models', each figure with the card it was read from and that card's date. The mates run from the
+    # highest index per blended dollar down, the first the one the rung was reached against; a stored basis
+    # keeps as many as its bound holds.
+    UnderstudyCostBasis = typing.TypedDict("UnderstudyCostBasis", {
+        "index": "float",
+        "price": "float",
+        "source": "str",
+        "as_of": "str",
+        "mates": "list[UnderstudyMate] | None",
+    })
+
+    # UnderstudyBasis is the shape a cast's basis takes: the rung it qualifies for, and exactly one of
+    # a free promotion, a cost case, the owner's naming, or a rated model's calibration.
+    UnderstudyBasis = typing.TypedDict("UnderstudyBasis", {
+        "tier": "str",
+        "free": "UnderstudyFreeBasis | None",
+        "cost": "UnderstudyCostBasis | None",
+        "allowed": "bool",
+        "calibration": "bool",
+    })
+
+    # UnderstudyCastAnswer is the cast the seat opened.
+    UnderstudyCastAnswer = typing.TypedDict("UnderstudyCastAnswer", {
+        "cast": "str",
+        "model": "str",
+        "tier": "str",
+        "rounds": "int",
+        "status": "str",
+        "replayed": "bool",
+    })
+
+    # UnderstudyCloseAnswer is the cast the seat closed.
+    UnderstudyCloseAnswer = typing.TypedDict("UnderstudyCloseAnswer", {
+        "cast": "str",
+        "status": "str",
+        "replayed": "bool",
+    })
+
+    # Understudies answers GET /understudies: the workspace's casts and their runs, each pair laid open,
+    # and per model the design's five observations beside its rung's calibration, computed at read time
+    # (documentation/architecture/plans/4754-night-shift/design.md §5).
+    Understudies = typing.TypedDict("Understudies", {
+        "casts": "list[UnderstudyCast] | None",
+        "models": "list[UnderstudyModel] | None",
+    })
+
+    # UnderstudyCast is one cast: the model, the rung it is cast for, its rounds and basis as the seat
+    # gave them, and its runs, newest first. Calibration is a rated model cast for its own rung.
+    UnderstudyCast = typing.TypedDict("UnderstudyCast", {
+        "id": "str",
+        "model": "str",
+        "tier": "str",
+        "rounds": "int",
+        "basis": "typing.Any",
+        "calibration": "bool",
+        "at": "str",
+        "closed_at": "str | None",
+        "runs": "list[UnderstudyRun] | None",
+    })
+
+    # UnderstudyRun is one run and its pair. State is the outcome's, `answer` or `failed`, or `running`
+    # while it has none; a failed run carries its reason and class. Stratum is the round's, `hold` or
+    # `pass`, empty when the series proved neither. Landed is that the round's pull request merged.
+    UnderstudyRun = typing.TypedDict("UnderstudyRun", {
+        "id": "str",
+        "twin_commission": "str",
+        "repository": "str",
+        "pr": "int",
+        "round": "int",
+        "at": "str",
+        "state": "str",
+        "reason": "typing.NotRequired[str]",
+        "class": "typing.NotRequired[str]",
+        "stratum": "typing.NotRequired[str]",
+        "landed": "bool",
+        "twin_model": "str",
+        "twin_verdict": "str",
+        "verdict": "typing.NotRequired[str]",
+        "matches": "list[UnderstudyMatch] | None",
+        "unconfirmed": "list[UnderstudyUnconfirmed] | None",
+        "missed": "list[UnderstudyFinding] | None",
+        "caught_earlier": "list[UnderstudyMatch] | None",
+        "spent": "UnderstudySpent",
+        "twin_spent": "UnderstudySpent",
+    })
+
+    # UnderstudyFinding is a finding as a pair shows it.
+    UnderstudyFinding = typing.TypedDict("UnderstudyFinding", {
+        "severity": "str",
+        "file": "str",
+        "line": "str",
+        "claim": "str",
+    })
+
+    # UnderstudyMatch is a twin's finding, or a later round's, and the understudy's matched to it by
+    # place, with both claims to read side by side.
+    UnderstudyMatch = typing.TypedDict("UnderstudyMatch", {
+        "twin": "UnderstudyFinding",
+        "understudy": "UnderstudyFinding",
+    })
+
+    # UnderstudyUnconfirmed is an understudy's finding matched to none of the twin's; corroborated when
+    # another model's understudy of the round raised it too.
+    UnderstudyUnconfirmed = typing.TypedDict("UnderstudyUnconfirmed", {
+        "severity": "str",
+        "file": "str",
+        "line": "str",
+        "claim": "str",
+        "corroborated": "bool",
+    })
+
+    # UnderstudySpent is what a run's machine measured of it (run_record).
+    UnderstudySpent = typing.TypedDict("UnderstudySpent", {
+        "seconds": "int | None",
+        "tokens_input": "int | None",
+        "tokens_output": "int | None",
+    })
+
+    # UnderstudyModel is one model at the rung it was cast for: its runs and how many answered, the
+    # fastest and slowest answer, and its observations beside the rung's own over its calibration casts.
+    UnderstudyModel = typing.TypedDict("UnderstudyModel", {
+        "model": "str",
+        "tier": "str",
+        "runs": "int",
+        "answered": "UnderstudyRate",
+        "seconds_min": "int | None",
+        "seconds_max": "int | None",
+        "observations": "UnderstudyObservations",
+        "rung": "UnderstudyObservations",
+    })
+
+    # UnderstudyObservations are the design's five.
+    UnderstudyObservations = typing.TypedDict("UnderstudyObservations", {
+        "holds": "UnderstudyRate",
+        "passes": "UnderstudyRate",
+        "finds": "UnderstudyRate",
+        "unconfirmed": "UnderstudyRate",
+        "caught_earlier": "UnderstudyRate",
+    })
+
+    # UnderstudyRate is count of of, with its 95% Wilson interval when of is above zero.
+    UnderstudyRate = typing.TypedDict("UnderstudyRate", {
+        "count": "int",
+        "of": "int",
+        "low": "float | None",
+        "high": "float | None",
+    })
+
+    # SessionWait is what a session waits for (steering/verb_grammar.py parse_status): a pull
+    # request's merge or its next gate verdict, a time, or a workflow run it dispatched on a head of a
+    # branch (documentation/ci/14); told once it holds, or at its recheck that it has not, except a
+    # merge observed still open, which keeps waiting. Recheck 0 is the default.
+    SessionWait = typing.TypedDict("SessionWait", {
+        "kind": "str",
+        "repo": "typing.NotRequired[str]",
+        "pr": "typing.NotRequired[int]",
+        "at": "typing.NotRequired[str]",
+        "run": "typing.NotRequired[int]",
+        "head": "typing.NotRequired[str]",
+        "branch": "typing.NotRequired[str]",
+        "recheck": "typing.NotRequired[int]",
+        "card": "typing.NotRequired[str]",
+    })
+
+    # WaitAnswer names the wait registered.
+    WaitAnswer = typing.TypedDict("WaitAnswer", {
+        "id": "str",
+    })
+
+    # WaitCancel is the body of a wait's cancellation: the wait is named by the route, so it has no fields.
+    WaitCancel = typing.TypedDict("WaitCancel", {})
+
+    # WaitCancelAnswer names the wait cancelled and the state it was in: `open` when the cancel ended it,
+    # `ended` or `told` when it had been already.
+    WaitCancelAnswer = typing.TypedDict("WaitCancelAnswer", {
+        "id": "str",
+        "from": "str",
+    })
+
+    # WakeBody is a member's registration of a routine woken by a collaborator's room
+    # (documentation/architecture/go-room-deliveries-design.md, decision 8). Key is the routine's bearer
+    # key, sealed and never answered.
+    WakeBody = typing.TypedDict("WakeBody", {
+        "room": "str",
+        "url": "str",
+        "key": "str",
+    })
+
+    # WakeAnswer names the wake a registration made.
+    WakeAnswer = typing.TypedDict("WakeAnswer", {
+        "id": "str",
+    })
+
+    # WakeDTO is a live wake: the room it watches and the host it posts to, never the path or the key.
+    WakeDTO = typing.TypedDict("WakeDTO", {
+        "id": "str",
+        "room": "str",
+        "host": "str",
+        "created_at": "str",
+    })
+
+    # WakeList is a collaborator's live wakes in a workspace.
+    WakeList = typing.TypedDict("WakeList", {
+        "wakes": "list[WakeDTO] | None",
+    })
+
+    # WakeResumeRequest asks coordination to authorize one delivered wake's contingent process start.
+    WakeResumeRequest = typing.TypedDict("WakeResumeRequest", {
+        "uplink": "str",
+        "attempt": "str",
+    })
+
+    # WakeResumeAuthorization is coordination's decision on a contingent resume of one delivered wake.
+    # Account and model are resolved evidence, not values the agent supplies to make a start fit.
+    WakeResumeAuthorization = typing.TypedDict("WakeResumeAuthorization", {
+        "attempt": "str",
+        "offered": "bool",
+        "binding": "typing.NotRequired[str]",
+        "vendor": "typing.NotRequired[str]",
+        "account": "typing.NotRequired[str]",
+        "model": "typing.NotRequired[str]",
+        "prove_model": "typing.NotRequired[list[str] | None]",
+        "standing": "typing.NotRequired[AccountSpend | None]",
+    })
+
+    IntentCreateBody = typing.TypedDict("IntentCreateBody", {
+        "title": "str",
+        "context": "typing.NotRequired[str]",
+    })
+
+    IntentDispositionBody = typing.TypedDict("IntentDispositionBody", {
+        "disposition": "str",
+        "reason": "str",
+    })
+
+    IssueRef = typing.TypedDict("IssueRef", {
+        "repo": "str",
+        "n": "int",
+    })
+
+    AnchorBody = typing.TypedDict("AnchorBody", {
+        "verb": "str",
+        "repo": "str",
+        "n": "int",
+    })
+
+    BranchBody = typing.TypedDict("BranchBody", {
+        "repo": "str",
+        "branch": "str",
+    })
+
+    # CardCreateBody makes a card. ID is the client's own 24-hex id when it minted one.
+    CardCreateBody = typing.TypedDict("CardCreateBody", {
+        "id": "typing.NotRequired[str]",
+        "name": "str",
+        "major": "typing.NotRequired[bool]",
+        "intents": "typing.NotRequired[list[str] | None]",
+        "anchors": "typing.NotRequired[list[AnchorBody] | None]",
+        "track": "typing.NotRequired[str]",
+        "triage": "typing.NotRequired[TriageBody | None]",
+        "goal": "typing.NotRequired[GoalContributionBody | None]",
+        "executor": "typing.NotRequired[str]",
+        "repo": "typing.NotRequired[str]",
+    })
+
+    # GoalContributionBody names the goal a card is born contributing to: its UUID, the caller's
+    # reason, and where that reason rests when it names somewhere.
+    GoalContributionBody = typing.TypedDict("GoalContributionBody", {
+        "id": "str",
+        "why": "str",
+        "source": "typing.NotRequired[str]",
+    })
+
+    # CardTriage is a card's latest triage: its answers, the floor each stage is held to (a stage it does
+    # not name takes the build floor, or the review floor for a judged stage), whether triage advises a
+    # split, where the policy it applied was set, and who triaged it, when and why.
+    CardTriage = typing.TypedDict("CardTriage", {
+        "criticality": "str",
+        "size": "str",
+        "floors": "dict[str, str] | None",
+        "split_advised": "bool",
+        "policy_source": "str",
+        "by": "str",
+        "why": "str | None",
+        "at": "str",
+    })
+
+    # TriageBody is what triage says of a card: its criticality and size, the floors it names beyond the
+    # team's policy, and why. A card's later triage always says why.
+    TriageBody = typing.TypedDict("TriageBody", {
+        "criticality": "str",
+        "size": "str",
+        "floors": "typing.NotRequired[dict[str, str]]",
+        "why": "typing.NotRequired[str]",
+    })
+
+    # AssociationBody names one anchor or one branch. A dissociation says why.
+    AssociationBody = typing.TypedDict("AssociationBody", {
+        "anchor": "typing.NotRequired[AnchorBody | None]",
+        "branch": "typing.NotRequired[BranchBody | None]",
+        "why": "typing.NotRequired[str]",
+    })
+
+    # ReanchorBody moves a card to the anchor set its sender wants, in one command (#11130): the live
+    # anchors it ends, saying why, and those it adds. Repo names the repository the card must work in once
+    # they have, when the sender's declaration names one.
+    ReanchorBody = typing.TypedDict("ReanchorBody", {
+        "add": "typing.NotRequired[list[AnchorBody] | None]",
+        "end": "typing.NotRequired[list[AnchorBody] | None]",
+        "set": "typing.NotRequired[list[AnchorBody] | None]",
+        "why": "typing.NotRequired[str]",
+        "repo": "typing.NotRequired[str]",
+    })
+
+    # EngagementBody names a session of the workspace. A disengagement says why; an executor
+    # engagement may name the lifecycle stage it begins (#6499), with the reason it hands off at.
+    EngagementBody = typing.TypedDict("EngagementBody", {
+        "session": "str",
+        "role": "typing.NotRequired[str]",
+        "stage": "typing.NotRequired[str]",
+        "why": "typing.NotRequired[str]",
+    })
+
+    # StageRetierBody raises the floor a card's stage is held to (#6499), saying why.
+    StageRetierBody = typing.TypedDict("StageRetierBody", {
+        "floor": "str",
+        "why": "str",
+    })
+
+    # LinkBody names exactly one target: a card by its id or an issue a card requires, or a goal by its
+    # id that a card or a goal is part of.
+    LinkBody = typing.TypedDict("LinkBody", {
+        "kind": "str",
+        "to_card": "typing.NotRequired[str]",
+        "to_issue": "typing.NotRequired[IssueRef | None]",
+        "to_goal": "typing.NotRequired[str]",
+        "why": "str",
+        "source": "typing.NotRequired[str]",
+    })
+
+    # SourceRowBody is one row of an imported register: its key in the source, what it says there, the
+    # disposition the source itself gives it, and the criteria it maps to, none for an unmapped row.
+    SourceRowBody = typing.TypedDict("SourceRowBody", {
+        "key": "str",
+        "statement": "str",
+        "disposition": "typing.NotRequired[str]",
+        "criteria": "typing.NotRequired[list[str] | None]",
+    })
+
+    # SourceImportBody imports one revision of a source against a goal, its rows in the source's order.
+    # The register is declared input: the import does not read the source to verify it. It expects the
+    # goal revision the register was mapped against.
+    SourceImportBody = typing.TypedDict("SourceImportBody", {
+        "expected_goal_revision": "int",
+        "source": "str",
+        "revision": "str",
+        "rows": "list[SourceRowBody] | None",
+    })
+
+    UnlinkBody = typing.TypedDict("UnlinkBody", {
+        "kind": "str",
+        "to_card": "typing.NotRequired[str]",
+        "to_issue": "typing.NotRequired[IssueRef | None]",
+        "to_goal": "typing.NotRequired[str]",
+        "how": "str",
+        "why": "str",
+    })
+
+    ConclusionBody = typing.TypedDict("ConclusionBody", {
+        "evidence": "typing.NotRequired[str]",
+        "keep_branch": "typing.NotRequired[bool]",
+    })
+
+    CorrectionBody = typing.TypedDict("CorrectionBody", {
+        "field": "str",
+        "after": "str",
+        "why": "str",
+    })
+
+    RetirementBody = typing.TypedDict("RetirementBody", {
+        "why": "str",
+    })
+
+    # UnconclusionBody takes back a card's conclusion, saying why, as every ending does.
+    UnconclusionBody = typing.TypedDict("UnconclusionBody", {
+        "why": "str",
+    })
+
+    # RevivalBody takes a card the keeper retired back to live.
+    RevivalBody = typing.TypedDict("RevivalBody", {
+        "why": "str",
+    })
+
+    # TrackBody declares a card's lane, by id, or "off-track" for repository upkeep.
+    TrackBody = typing.TypedDict("TrackBody", {
+        "track": "str",
+        "why": "str",
+    })
+
+    # WorkActor is who a transition records: `owner` for a member, the `seat` or a `session` by the
+    # session's name, or the `system`, naming no one, for a claim ended with its epoch.
+    WorkActor = typing.TypedDict("WorkActor", {
+        "kind": "str",
+        "session": "typing.NotRequired[str]",
+        "login": "str | None",
+    })
+
+    WorkEnding = typing.TypedDict("WorkEnding", {
+        "by": "WorkActor",
+        "at": "str",
+        "why": "str",
+    })
+
+    IntentDTO = typing.TypedDict("IntentDTO", {
+        "id": "str",
+        "title": "str",
+        "context": "str",
+        "disposition": "str",
+        "by": "WorkActor",
+        "at": "str",
+        "disposed": "typing.NotRequired[WorkEnding | None]",
+        "cards": "list[str] | None",
+    })
+
+    AnchorDTO = typing.TypedDict("AnchorDTO", {
+        "verb": "str",
+        "repo": "str",
+        "n": "int",
+        "by": "WorkActor",
+        "at": "str",
+        "ended": "typing.NotRequired[WorkEnding | None]",
+    })
+
+    BranchDTO = typing.TypedDict("BranchDTO", {
+        "repo": "str",
+        "branch": "str",
+        "match": "typing.NotRequired[str]",
+        "by": "WorkActor",
+        "at": "str",
+        "ended": "typing.NotRequired[WorkEnding | None]",
+    })
+
+    AliasDTO = typing.TypedDict("AliasDTO", {
+        "kind": "str",
+        "repo": "str",
+        "value": "str",
+        "owner": "typing.NotRequired[str]",
+    })
+
+    ExecutorDTO = typing.TypedDict("ExecutorDTO", {
+        "session": "str",
+        "role": "str",
+        "epoch": "int",
+        "live": "bool",
+        "by": "WorkActor",
+        "at": "str",
+        "ended": "typing.NotRequired[WorkEnding | None]",
+        "done": "typing.NotRequired[str | None]",
+    })
+
+    CorrectionDTO = typing.TypedDict("CorrectionDTO", {
+        "field": "str",
+        "before": "str",
+        "after": "str",
+        "by": "WorkActor",
+        "at": "str",
+        "why": "str",
+    })
+
+    ConclusionDTO = typing.TypedDict("ConclusionDTO", {
+        "evidence": "typing.NotRequired[str]",
+        "keep_branch": "bool",
+        "by": "WorkActor",
+        "at": "str",
+    })
+
+    UnlinkedDTO = typing.TypedDict("UnlinkedDTO", {
+        "by": "WorkActor",
+        "at": "str",
+        "how": "str",
+        "why": "str",
+    })
+
+    # LinkDTO is a link the card declared, live or ended: its own history. On, and each card or issue
+    # the board names, is a card's id or an issue as owner/repo#n.
+    LinkDTO = typing.TypedDict("LinkDTO", {
+        "kind": "str",
+        "on": "str",
+        "why": "str",
+        "source": "typing.NotRequired[str]",
+        "by": "WorkActor",
+        "at": "str",
+        "ended": "typing.NotRequired[UnlinkedDTO | None]",
+    })
+
+    # CardDTO is a card's own recorded state. What other cards and the forge make of it is its Board.
+    CardDTO = typing.TypedDict("CardDTO", {
+        "id": "str",
+        "name": "str",
+        "major": "bool",
+        "repo": "str",
+        "priority": "str",
+        "state": "str",
+        "sign": "typing.NotRequired[str]",
+        "track": "typing.NotRequired[str]",
+        "lane": "str",
+        "placed": "str",
+        "low": "bool",
+        "by": "WorkActor",
+        "at": "str",
+        "retired": "typing.NotRequired[WorkEnding | None]",
+        "intents": "list[str] | None",
+        "anchors": "list[AnchorDTO] | None",
+        "branches": "list[BranchDTO] | None",
+        "aliases": "list[AliasDTO] | None",
+        "executors": "list[ExecutorDTO] | None",
+        "links": "list[LinkDTO] | None",
+        "corrections": "list[CorrectionDTO] | None",
+        "conclusion": "typing.NotRequired[ConclusionDTO | None]",
+        "board": "BoardDTO",
+        "gates": "typing.NotRequired[CardGates | None]",
+        "released": "typing.NotRequired[CardReleased | None]",
+        "knowledge": "typing.NotRequired[CardKnowledge | None]",
+        "triage": "typing.NotRequired[CardTriage | None]",
+        "relaunch": "typing.NotRequired[CardRelaunch | None]",
+        "rescue": "typing.NotRequired[CardRescue | None]",
+        "red": "typing.NotRequired[CardRed | None]",
+    })
+
+    # CardRelaunch is a relaunch in flight (doc 202 D5, D6): the card's recovery lease, fired by its
+    # Trigger — a dead or stale executor, the foreman, or the seat — taken At and lapsing at Until. The
+    # foreman's relaunch, when it is the foreman's, has reached State: `rescuing` the old executor's
+    # work, `placing` a successor, or `placed` and waiting for its session to take the card.
+    CardRelaunch = typing.TypedDict("CardRelaunch", {
+        "trigger": "str",
+        "state": "typing.NotRequired[str]",
+        "at": "str",
+        "until": "str",
+    })
+
+    # CardRescue is a rescue of the card's unpushed work: the wip/ branch it was committed and pushed
+    # to, and when the engagement that ended closed on it.
+    CardRescue = typing.TypedDict("CardRescue", {
+        "branch": "str",
+        "at": "str",
+    })
+
+    # CardRed is a red the foreman classified (doc 202 D11, E2): the Verdict it answered — `change`, the
+    # worker's to fix, or `flake`, the guard's defect — the Guard it names, the Run that found it with
+    # its URL, how the carrying ended in Outcome (`acted`, `escalated` or `budget-spent`), and when.
+    CardRed = typing.TypedDict("CardRed", {
+        "verdict": "str",
+        "guard": "str",
+        "run": "int",
+        "url": "typing.NotRequired[str]",
+        "outcome": "str",
+        "at": "str",
+    })
+
+    # CardReleased is the release that shipped a card's merge: its tag, when it was published, and where
+    # it runs.
+    CardReleased = typing.TypedDict("CardReleased", {
+        "tag": "str",
+        "at": "str",
+        "deployed": "typing.NotRequired[list[ReleaseDeploymentDTO] | None]",
+    })
+
+    # CardKnowledge is a card's three knowledge stages at the applied knowledge commit.
+    CardKnowledge = typing.TypedDict("CardKnowledge", {
+        "commit": "str",
+        "spec": "KnowledgeStage",
+        "record": "KnowledgeStage",
+        "harvest": "KnowledgeStage",
+    })
+
+    # KnowledgeStage is one stage: `met`, `none`, `unknown`, or the obligation's name while it stands. A
+    # met spec names its unit; an owed record names the documents owed and the changed paths that owe them.
+    KnowledgeStage = typing.TypedDict("KnowledgeStage", {
+        "state": "str",
+        "unit": "typing.NotRequired[str]",
+        "units": "typing.NotRequired[list[str] | None]",
+        "moved": "typing.NotRequired[list[str] | None]",
+    })
+
+    # CardGates is a card's gate: every round of the series on its branches and their pull requests,
+    # oldest first, and for a major card whether a review may be commissioned. Critique is `met` when a
+    # critique of the card ended `build it`, `waived` when not but a review series of the card was
+    # lifted, and `owed` otherwise; Waiver is the newest such lift.
+    CardGates = typing.TypedDict("CardGates", {
+        "critique": "typing.NotRequired[str]",
+        "waiver": "typing.NotRequired[GateWaiver | None]",
+        "rounds": "list[GateRow] | None",
+    })
+
+    # GateWaiver is the lift that waives a major card's critique: who gave it, why and when.
+    GateWaiver = typing.TypedDict("GateWaiver", {
+        "by": "str",
+        "why": "str",
+        "at": "str",
+    })
+
+    # DepDTO is one live prerequisite as the board reads it now: declared or observed, and open.
+    DepDTO = typing.TypedDict("DepDTO", {
+        "on": "str",
+        "provenance": "str",
+        "open": "bool",
+        "to": "typing.NotRequired[list[str] | None]",
+        "at": "str",
+    })
+
+    AnomalyDTO = typing.TypedDict("AnomalyDTO", {
+        "kind": "str",
+        "detail": "str",
+    })
+
+    # PushDTO is what one machine's checkout says of a branch; a null probe is unknown, not clean.
+    PushDTO = typing.TypedDict("PushDTO", {
+        "machine": "str",
+        "head": "str",
+        "dirty": "bool | None",
+        "on_origin": "bool | None",
+    })
+
+    # BoardDTO is what the card's state means beside every other card's and the forge's, folded at
+    # AsOf: the workspace feed's head in the same read. A source's observation publishes no feed entry
+    # before EL5, so the board can move while AsOf does not.
+    BoardDTO = typing.TypedDict("BoardDTO", {
+        "as_of": "int",
+        "deps": "list[DepDTO] | None",
+        "waiting": "bool",
+        "waiting_since": "str | None",
+        "fanout": "int",
+        "unsourced": "list[str] | None",
+        "anomalies": "list[AnomalyDTO] | None",
+        "ending": "typing.NotRequired[str]",
+        "landed": "typing.NotRequired[bool]",
+        "executing": "list[str] | None",
+        "push": "dict[str, list[PushDTO] | None] | None",
+        "blocked_on": "BlockedOnDTO",
+    })
+
+    # BlockedOnDTO is a card's blocked-on line as the wire answers it. WaitsOn is one of `worker`,
+    # `queue`, `gate`, `foreman`, `seat`, `owner` or `nobody`; What is the step in that party's own
+    # terms; Since is when the wait began, absent where the facts date nothing; Line is the two as the
+    # desk and the seat read them: `waits on the worker: round 2's findings`. A card read, a card list,
+    # a goal reading and the seat's snapshot carry it; a read that folds its cards into an answer of its
+    # own — the momentum, the shared board — leaves it unset, so an empty WaitsOn is absent, never a party.
+    BlockedOnDTO = typing.TypedDict("BlockedOnDTO", {
+        "waits_on": "str",
+        "what": "str",
+        "since": "typing.NotRequired[str | None]",
+        "line": "str",
+    })
+
+    # IntentAnswer and CardAnswer are a work command's answer: the resource as it stands after it,
+    # whether the request was a retry answered from its first attempt, and the workspace feed position
+    # its transition was published at; 0 when it changed nothing.
+    IntentAnswer = typing.TypedDict("IntentAnswer", {
+        "intent": "IntentDTO",
+        "replayed": "bool",
+        "position": "int",
+    })
+
+    CardAnswer = typing.TypedDict("CardAnswer", {
+        "card": "CardDTO",
+        "replayed": "bool",
+        "position": "int",
+        "warning": "typing.NotRequired[str]",
+    })
+
+    # CriterionBody is one criterion of a goal's revision, in its order: a criterion of the goal's
+    # current revision by its id, kept with its statement, or a new statement, which may carry the
+    # name its new identity is given. A name beside a retained criterion is refused.
+    CriterionBody = typing.TypedDict("CriterionBody", {
+        "criterion": "typing.NotRequired[str]",
+        "statement": "typing.NotRequired[str]",
+        "name": "typing.NotRequired[str | None]",
+    })
+
+    # GoalCreateBody makes a goal at its first revision, whose criteria may be empty.
+    GoalCreateBody = typing.TypedDict("GoalCreateBody", {
+        "title": "str",
+        "context": "typing.NotRequired[str]",
+        "criteria": "list[CriterionBody] | None",
+        "due": "typing.NotRequired[str | None]",
+    })
+
+    # GoalScheduleBody moves the goal's expected deadline. It expects no revision, writes none and
+    # reopens no judgment.
+    GoalScheduleBody = typing.TypedDict("GoalScheduleBody", {
+        "due": "str",
+    })
+
+    # GoalRevisionBody replaces the goal's title, context and criteria, from the revision it expects.
+    GoalRevisionBody = typing.TypedDict("GoalRevisionBody", {
+        "expected_revision": "int",
+        "title": "str",
+        "context": "typing.NotRequired[str]",
+        "criteria": "list[CriterionBody] | None",
+        "why": "str",
+    })
+
+    # CriterionDTO is one member of a revision, in its adopted order. Name is the criterion's current
+    # name, joined at read: it belongs to the identity, not to the revision or its digest, and is
+    # omitted while the criterion has none.
+    CriterionDTO = typing.TypedDict("CriterionDTO", {
+        "id": "str",
+        "statement": "str",
+        "name": "typing.NotRequired[str | None]",
+    })
+
+    # GoalRevisionDTO is one immutable revision of a goal. CriteriaDigest pins its title, context and
+    # ordered criteria, in hex.
+    GoalRevisionDTO = typing.TypedDict("GoalRevisionDTO", {
+        "revision": "int",
+        "title": "str",
+        "context": "str",
+        "criteria_digest": "str",
+        "criteria": "list[CriterionDTO] | None",
+        "why": "typing.NotRequired[str]",
+        "by": "WorkActor",
+        "at": "str",
+    })
+
+    # ContributionDTO is one occurrence of a card, by its id, or a goal being part of a goal, live or
+    # ended. Workspace names the far end's workspace when it is not the goal's own.
+    ContributionDTO = typing.TypedDict("ContributionDTO", {
+        "goal": "str",
+        "card": "typing.NotRequired[str]",
+        "from_goal": "typing.NotRequired[str]",
+        "workspace": "typing.NotRequired[str]",
+        "why": "str",
+        "source": "typing.NotRequired[str]",
+        "by": "WorkActor",
+        "at": "str",
+        "ended": "typing.NotRequired[UnlinkedDTO | None]",
+    })
+
+    # EvidenceBody names one piece of a judgment's evidence: a card of the goal's workspace by its id, or a
+    # pull request a live source of the workspace observed.
+    EvidenceBody = typing.TypedDict("EvidenceBody", {
+        "card": "typing.NotRequired[str]",
+        "pull": "typing.NotRequired[IssueRef | None]",
+    })
+
+    # CriterionJudgmentBody judges one criterion of the revision it expects.
+    CriterionJudgmentBody = typing.TypedDict("CriterionJudgmentBody", {
+        "expected_revision": "int",
+        "verdict": "str",
+        "rationale": "str",
+        "evidence": "list[EvidenceBody] | None",
+    })
+
+    # CriterionNameBody names or renames one criterion of the goal's current revision. Naming is
+    # presentation: it expects no revision, writes none and reopens no judgment.
+    CriterionNameBody = typing.TypedDict("CriterionNameBody", {
+        "name": "str",
+    })
+
+    # GoalJudgmentBody judges the goal in the revision it expects, over the criterion judgments it names:
+    # exactly those now effective.
+    GoalJudgmentBody = typing.TypedDict("GoalJudgmentBody", {
+        "expected_revision": "int",
+        "criterion_judgments": "list[str] | None",
+        "verdict": "str",
+        "rationale": "str",
+        "evidence": "list[EvidenceBody] | None",
+    })
+
+    # PulledEvidenceDTO is a pull request as the source read that observed it recorded it when the
+    # judgment admitted it.
+    PulledEvidenceDTO = typing.TypedDict("PulledEvidenceDTO", {
+        "repo": "str",
+        "n": "int",
+        "state": "str",
+        "head": "typing.NotRequired[str]",
+        "merge_commit": "typing.NotRequired[str]",
+    })
+
+    # CardEvidenceDTO is a card as it stood when the judgment admitted it; Position is its newest entry
+    # in the workspace's journal then.
+    CardEvidenceDTO = typing.TypedDict("CardEvidenceDTO", {
+        "id": "str",
+        "name": "str",
+        "state": "str",
+        "concluded": "bool",
+        "position": "int",
+    })
+
+    EvidenceDTO = typing.TypedDict("EvidenceDTO", {
+        "card": "typing.NotRequired[CardEvidenceDTO | None]",
+        "pull": "typing.NotRequired[PulledEvidenceDTO | None]",
+    })
+
+    # JudgmentDTO is one explicit judgment of a criterion, or of the goal when Criterion is empty, with the
+    # policy state it was judged under. Omitted counts the evidence the reader may no longer see.
+    JudgmentDTO = typing.TypedDict("JudgmentDTO", {
+        "id": "str",
+        "revision": "int",
+        "criterion": "typing.NotRequired[str]",
+        "verdict": "str",
+        "rationale": "str",
+        "evidence": "list[EvidenceDTO] | None",
+        "omitted": "typing.NotRequired[int]",
+        "considered": "typing.NotRequired[list[str] | None]",
+        "policy_state": "str",
+        "by": "WorkActor",
+        "at": "str",
+    })
+
+    # SelectionBody is one selection of a plan, in its order: a card by its id, or an issue for an
+    # exclusion, with the brain's stated reason.
+    SelectionBody = typing.TypedDict("SelectionBody", {
+        "card": "typing.NotRequired[str]",
+        "issue": "typing.NotRequired[IssueRef | None]",
+        "role": "str",
+        "statement": "str",
+    })
+
+    # CriterionWorkChangeBody adds a criterion-to-card association to the plan's map or removes one.
+    CriterionWorkChangeBody = typing.TypedDict("CriterionWorkChangeBody", {
+        "change": "str",
+        "criterion": "str",
+        "card": "str",
+    })
+
+    # PlanBody adopts the goal's next plan from the goal, plan, policy and inputs it expects. The inputs
+    # are the plan_inputs the goal read answered.
+    PlanBody = typing.TypedDict("PlanBody", {
+        "expected_goal_revision": "int",
+        "expected_plan_revision": "int",
+        "policy": "str",
+        "expected_policy_revision": "str",
+        "expected_input_digest": "str",
+        "purpose": "str",
+        "cutoff": "typing.NotRequired[str]",
+        "selections": "list[SelectionBody] | None",
+        "associations": "list[CriterionWorkChangeBody] | None",
+    })
+
+    SelectionDTO = typing.TypedDict("SelectionDTO", {
+        "position": "int",
+        "card": "typing.NotRequired[str]",
+        "issue": "typing.NotRequired[IssueRef | None]",
+        "role": "str",
+        "statement": "str",
+    })
+
+    CriterionWorkDTO = typing.TypedDict("CriterionWorkDTO", {
+        "criterion": "str",
+        "card": "str",
+    })
+
+    # PlanStale is one pin of an adopted plan that no longer holds: "scope" when the goal has revised
+    # its criteria since, "policy" when the policy unit has moved or gone, "retired" when a card the
+    # plan still selects has retired, naming each such card by its wire id, in its selections and its
+    # criterion work alike (#8682).
+    PlanStale = typing.TypedDict("PlanStale", {
+        "kind": "str",
+        "cards": "typing.NotRequired[list[str] | None]",
+    })
+
+    # PlanDTO is one adopted plan revision. Stale names each pin that no longer holds, as PlanStale.
+    # PolicyNow is the policy unit's revision now, the one a plan adopted under it must expect; empty
+    # when the unit is no longer an active decision.
+    PlanDTO = typing.TypedDict("PlanDTO", {
+        "revision": "int",
+        "criteria_revision": "int",
+        "policy": "str",
+        "policy_revision": "str",
+        "input_digest": "str",
+        "purpose": "str",
+        "cutoff": "str",
+        "selections": "list[SelectionDTO] | None",
+        "criterion_work": "list[CriterionWorkDTO] | None",
+        "stale": "list[PlanStale] | None",
+        "policy_now": "str",
+        "by": "WorkActor",
+        "at": "str",
+    })
+
+    # GoalDTO is a goal: its current revision, the earlier ones oldest first, what contributes to it, what
+    # it is part of, its judgments and plans oldest first, and the inputs a plan adopted now must expect.
+    # Accepted holds only while the newest goal judgment of the current revision accepted it over the
+    # criterion judgments now effective; Withdrawn while that judgment dropped the goal on purpose.
+    GoalDTO = typing.TypedDict("GoalDTO", {
+        "id": "str",
+        "by": "WorkActor",
+        "at": "str",
+        "due": "str",
+        "current": "GoalRevisionDTO",
+        "earlier": "list[GoalRevisionDTO] | None",
+        "contributions": "list[ContributionDTO] | None",
+        "part_of": "list[ContributionDTO] | None",
+        "judgments": "list[JudgmentDTO] | None",
+        "accepted": "bool",
+        "withdrawn": "bool",
+        "plans": "list[PlanDTO] | None",
+        "plan_inputs": "str",
+    })
+
+    # EffectiveJudgmentDTO is a criterion's newest judgment in the current revision.
+    EffectiveJudgmentDTO = typing.TypedDict("EffectiveJudgmentDTO", {
+        "id": "str",
+        "verdict": "str",
+        "at": "str",
+    })
+
+    # CriterionReadingDTO is a criterion of the goal's current revision, in its order, as the reading
+    # shows it: its effective judgment, null before one, the cards the plan's map names under it, and
+    # its current name, omitted while it has none.
+    CriterionReadingDTO = typing.TypedDict("CriterionReadingDTO", {
+        "id": "str",
+        "statement": "str",
+        "name": "typing.NotRequired[str | None]",
+        "judgment": "EffectiveJudgmentDTO | None",
+        "cards": "list[str] | None",
+    })
+
+    # PriorScopeDTO is the newest plan's map when no plan maps the current criteria: the map of an earlier
+    # criteria revision, for explicit re-adoption.
+    PriorScopeDTO = typing.TypedDict("PriorScopeDTO", {
+        "plan": "int",
+        "criteria_revision": "int",
+        "criterion_work": "list[CriterionWorkDTO] | None",
+    })
+
+    # CardElsewhereDTO is a card the reading names that another workspace holds, by its id and workspace.
+    CardElsewhereDTO = typing.TypedDict("CardElsewhereDTO", {
+        "id": "str",
+        "workspace": "str",
+    })
+
+    # ImportDTO is a source's newest import against the goal.
+    ImportDTO = typing.TypedDict("ImportDTO", {
+        "id": "str",
+        "source": "str",
+        "revision": "str",
+        "criteria_revision": "int",
+        "at": "str",
+        "rows": "int",
+        "unmapped": "int",
+    })
+
+    # GoalReading is a goal's working sheet: the goal; its current criteria with their judgments and
+    # work; the plan revision whose map is that work, null before one, and the earlier map then; the
+    # live contributors no criterion names; the workspace's cards it names as the board renders them,
+    # and those another workspace holds by reference; each source's newest import; and the workspace's
+    # sources as last read.
+    GoalReading = typing.TypedDict("GoalReading", {
+        "goal": "GoalDTO",
+        "criteria": "list[CriterionReadingDTO] | None",
+        "work_from": "int | None",
+        "prior_scope": "PriorScopeDTO | None",
+        "unassociated": "list[str] | None",
+        "cards": "list[CardDTO] | None",
+        "elsewhere": "list[CardElsewhereDTO] | None",
+        "imports": "list[ImportDTO] | None",
+        "sources": "list[SourceState] | None",
+    })
+
+    # RegisterRowDTO is one row of a source's newest import, with the criteria it maps to, none for an
+    # unmapped row.
+    RegisterRowDTO = typing.TypedDict("RegisterRowDTO", {
+        "import": "str",
+        "source": "str",
+        "revision": "str",
+        "criteria_revision": "int",
+        "position": "int",
+        "key": "str",
+        "statement": "str",
+        "disposition": "str",
+        "criteria": "list[str] | None",
+    })
+
+    # GoalRegister is a page of the goal's register, in a stable order.
+    GoalRegister = typing.TypedDict("GoalRegister", {
+        "rows": "list[RegisterRowDTO] | None",
+        "next": "typing.NotRequired[str]",
+    })
+
+    # GoalExecutionOmitted is what the bounded read left out, exactly counted: the units beyond its
+    # cap. Per-unit excerpts carry their own omitted counts. Nothing here reads as complete: an
+    # omission is a fact, not an all-clear.
+    GoalExecutionOmitted = typing.TypedDict("GoalExecutionOmitted", {
+        "units": "int",
+    })
+
+    # GoalExecutionValidity is the working plan's pins as they stand: which no longer hold, where its
+    # policy is now, and whether the inputs it was adopted under have moved. Stale describes the plan's
+    # scope, policy and selected cards alone, each pin as PlanStale; an empty array says nothing of the
+    # inputs, which InputsMoved names separately, and InputsDelta names what moved — the canonical input
+    # lines added and removed since adoption, omitted when the plan recorded none or nothing moved
+    # (#7012).
+    GoalExecutionValidity = typing.TypedDict("GoalExecutionValidity", {
+        "stale": "list[PlanStale] | None",
+        "policy_now": "str",
+        "inputs_moved": "bool",
+        "inputs_delta": "typing.NotRequired[GoalPlanInputsDelta | None]",
+    })
+
+    # GoalPlanInputsDelta is the diff of the working plan's input lines as the reading workspace may
+    # see it: its own cards' canonical lines added and removed since adoption, sorted, and other
+    # workspaces' cards' moved lines counted — a wire is that workspace's own name for its card,
+    # which this read carries no further than its elsewhere reference. A line added beside its remove
+    # is one change — a state, conclusion or wait that moved; a line alone is a contributor or a
+    # judgment that came or went. The pairs carry no cause and no attribution.
+    GoalPlanInputsDelta = typing.TypedDict("GoalPlanInputsDelta", {
+        "added": "list[str] | None",
+        "removed": "list[str] | None",
+        "elsewhere_added": "int",
+        "elsewhere_removed": "int",
+    })
+
+    # GoalExecutionCriterion is one criterion of the current revision as the execution reads it: its
+    # statement, its current name (omitted while it has none, as the reading omits it), its effective
+    # judgment (null before one), and the cards the working plan's map serves it with, by id. A
+    # criterion with no cards is unmapped evidence, never a criterion complete.
+    GoalExecutionCriterion = typing.TypedDict("GoalExecutionCriterion", {
+        "id": "str",
+        "statement": "str",
+        "name": "typing.NotRequired[str | None]",
+        "judgment": "EffectiveJudgmentDTO | None",
+        "cards": "list[str] | None",
+    })
+
+    # GoalExecutionSelection is the working plan's selection of a unit: its place in the plan's adopted
+    # order, its role, and the reason the plan stated.
+    GoalExecutionSelection = typing.TypedDict("GoalExecutionSelection", {
+        "position": "int",
+        "role": "str",
+        "statement": "str",
+    })
+
+    # GoalExecutionExecutor is one live engagement on a unit's card, at the epoch its session is
+    # enrolled at now.
+    GoalExecutionExecutor = typing.TypedDict("GoalExecutionExecutor", {
+        "session": "str",
+        "role": "str",
+        "epoch": "int",
+    })
+
+    # GoalExecutionLaunch is a launch pending on a unit's card: asked for, nothing started for it yet.
+    GoalExecutionLaunch = typing.TypedDict("GoalExecutionLaunch", {
+        "id": "str",
+        "state": "str",
+        "reason": "typing.NotRequired[str]",
+        "since": "str",
+    })
+
+    # GoalExecutionLanding is what the observed plane says of a unit's work: landed, disputed, unproven
+    # or unknown, and when it landed. Unknown is a bound on what the sources read, never an all-clear.
+    GoalExecutionLanding = typing.TypedDict("GoalExecutionLanding", {
+        "verdict": "str",
+        "landed_at": "str | None",
+        "limited_by": "typing.NotRequired[str]",
+    })
+
+    # GoalExecutionDep is one open prerequisite of a unit: what it is on, declared or observed, and the
+    # cards that stand for what it is on. Unsourced names an edge whose issue no source has read.
+    GoalExecutionDep = typing.TypedDict("GoalExecutionDep", {
+        "on": "str",
+        "provenance": "str",
+        "to": "list[str] | None",
+        "unsourced": "bool",
+    })
+
+    # GoalExecutionPull is one observed pull request of a unit's live branches: the repository, its
+    # number, its state and head as the source last read them, and when it merged.
+    GoalExecutionPull = typing.TypedDict("GoalExecutionPull", {
+        "repo": "str",
+        "n": "int",
+        "state": "str",
+        "head": "typing.NotRequired[str]",
+        "merged_at": "str | None",
+    })
+
+    # GoalExecutionGate is a unit's gate as it stands: how many rounds its series holds, the newest
+    # round's phase and verdict, its unresolved findings and review, and how many rounds came before
+    # the newest. Absent when the card holds no round.
+    GoalExecutionGate = typing.TypedDict("GoalExecutionGate", {
+        "rounds": "int",
+        "omitted_rounds": "typing.NotRequired[int]",
+        "phase": "str",
+        "verdict": "str | None",
+        "findings_open": "int",
+        "review": "str | None",
+    })
+
+    # GoalExecutionAct is a unit's next act: the deterministic inspection guidance over its assembled
+    # facts, and the basis that produced it, one line per fact the conclusion rests on. Basis lines
+    # name their facts — an open prerequisite, a source gap, a pending launch — and never paraphrase a
+    # state the facts do not hold.
+    GoalExecutionAct = typing.TypedDict("GoalExecutionAct", {
+        "act": "str",
+        "basis": "list[str] | None",
+    })
+
+    # GoalExecutionUnit is one card of the goal's current working set: its identity, the plan's
+    # selection of it, its live executors and pending launch, what it waits on, what the observed
+    # plane says of it, and its pull and gate excerpts with their omitted counts. A card another
+    # workspace holds is named by its id and Workspace alone: this read cannot see its facts.
+    GoalExecutionUnit = typing.TypedDict("GoalExecutionUnit", {
+        "card": "str",
+        "name": "typing.NotRequired[str]",
+        "state": "typing.NotRequired[str]",
+        "workspace": "typing.NotRequired[str]",
+        "concluded": "bool",
+        "selection": "typing.NotRequired[GoalExecutionSelection | None]",
+        "executors": "list[GoalExecutionExecutor] | None",
+        "launch": "typing.NotRequired[GoalExecutionLaunch | None]",
+        "landing": "typing.NotRequired[GoalExecutionLanding | None]",
+        "deps": "list[GoalExecutionDep] | None",
+        "omitted_deps": "typing.NotRequired[int]",
+        "pulls": "list[GoalExecutionPull] | None",
+        "omitted_pulls": "typing.NotRequired[int]",
+        "gate": "typing.NotRequired[GoalExecutionGate | None]",
+        "next_act": "GoalExecutionAct",
+    })
+
+    # GoalExecution is a goal's bounded current working set: the identities it stands at, its criteria
+    # with their outstanding judgments, at most a hundred units with their current facts and one next
+    # act each, the goal-level reasons, the sources whose coverage bounds its facts, and exactly what
+    # was omitted. It is a pure projection of current facts: nothing here accepts, dispatches or
+    # fences anything, and an absent fact is never a complete one. The card, criterion, launch and
+    # review identities it names are each the detail read's own subject.
+    GoalExecution = typing.TypedDict("GoalExecution", {
+        "goal": "str",
+        "criteria_revision": "int",
+        "plan_revision": "int | None",
+        "policy_revision": "str",
+        "plan_inputs": "str",
+        "observed_at": "str",
+        "plan_validity": "GoalExecutionValidity",
+        "purpose": "typing.NotRequired[str]",
+        "cutoff": "typing.NotRequired[str]",
+        "criteria": "list[GoalExecutionCriterion] | None",
+        "units": "list[GoalExecutionUnit] | None",
+        "goal_reasons": "list[str] | None",
+        "sources": "list[SourceState] | None",
+        "omitted": "GoalExecutionOmitted",
+        "elsewhere": "list[CardElsewhereDTO] | None",
+    })
+
+    # GoalSummaryDTO is a goal as the workspace's list of goals names it: its current revision, how many
+    # of that revision's criteria each verdict judges now, whether that revision is accepted or
+    # withdrawn, and its newest plan, null before one.
+    GoalSummaryDTO = typing.TypedDict("GoalSummaryDTO", {
+        "id": "str",
+        "at": "str",
+        "due": "str",
+        "revision": "int",
+        "title": "str",
+        "revised_at": "str",
+        "criteria": "int",
+        "verdicts": "dict[str, int] | None",
+        "accepted": "bool",
+        "withdrawn": "bool",
+        "plan": "PlanSummaryDTO | None",
+    })
+
+    # PlanSummaryDTO is a plan revision with each of its pins that no longer holds, as PlanDTO's Stale.
+    PlanSummaryDTO = typing.TypedDict("PlanSummaryDTO", {
+        "revision": "int",
+        "at": "str",
+        "stale": "list[PlanStale] | None",
+    })
+
+    # GoalList is a page of the workspace's goals, newest first.
+    GoalList = typing.TypedDict("GoalList", {
+        "goals": "list[GoalSummaryDTO] | None",
+        "next": "typing.NotRequired[str]",
+    })
+
+    GoalAnswer = typing.TypedDict("GoalAnswer", {
+        "goal": "GoalDTO",
+        "replayed": "bool",
+        "position": "int",
+    })
+
+    GoalRead = typing.TypedDict("GoalRead", {
+        "goal": "GoalDTO",
+    })
+
+    # IntentRead and CardRead answer a read.
+    IntentRead = typing.TypedDict("IntentRead", {
+        "intent": "IntentDTO",
+    })
+
+    CardRead = typing.TypedDict("CardRead", {
+        "card": "CardDTO",
+    })
+
+    # CardSpend answers GET /cards/{card}/spend: what the platform's managed runs for a card spent, read
+    # only from what was recorded (#1647). A sum says how many runs it is over, so a sum some runs did
+    # not report is never read as the whole; what was never recorded is said, not estimated.
+    CardSpend = typing.TypedDict("CardSpend", {
+        "reviews": "CardSpendRuns",
+        "critics": "CardSpendRuns",
+        "understudies": "CardSpendRuns",
+        "foreman": "CardSpendForeman",
+        "sessions": "CardSpendSessions",
+    })
+
+    # CardSpendRuns is one kind of gate run: every attempt offered, how many of them their machine
+    # measured, and what the measured ones reported.
+    CardSpendRuns = typing.TypedDict("CardSpendRuns", {
+        "runs": "int",
+        "measured": "int",
+        "seconds": "CardSpendSum",
+        "tokens": "CardSpendTokens",
+    })
+
+    # CardSpendTokens is a run's tokens by kind, each summed over the runs that reported that kind.
+    CardSpendTokens = typing.TypedDict("CardSpendTokens", {
+        "input": "CardSpendSum",
+        "output": "CardSpendSum",
+        "reasoning": "CardSpendSum",
+        "cache_read": "CardSpendSum",
+        "cache_write": "CardSpendSum",
+    })
+
+    # CardSpendSum is a total over the runs that reported it; null when none did, never zero for
+    # unknown.
+    CardSpendSum = typing.TypedDict("CardSpendSum", {
+        "total": "int | None",
+        "reported": "int",
+    })
+
+    # CardSpendForeman is the foreman's model calls on the card and the tokens they reported.
+    CardSpendForeman = typing.TypedDict("CardSpendForeman", {
+        "calls": "int",
+        "input": "CardSpendSum",
+        "output": "CardSpendSum",
+    })
+
+    # CardSpendSessions counts the sessions that worked the card: the distinct ones engaged on it, and
+    # the seat's launches for it that came up as a session (one refused or not yet answered is not). Nothing cumulative is recorded of a session's spend, so
+    # Recorded is false and Why says so.
+    CardSpendSessions = typing.TypedDict("CardSpendSessions", {
+        "engaged": "int",
+        "launched": "int",
+        "recorded": "bool",
+        "why": "str",
+    })
+
+    # CardList and IntentList answer a list read: a page, and Next to ask for the one after it, absent
+    # on the last.
+    CardList = typing.TypedDict("CardList", {
+        "cards": "list[CardDTO] | None",
+        "next": "typing.NotRequired[str]",
+        "unattended": "typing.NotRequired[list[AnomalyDTO] | None]",
+    })
+
+    # TracksRead is a workspace's tracks: the document it binds, its live lanes in the document's order
+    # with each lane's definition, the document's other settings, and how its syncs stand.
+    TracksRead = typing.TypedDict("TracksRead", {
+        "repo": "str",
+        "path": "str",
+        "lanes": "list[LaneDTO] | None",
+        "settings": "typing.Any",
+        "synced": "TracksSynced | None",
+        "failed": "TracksFailed | None",
+        "awaited": "TracksAwaited | None",
+        "off_track": "CardTally",
+        "unbound": "bool",
+        "proposed": "TracksProposed | None",
+    })
+
+    LaneDTO = typing.TypedDict("LaneDTO", {
+        "id": "str",
+        "name": "str",
+        "definition": "typing.Any",
+        "cards": "CardTally",
+    })
+
+    # CardTally is how many standing cards are live and how many have concluded, read with the lanes so
+    # a lane's head needs no page of either list.
+    CardTally = typing.TypedDict("CardTally", {
+        "live": "int",
+        "concluded": "int",
+    })
+
+    TracksSynced = typing.TypedDict("TracksSynced", {
+        "commit": "str",
+        "at": "str",
+    })
+
+    TracksFailed = typing.TypedDict("TracksFailed", {
+        "commit": "str",
+        "reason": "str",
+        "since": "str",
+    })
+
+    TracksAwaited = typing.TypedDict("TracksAwaited", {
+        "commit": "str",
+    })
+
+    # TracksProposed is the pull request that would bring the workspace its lanes.
+    TracksProposed = typing.TypedDict("TracksProposed", {
+        "pr": "int",
+        "url": "str",
+    })
+
+    IntentList = typing.TypedDict("IntentList", {
+        "intents": "list[IntentDTO] | None",
+        "next": "typing.NotRequired[str]",
+    })
+
+    # SourceBody registers the repository a workspace reads, through the App installation its team
+    # holds.
+    SourceBody = typing.TypedDict("SourceBody", {
+        "repo": "str",
+        "installation": "int",
+    })
+
+    # SourceAnswer names the source a registration made, or the live one that already reads the
+    # repository. Position is 0 when the registration published nothing.
+    SourceAnswer = typing.TypedDict("SourceAnswer", {
+        "source": "str",
+        "status": "str",
+        "replayed": "bool",
+        "position": "int",
+    })
+
+    # SourceRead is the workspace's live source GitHub's pinned id names, under its current name: the
+    # repository a placed clone recorded by id, which a rename keeps and a reuse of its old name never
+    # takes (#11130).
+    SourceRead = typing.TypedDict("SourceRead", {
+        "repo": "str",
+        "repo_id": "int",
+    })
+
+    # TracksBindBody binds the workspace's tracks to a document in a repository it reads; the path
+    # defaults to the tracks document's conventional place.
+    TracksBindBody = typing.TypedDict("TracksBindBody", {
+        "repo": "str",
+        "path": "typing.NotRequired[str]",
+    })
+
+    # TracksBindAnswer is the binding as written.
+    TracksBindAnswer = typing.TypedDict("TracksBindAnswer", {
+        "status": "str",
+        "replayed": "bool",
+        "position": "int",
+    })
+
+    # LadderBody rates selectors on a ladder (#6565): a rung, or "none" to unrate a selector, with why.
+    # Model is the id a launch dispatches for a rated selector where no route is published.
+    LadderBody = typing.TypedDict("LadderBody", {
+        "ratings": "list[LadderRatingBody] | None",
+        "why": "str",
+    })
+
+    # Base, where given, is the platform version the team's rating of the selector must still be laid
+    # over: the rating is refused once the team has rated the selector since.
+    LadderRatingBody = typing.TypedDict("LadderRatingBody", {
+        "selector": "str",
+        "rarity": "str",
+        "model": "typing.NotRequired[str]",
+        "base": "typing.NotRequired[int | None]",
+    })
+
+    # LadderRead is the ladder the team's floors are judged by now: the platform's, or the team's own
+    # version of it, with who rated it last, when and why.
+    LadderRead = typing.TypedDict("LadderRead", {
+        "version": "int",
+        "team": "bool",
+        "by": "WorkActor | None",
+        "why": "str | None",
+        "at": "str",
+        "rows": "list[LadderRowDTO] | None",
+    })
+
+    # LadderRowDTO is one selector, its rung, the model a launch dispatches for it, and whether the team
+    # rated it; for a team's row, the platform's own rating of the selector, absent where the platform rates
+    # it not (#13229).
+    LadderRowDTO = typing.TypedDict("LadderRowDTO", {
+        "selector": "str",
+        "rarity": "str",
+        "model": "typing.NotRequired[str]",
+        "team": "bool",
+        "platform": "typing.NotRequired[LadderPlatformDTO | None]",
+    })
+
+    # LadderPlatformDTO is the platform's rating of a selector a team's own row holds: its rung and the
+    # model a launch would dispatch for it.
+    LadderPlatformDTO = typing.TypedDict("LadderPlatformDTO", {
+        "rarity": "str",
+        "model": "typing.NotRequired[str]",
+    })
+
+    # LadderAnswer answers a rating, with the ladder as it stands once the rating is read back.
+    LadderAnswer = typing.TypedDict("LadderAnswer", {
+        "status": "str",
+        "replayed": "bool",
+        "position": "int",
+        "ladder": "LadderRead",
+    })
+
+    # PlatformLadderRead is the platform's ladder as it stands, the one every team that rates nothing is
+    # judged by (#10142). By and Why name who wrote this version and why; a version a migration wrote
+    # names neither.
+    PlatformLadderRead = typing.TypedDict("PlatformLadderRead", {
+        "version": "int",
+        "by": "PlatformLadderBy | None",
+        "why": "str | None",
+        "at": "str",
+        "rows": "list[LadderRowDTO] | None",
+    })
+
+    # PlatformLadderBy is who wrote a platform version: Kind "operator" with the operator's subject,
+    # "seat" with the seat's session, or "release" with the release actor's synthetic id.
+    PlatformLadderBy = typing.TypedDict("PlatformLadderBy", {
+        "kind": "str",
+        "id": "str",
+    })
+
+    # PlatformLadderAnswer answers the operator's rating, with the platform's ladder read back. Status is
+    # "rated", or "unchanged" when the ratings changed no row and made no version.
+    PlatformLadderAnswer = typing.TypedDict("PlatformLadderAnswer", {
+        "status": "str",
+        "replayed": "bool",
+        "ladder": "PlatformLadderRead",
+    })
+
+    # ModelsBody sets and deletes the platform's model cards (#10508), by canonical model id, and says
+    # why. A card it sets replaces the whole card.
+    ModelsBody = typing.TypedDict("ModelsBody", {
+        "why": "str",
+        "set": "typing.NotRequired[dict[str, ModelCard]]",
+        "deleted": "typing.NotRequired[list[str] | None]",
+    })
+
+    # ModelCard is one model's card: its intelligence index, its rates in USD per million tokens, and the
+    # source and date (YYYY-MM-DD) they were read from. Each is absent when unknown; input and output are
+    # given together, and a card with an index or a rate names its source and date.
+    ModelCard = typing.TypedDict("ModelCard", {
+        "intelligence": "typing.NotRequired[float | None]",
+        "source": "typing.NotRequired[str | None]",
+        "as_of": "typing.NotRequired[str | None]",
+        "input": "typing.NotRequired[float | None]",
+        "output": "typing.NotRequired[float | None]",
+        "cache_read": "typing.NotRequired[float | None]",
+        "cache_write": "typing.NotRequired[float | None]",
+    })
+
+    # PlatformModelsRead is the platform's model cards as they stand, with the version of the prices the
+    # agents are pushed, and who last changed them and why. Cards a migration wrote name neither, and so
+    # does a team's read, which the revisions are hidden from.
+    PlatformModelsRead = typing.TypedDict("PlatformModelsRead", {
+        "version": "str",
+        "values": "dict[str, ModelCard] | None",
+        "by": "PlatformLadderBy | None",
+        "why": "str | None",
+        "at": "str | None",
+    })
+
+    # PlatformModelsAnswer answers the operator's write of the cards, with the cards read back.
+    PlatformModelsAnswer = typing.TypedDict("PlatformModelsAnswer", {
+        "status": "str",
+        "replayed": "bool",
+        "models": "PlatformModelsRead",
+    })
+
+    # PlatformTeamBody names the tenant that is the platform's team, or ends the platform's team with End,
+    # and says why (#10142). The platform's team is the one whose seat may write the platform's ladder.
+    PlatformTeamBody = typing.TypedDict("PlatformTeamBody", {
+        "tenant": "typing.NotRequired[str]",
+        "end": "typing.NotRequired[bool]",
+        "why": "str",
+    })
+
+    # PlatformTeamRead is the platform's team as it stands: the tenant, and who set it, why and when. A
+    # platform with no team reads null in every member.
+    PlatformTeamRead = typing.TypedDict("PlatformTeamRead", {
+        "tenant": "str | None",
+        "by": "str | None",
+        "why": "str | None",
+        "at": "str | None",
+    })
+
+    # PlatformTeamAnswer answers the operator's setting, with the team read back. Status is "set", "ended",
+    # or "unchanged" when the platform's team already stood so.
+    PlatformTeamAnswer = typing.TypedDict("PlatformTeamAnswer", {
+        "status": "str",
+        "replayed": "bool",
+        "team": "PlatformTeamRead",
+    })
+
+    # PlatformSeatAnswer answers the platform seat's write of the platform's ladder: "rated" when it applied,
+    # "unchanged" when it changed no row, and "held" when it waits for the owner's nod, with the need that
+    # asks for it.
+    PlatformSeatAnswer = typing.TypedDict("PlatformSeatAnswer", {
+        "status": "str",
+        "replayed": "bool",
+        "position": "int",
+        "need": "typing.NotRequired[str]",
+    })
+
+    # ModelCostBody is the owner's word on what a route costs (10101-model-cost-class design D2): Class
+    # "free", "offer" (which names Until, and only an offer does) or "metered", or "clear" to take the word
+    # on the route back. An empty Account is every account of the vendor.
+    ModelCostBody = typing.TypedDict("ModelCostBody", {
+        "vendor": "str",
+        "account": "typing.NotRequired[str]",
+        "model": "str",
+        "class": "str",
+        "until": "typing.NotRequired[str | None]",
+        "why": "str",
+        "clears": "typing.NotRequired[str]",
+    })
+
+    # ModelCostAnswer answers a word: "set" or "cleared".
+    ModelCostAnswer = typing.TypedDict("ModelCostAnswer", {
+        "status": "str",
+        "replayed": "bool",
+        "position": "int",
+    })
+
+    # WorkRoute is one route of the work wire: its method and path under WorkBase, the query form that
+    # selects it when one path answers several, and the names of its request body and answer in
+    # testdata/work.json; a read has no request.
+    WorkRoute = typing.TypedDict("WorkRoute", {
+        "method": "str",
+        "path": "str",
+        "query": "typing.NotRequired[str]",
+        "request": "typing.NotRequired[str]",
+        "answer": "str",
+    })
+
+    # WorkerCensus is the bounded worker observation. From version 2 it names each process by the
+    # runtime id an incarnation of it would register, and the config directory whose registry named it,
+    # so the account it spends takes its place (census.md); it never names a session.
+    WorkerCensus = typing.TypedDict("WorkerCensus", {
+        "v": "int",
+        "taken_at": "str",
+        "total": "int",
+        "processless": "typing.NotRequired[int]",
+        "unattributed": "int",
+        "complete": "bool",
+        "gaps": "list[str] | None",
+        "draining": "typing.NotRequired[bool]",
+        "runtimes": "typing.NotRequired[list[CensusRuntime] | None]",
+        "unaccounted": "typing.NotRequired[list[str] | None]",
+        "rehomes": "typing.NotRequired[list[str] | None]",
+        "places_by_repository": "typing.NotRequired[bool]",
+        "serves_folders": "typing.NotRequired[bool]",
+        "signs_in_claude": "typing.NotRequired[bool | None]",
+    })
+
+    # CensusRuntime is one process a version-2 census names.
+    CensusRuntime = typing.TypedDict("CensusRuntime", {
+        "harness": "str",
+        "runtime_id": "str",
+        "directory": "typing.NotRequired[str]",
+        "claimed": "typing.NotRequired[bool]",
+        "headless": "typing.NotRequired[bool]",
+        "started": "typing.NotRequired[str | None]",
+    })
+
+    # WorkerCensusBody is the native census body before admission binds its uplink. Interactive is the
+    # accounts the machine's declared launchers can start a Claude session on (doc 121 §2), nil when
+    # this census does not say, which leaves the last one standing. SignedOut is the accounts this
+    # census withdrew — launchers whose login has lapsed, which had been offering them (#6031) — nil
+    # when it does not say, an empty list when nothing is withdrawn.
+    WorkerCensusBody = typing.TypedDict("WorkerCensusBody", {
+        "uplink": "str",
+        "worker_census": "WorkerCensus",
+        "interactive": "typing.NotRequired[list[LauncherAccount] | None]",
+        "profile_offers": "typing.NotRequired[dict[str, list[ProfileOffer] | None] | None]",
+        "signed_out": "typing.NotRequired[list[LauncherAccount] | None]",
+        "spends": "typing.NotRequired[list[HarnessSpend] | None]",
+        "harness_commands": "typing.NotRequired[dict[str, str]]",
+        "harness_models": "typing.NotRequired[dict[str, dict[str, list[str] | None] | None]]",
+        "harness_levels": "typing.NotRequired[dict[str, dict[str, dict[str, list[str] | None] | None] | None]]",
+        "launches": "typing.NotRequired[list[str] | None]",
+        "fresh_proofs": "typing.NotRequired[list[str] | None]",
+        "harness_preferences": "typing.NotRequired[dict[str, str]]",
+        "no_account": "typing.NotRequired[list[LauncherNoAccount] | None]",
+        "unlaunchable": "typing.NotRequired[list[HarnessUnlaunchable] | None]",
+        "checkout": "typing.NotRequired[CheckoutCensus | None]",
+        "machine_name": "typing.NotRequired[str | None]",
+        "forge_login": "typing.NotRequired[ForgeLogin | None]",
+        "session_kit": "typing.NotRequired[list[KitTool] | None]",
+        "sandbox": "typing.NotRequired[MachineSandbox]",
+        "rehome_protocol": "typing.NotRequired[int]",
+        "rehome_imports": "typing.NotRequired[list[str] | None]",
+        "rehome_harness": "typing.NotRequired[int]",
+        "nested": "typing.NotRequired[list[str] | None]",
+        "nested_omitted": "typing.NotRequired[int]",
+        "registry": "typing.NotRequired[MachineRegistry]",
+    })
+
+    # HarnessSpend is the account an account-free launch of one harness would spend on this machine
+    # (#6086): the account the machine's own default configuration resolves to, named only where the
+    # machine can name it.
+    HarnessSpend = typing.TypedDict("HarnessSpend", {
+        "harness": "str",
+        "vendor": "str",
+        "account_id": "str",
+    })
+
+    # ProfileOffer is one native profile's sanitized model association. Profile is a profile name,
+    # never its command or path; an empty model list says that profile maps no model.
+    ProfileOffer = typing.TypedDict("ProfileOffer", {
+        "profile": "str",
+        "models": "list[str] | None",
+    })
+
+    # LauncherAccount is an account one of a machine's launchers is signed in to.
+    LauncherAccount = typing.TypedDict("LauncherAccount", {
+        "vendor": "str",
+        "account_id": "str",
+        "command": "typing.NotRequired[str]",
+        "unrouted": "typing.NotRequired[bool]",
+        "unserving": "typing.NotRequired[bool]",
+        "unready": "typing.NotRequired[str]",
+        "unready_cause": "typing.NotRequired[str]",
+    })
+
+    # LauncherNoAccount is a launcher of the machine's that offers no account, with its one cause as
+    # the machine's probe worded it (#6793): a machine-local fact beside the account-keyed offer,
+    # which keys nothing and composes with nothing across machines. Vendor names the vendor whose
+    # endpoint the cause is, when it is a vendor's probe that withheld the launcher, else it is empty.
+    LauncherNoAccount = typing.TypedDict("LauncherNoAccount", {
+        "launcher": "str",
+        "cause": "str",
+        "vendor": "typing.NotRequired[str]",
+    })
+
+    # HarnessUnlaunchable is a harness its machine cannot start now, with the first step it lacks
+    # (#7629): a machine-local fact, as LauncherNoAccount is. Causes is every unmet prerequisite in the
+    # check's order (#12454), Cause still the first for readers written before the checklist; an older
+    # census that omits it is read as the first cause alone.
+    HarnessUnlaunchable = typing.TypedDict("HarnessUnlaunchable", {
+        "harness": "str",
+        "cause": "str",
+        "causes": "typing.NotRequired[list[str] | None]",
+    })
 
 # The names a door `/<team>/<workspace>` is read by: a team's slug, at most TEAM_SLUG_MAX long and
 # none of RESERVED_TEAM_SLUGS, and a workspace's.

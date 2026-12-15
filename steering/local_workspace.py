@@ -105,9 +105,9 @@ RESEND_SECONDS = 40.0
 # not in the environment: the door read for the machine credential, and again for the base.
 ATTEMPT_LOOKUPS = 2
 # The walk that names a Claude session, its process's forebears one read each (`runtime_id.ancestry`): as
-# many hops as the walk reads, and what one costs where libproc does not answer it (`runtime_id._ppid`,
-# a `ps`). Native where libproc answers, so the longest chain is the host without it, which the guard
-# counts and reads these back.
+# many hops as the walk reads, and what one costs where neither `/proc` nor libproc answers it
+# (`runtime_id._ppid`, a `ps`). Both answer with no process, so the longest chain is a host with neither,
+# which the guard counts and reads these back.
 ANCESTRY_HOPS = 17
 HOP_SECONDS = 1.0
 

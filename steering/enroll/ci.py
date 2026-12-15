@@ -492,7 +492,15 @@ def run(ws: Path, here: Path, repo: str, session: str, flags, picked: dict, retr
                 "head": prior["head"], "branch": prior["branch"]}
     else:
         if not (here / ".github/scripts/steering-scope.sh").is_file():
-            reason = "this repository has no .github/scripts/steering-scope.sh; pool CI dispatch requires the platform repository's steering workflow"
+            # A tenant's repository runs its own CI, so the refusal says how its guards run instead of
+            # leaving the worker to ask the seat off the record (#13560).
+            reason = ("no pool here: this repository carries no .github/scripts/steering-scope.sh, the steering "
+                      "workflow that defines the pool's parts, so ci.py dispatches nothing for it. Run the guards "
+                      "your change touches as the repository's own instructions say. A guard this machine cannot "
+                      "run, such as one that needs a container runtime or a database it lacks, is the seat's to run: "
+                      f"after ship it, ask for it on the record with verb.py blocked {session} on access "
+                      "\"<the guards and the command that runs them>\". While your own round, run or merge is in "
+                      "flight a block is held as that wait and files nothing, so file it again with verb.py blocked once that settles")
             record("ci", reason, ws)
             return 1
         on, at = branch(here), head(here)
