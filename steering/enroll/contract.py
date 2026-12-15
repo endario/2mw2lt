@@ -972,11 +972,13 @@ if typing.TYPE_CHECKING:
         "limit": "int | None",
     })
 
-    # AccountConcurrencyStated is its answer: the account as the team resolves it and the limit now stated.
+    # AccountConcurrencyStated is its answer: the account as the team resolves it, the limit now stated,
+    # and the limit as it binds with the places held, as the accounts read draws them.
     AccountConcurrencyStated = typing.TypedDict("AccountConcurrencyStated", {
         "vendor": "str",
         "account_id": "str",
         "limit": "int | None",
+        "concurrency": "AccountConcurrencyUsage",
     })
 
     # AccountLabel is the body of POST /accounts/label: the caller's own name for an account, or null to
@@ -3710,6 +3712,7 @@ if typing.TYPE_CHECKING:
         "runner": "str",
         "class": "str",
         "name": "str",
+        "workspace": "typing.NotRequired[str]",
         "vm": "typing.NotRequired[CIVMSize | None]",
         "layer": "typing.NotRequired[CILayer | None]",
         "deadline_at": "str",
@@ -3734,8 +3737,10 @@ if typing.TYPE_CHECKING:
         "base": "str",
     })
 
-    # StreamCILayers tells the machine the layers it keeps (linux-layer.md §3.4): for each workspace whose
-    # Linux CI it lends to, the promoted layer and the one before it. ci-host fetches a promoted layer it
+    # StreamCILayers tells the machine the layers it keeps (linux-layer.md §3.4): Layers are the link's own
+    # workspace's, the promoted one and the one before it, and Team the same of every other workspace of the
+    # team, which the agent keeps where ci-host's bound leaves room, the first named first
+    # (lent-to-the-team.md §3.3). ci-host fetches a promoted layer it
     # lacks, keeps a previous one it already holds, and deletes any layer the frame does not name once no
     # VM boots from it. Each frame is the whole set, sent when the agent holds and whenever a promotion or
     # the host's lending changes it. A host fetching a promoted layer and holding no previous one ready is
@@ -3747,6 +3752,7 @@ if typing.TYPE_CHECKING:
         "kind": "str",
         "id": "str",
         "layers": "list[CIHostLayer] | None",
+        "team": "typing.NotRequired[list[CIHostLayer] | None]",
     })
 
     # CIHostLayer is one layer a machine keeps: a workspace's promoted layer, or the one before it.
@@ -3759,7 +3765,7 @@ if typing.TYPE_CHECKING:
 
     # CILayerLinkRequest is the agent's pull of a link to a promoted layer's zip, on its uplink, for ci-host
     # to fetch or resume with: the artifact and digest a ci-layers frame named. The door answers it only for
-    # a layer promoted in a workspace whose Linux CI the machine lends to.
+    # a layer a workspace of the team promotes, to a machine whose host lends the team its Linux CI.
     CILayerLinkRequest = typing.TypedDict("CILayerLinkRequest", {
         "uplink": "str",
         "artifact": "int",
@@ -3926,8 +3932,8 @@ if typing.TYPE_CHECKING:
     # whose runners ran the set's jobs (documentation/ci/runner-one-click/design.md §1.3):
     # Host is its host place, as the machines read names it; Refused is the check that passes its next
     # runner over, absent while it has room — agent-unlinked for a lending host whose agent is not linked,
-    # ci-not-lent for one kept only for its recent jobs; Slots and Live are its ci.slots and the team's
-    # runners not ended on it; Recent is the last jobs runners placed on it ran, newest first; State is its
+    # ci-not-lent for one kept only for its recent jobs; Slots and Live are its ci.slots and the runners
+    # not ended on it, another team's as its last reading named them; Recent is the last jobs runners placed on it ran, newest first; State is its
     # liveness as the machines read folds it, Since when it was last heard while it is not online, absent
     # where it was not read.
     CIHostDTO = typing.TypedDict("CIHostDTO", {
@@ -6333,6 +6339,18 @@ if typing.TYPE_CHECKING:
         "compacted": "typing.NotRequired[bool]",
         "source_stopped": "typing.NotRequired[bool]",
         "standing": "typing.NotRequired[AccountSpend | None]",
+        "consents": "typing.NotRequired[list[RehomeConsent] | None]",
+    })
+
+    # RehomeConsent is one prompt a start answered ahead: Claude Code's account-move dialog, a folder
+    # trust, a screen notice. By is how it was answered; Verified names the reading that proves the dialog
+    # gone.
+    RehomeConsent = typing.TypedDict("RehomeConsent", {
+        "prompt": "str",
+        "folder": "typing.NotRequired[str]",
+        "by": "typing.NotRequired[str]",
+        "claude": "typing.NotRequired[str]",
+        "verified": "typing.NotRequired[str]",
     })
 
     # MachineRehomeBranch is the source's selected transfer branch, reported before it stops.
@@ -9059,6 +9077,7 @@ if typing.TYPE_CHECKING:
         "bodies": "str",
         "foreman": "str",
         "ci-runners": "str",
+        "settings": "str",
     })
 
     # Snapshot is the workspace's state and the cursor that resumes after it, read in one transaction.
@@ -11364,7 +11383,7 @@ QUERY = {
     "GET /{team}/{workspace}/api/v1/timers": {"limit": None, "next": None, "history": frozenset({"true"})},
     "GET /{team}/{workspace}/api/v1/timers/{timer}/firings": {"limit": None, "next": None},
     "GET /{team}/{workspace}/api/v1/work/regroups": {"state": frozenset({"pending"}), "limit": None},
-    "GET /{team}/{workspace}/steering/agent/stream": {"accepts": frozenset({"policy", "closed", "watch", "unwatch", "history", "keepalive", "ci", "ci-layers", "gate-stop", "restart"})},
+    "GET /{team}/{workspace}/steering/agent/stream": {"accepts": frozenset({"policy", "closed", "watch", "unwatch", "history", "keepalive", "ci", "ci-carry", "ci-layers", "gate-stop", "restart"})},
     "GET /{team}/{workspace}/steering/authorities": {"held": frozenset({"no"})},
 }
 

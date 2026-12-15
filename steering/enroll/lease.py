@@ -113,6 +113,7 @@ _ACTION = {
                          r"(?:\s+model\s+(?P<model>\S{1,128}))?(?:\s+effort\s+(?P<effort>low|medium|high|xhigh|max))?"
                          r"(?:\s+carry\s+(?P<carry>transcript|checkpoint))?"
                          r"(?P<compact>\s+compact(?:\s+without\s+checkpoint)?)?"
+                         r"(?P<by_hand>\s+by\s+hand)?"
                          r"(?:\s+(?P<working>working))?"
                          r"\s+because\s+(?P<reason>\S.*?)\s*$", re.S),
     # A park stops an idle session's process and keeps its enrolment, for a wake to resume it.
@@ -129,7 +130,7 @@ _ACTION_USAGE = {
     "wake": "wake: token @lease <session> because <reason>",
     "control": "control: token @lease <session> effort <level> | model <model> | compact [without checkpoint] because <reason>",
     "retire": "retire: token @lease <session> [to <successor>] because <reason>",
-    "rehome": "rehome: token @lease <session> to [vendor <vendor>] <account> [machine <name>] [harness <harness>] [model <model>] [effort <level>] [carry transcript|checkpoint] [compact [without checkpoint]] [working] because <reason>",
+    "rehome": "rehome: token @lease <session> to [vendor <vendor>] <account> [machine <name>] [harness <harness>] [model <model>] [effort <level>] [carry transcript|checkpoint] [compact [without checkpoint]] [by hand] [working] because <reason>",
     "park": "park: token @lease <session> [until <time or duration>] because <reason>",
 }
 # The seat's keep of a session it leaves idle on purpose, with its plan, and the keep's clearing
@@ -633,7 +634,8 @@ def _go_action(rec: dict, verb: str, line: str, key: str) -> tuple[int, str, boo
                                   *(["harness", m["harness"]] if m["harness"] else []),
                                   *(["model", m["model"]] if m["model"] else []),
                                   *(["effort", m["effort"]] if m["effort"] else []),
-                                  *(["carry", m["carry"]] if m["carry"] else []), *(m["compact"] or "").split()])
+                                  *(["carry", m["carry"]] if m["carry"] else []), *(m["compact"] or "").split(),
+                                  *(["by", "hand"] if m["by_hand"] else [])])
     if verb == "park" and m["until"]:
         body["value"] = m["until"]
     if verb == "retire" and m["successor"]:

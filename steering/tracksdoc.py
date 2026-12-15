@@ -20,18 +20,6 @@ ID = re.compile(rf"[A-Za-z0-9._-]{{1,{track_shape.TRACK_MAX}}}")
 REPO = re.compile(r"[\w.-]+/[\w.-]+")
 # A workflow file the `ci` block watches (#4283): a name in `.github/workflows`, not a path.
 WORKFLOW = re.compile(r"[\w.-]+\.ya?ml")
-# A name `ci.dispatch.jobs` lists: one word a workflow input carries in a comma-separated list.
-DISPATCH_JOB = re.compile(r"^[a-z0-9][a-z0-9-]*$")
-
-
-def valid_dispatch(dispatch: object) -> bool:
-    """Whether a `ci.dispatch` value is exactly a workflow file name and a non-empty list of
-    distinct job names."""
-    if not isinstance(dispatch, dict) or set(dispatch) != {"workflow", "jobs"}:
-        return False
-    file, jobs = dispatch["workflow"], dispatch["jobs"]
-    return (isinstance(file, str) and bool(WORKFLOW.fullmatch(file)) and isinstance(jobs, list) and bool(jobs)
-            and all(isinstance(j, str) and DISPATCH_JOB.fullmatch(j) for j in jobs) and len(set(jobs)) == len(jobs))
 
 
 def former(doc: dict) -> tuple[str, ...]:
@@ -113,17 +101,12 @@ def validate(doc: object, repo: str | None) -> list[str]:
         # cuts a release, which the reconciler dispatches when the cut rule holds and whose red runs
         # reach the seat as any watched workflow's do (doc 202 D9).
         files = ci.get("workflows") if isinstance(ci, dict) else None
-        files = files if isinstance(files, list) else []
         hourly = ci.get("hourly") if isinstance(ci, dict) else None
         weekly = ci.get("weekly") if isinstance(ci, dict) else None
         release = ci.get("release") if isinstance(ci, dict) else None
-        dispatch = ci.get("dispatch") if isinstance(ci, dict) else None
-        if not isinstance(ci, dict) or not {"workflows", "dispatch"} & set(ci) \
-                or not set(ci) <= {"workflows", "dispatch", "hourly", "weekly", "release"}:
-            why.append("`ci` is not an object whose keys are `workflows`, `dispatch` or both and, optionally, "
-                       "`hourly`, `weekly` and `release`")
-        elif "workflows" in ci and not (isinstance(files, list) and files
-                                        and all(isinstance(f, str) and WORKFLOW.fullmatch(f) for f in files)):
+        if not isinstance(ci, dict) or "workflows" not in ci or not set(ci) <= {"workflows", "hourly", "weekly", "release"}:
+            why.append("`ci` is not an object whose keys are `workflows` and, optionally, `hourly`, `weekly` and `release`")
+        elif not (isinstance(files, list) and files and all(isinstance(f, str) and WORKFLOW.fullmatch(f) for f in files)):
             why.append("`ci.workflows` is not a non-empty list of workflow file names such as `steering.yml`, "
                        "each watched on the default branch only")
         elif "hourly" in ci and not (isinstance(hourly, list) and hourly and all(f in files for f in hourly)):
@@ -135,11 +118,6 @@ def validate(doc: object, repo: str | None) -> list[str]:
         elif "release" in ci and not (isinstance(release, str) and WORKFLOW.fullmatch(release) and release in files):
             why.append("`ci.release` is not a workflow file name `ci.workflows` watches — the one that cuts a "
                        "release, dispatched by the platform and watched for its red runs")
-        elif "dispatch" in ci and not valid_dispatch(dispatch):
-            # The workflow a session's `ci.py run --jobs` dispatches and the jobs it may name
-            # (documentation/ci/workspace-dispatch); it need not be watched.
-            why.append("`ci.dispatch` is not an object of `workflow`, a workflow file name such as `ci.yml`, and "
-                       f"`jobs`, a non-empty list of distinct job names each matching {DISPATCH_JOB.pattern}")
     return why
 
 

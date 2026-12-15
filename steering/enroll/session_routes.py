@@ -783,14 +783,19 @@ def current_repository(anchor: Path, repo: str, token: str) -> str:
     reads it (#11130). The name the clone recorded at launch decides nothing after a rename, or once
     another repository takes it; an id the workspace reads no live source of is refused
     `repository-id-unread`. Raises `CheckoutUnnamed`, `Refused` or `Unsent`."""
-    from local_workspace import placed_repository_id, valid_repository
+    from local_workspace import placed_repository_id
     pinned = placed_repository_id(anchor)
-    if pinned is None:
-        return repo
-    answer = get(f"/sources/{pinned}", token)
+    return repo if pinned is None else source_name(pinned, token)
+
+
+def source_name(ident: int, token: str) -> str:
+    """The name this workspace reads the repository of GitHub's id `ident` under. Raises `Refused`,
+    `repository-id-unread` where it reads no live source of it, or `Unsent`."""
+    from local_workspace import valid_repository
+    answer = get(f"/sources/{ident}", token)
     name = answer.get("repo") if isinstance(answer, dict) else None
     if not isinstance(name, str) or not valid_repository(name):
-        raise Unsent(f"coordination answered repository id {pinned} with no repository")
+        raise Unsent(f"coordination answered repository id {ident} with no repository")
     return name
 
 def declare_card(card: str, name: str, anchors: dict, token: str, repo: str = "", triage: dict | None = None,

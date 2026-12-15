@@ -1,8 +1,8 @@
 """`ci.py <your session> run …`: dispatch the parts of your pushed head's guards that read your
 change to the CI pool, and be told the verdict on your stream (documentation/ci/14). In a repository
-without the pool, `run --jobs` dispatches the workflow its tracks document declares, with the same
-verdict and the same `status` and `log` (documentation/ci/workspace-dispatch); what follows on parts,
-the merge scope and releases is the pool's.
+without the pool, `run --workflow` dispatches one of its own workflows, with the same verdict and the
+same `status` and `log` (documentation/ci/workspace-dispatch/runs-github-starts.md §3.6); what follows on
+parts, the merge scope and releases is the pool's.
 
 A merge to `main` runs the merge tier its paths select — the steering job and the Go parts one
 table names — and a push runs scope only, the queue's group standing for it; the whole suite is
@@ -50,11 +50,10 @@ sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
 import atomic_file  # noqa: E402
 import requestlog  # noqa: E402
-import tracksdoc  # noqa: E402
 from bind import Refused  # noqa: E402
 from connect import branch, head, speaker_flags, speaking_as  # noqa: E402
 from door import display_reply, occurrence, record, retry_args  # noqa: E402
-from local_workspace import (CheckoutUnnamed, LocalReadTimeout, checkout_repository, local_read,  # noqa: E402
+from local_workspace import (CheckoutUnnamed, LocalReadTimeout, checkout_repository, local_read, placed_repository_id,  # noqa: E402
                              required_workspace_root)
 from verb_help import error, help_requested, script_help  # noqa: E402
 
@@ -64,6 +63,9 @@ WORKFLOW = "steering.yml"
 MERGE_PARTS = ("httpapi", "coordination", "credentialscan", "machine", "console", "scripts")
 # A failed job's annotations name the guards that failed; GitHub's own line on a failed step names none.
 EXIT_LINE = "Process completed with exit code"
+# A workflow's file name, and an input's name as GitHub takes one.
+WORKFLOW_FILE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]*\.ya?ml")
+INPUT_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_-]*")
 TIMESTAMP = re.compile(r"^\d{4}-\d\d-\d\dT[\d:.]+Z ")
 # The suite colours its output; a log is read as text.
 ESCAPE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
@@ -165,6 +167,66 @@ def pushed_head(here: Path, on: str) -> str:
     """The commit this checkout last saw its branch pushed to, or ""."""
     return local_read(["git", "-C", str(here), "rev-parse", "-q", "--verify", f"refs/remotes/origin/{on}"],
                       f"git rev-parse origin/{on} in {here}", capture_output=True, text=True).stdout.strip()
+
+
+def worktree(cwd: Path) -> Path:
+    """The root of the checkout `cwd` is in: whether a repository carries the pool is its root's to say,
+    from whichever directory of it the command runs. `cwd` itself where Git names no worktree."""
+    top = local_read(["git", "-C", str(cwd), "rev-parse", "--show-toplevel"], f"git rev-parse --show-toplevel in {cwd}",
+                     capture_output=True, text=True)
+    return Path(top.stdout.rstrip("\n")) if top.returncode == 0 and top.stdout.strip() else cwd
+
+
+OWN_RUN = """query($owner:String!,$name:String!,$ref:String!){repository(owner:$owner,name:$name){
+databaseId defaultBranchRef{name} ref(qualifiedName:$ref){target{oid}}}}"""
+
+
+def own_source(repo: str, pinned: int | None, on: str, at: str, narrowed: bool, token: str) -> tuple[int, str] | str:
+    """The repository a workflow of its own is dispatched in, by GitHub's id and the name this workspace reads
+    it under, which its wait is registered by: a checkout cloned before a rename still names the old one, which
+    GitHub follows and no CI read answers. Or why none is dispatched on `on` at `at`. GitHub runs the
+    branch as it stands there, not as this checkout last saw it; a run on the default branch is read as
+    that branch's CI, which one an input may have narrowed would misstate; a name GitHub has given to another
+    repository than the checkout's, `pinned` where a machine placed it, is not this one; and a verdict comes
+    only of a repository this workspace reads."""
+    import session_routes
+    owner, _, name = repo.partition("/")
+    try:
+        p = gh("api", "graphql", "-f", f"query={OWN_RUN}", "-f", f"owner={owner}", "-f", f"name={name}", "-f", f"ref=refs/heads/{on}")
+    except subprocess.TimeoutExpired:
+        return f"GitHub did not say within 60 s where {on} stands"
+    try:
+        read = json.loads(p.stdout)["data"]["repository"] if p.returncode == 0 else None
+        ident, default = read["databaseId"], (read["defaultBranchRef"] or {}).get("name")
+        tip = ((read["ref"] or {}).get("target") or {}).get("oid")
+    except (ValueError, KeyError, TypeError):
+        return f"GitHub did not say where {on} stands: {p.stderr.strip() or 'its answer names no repository'}"
+    if pinned is not None and ident != pinned:
+        return f"GitHub's {repo} is repository {ident}, and this checkout is of {pinned}"
+    if tip != at:
+        return f"GitHub has {on} at {tip[:12] if tip else 'nothing'}, not {at[:12]}: fetch, and push what you mean to run"
+    if on == default and narrowed:
+        return (f"{on} is the default branch, whose runs are read as its CI, and an input may narrow this one: "
+                "run it without --input, or from a branch")
+    try:
+        return ident, session_routes.source_name(ident, token)
+    except (session_routes.Refused, session_routes.Unsent) as e:
+        return f"this workspace did not read {repo} as a repository of its own, so no verdict would reach you: {e}"
+
+
+def own_dispatch_refused(workflow: str, inputs: dict, said: str) -> str:
+    """Why GitHub started no run of a repository's own workflow. GitHub's words quote an input's value, which
+    is the caller's and may be a secret, so with inputs given only its status and the names it speaks of are said."""
+    status = re.search(r"HTTP (\d{3})", said)
+    if inputs:
+        over = ", ".join(name for name in inputs if re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", said))
+        why = ("GitHub refused it" + (f" (HTTP {status[1]})" if status else "") + (f", naming input {over}" if over else "")
+               + f": read what {workflow} takes under workflow_dispatch")
+    else:
+        why = said or "GitHub refused it without saying why"
+    if status and status[1] == "404":
+        why += f". GitHub dispatches a workflow only once its file is on the default branch: is {workflow} there?"
+    return why
 
 
 REVIEW = "2mw2lt/review"
@@ -356,61 +418,36 @@ def write_dispatch_record(ws: Path, key: str, record: dict) -> None:
         pass
 
 
-def declared_dispatch(here: Path, repo: str, at: str, tracks: dict) -> tuple[str, list[str]]:
-    """The workflow and jobs the workspace's tracks document declares at `at`, its `ci.dispatch`
-    (documentation/ci/workspace-dispatch). `tracks` is the workspace's `GET /tracks` answer, which
-    names the document's path: the head that runs is the head that declares. Raises ValueError
-    saying what is missing."""
-    path = tracks.get("path")
-    if tracks.get("unbound") or not path:
-        raise ValueError("this workspace binds no tracks document, so it declares no workflow to dispatch: "
-                         "declare ci.dispatch in one (documentation/ci/workspace-dispatch)")
-    if str(tracks.get("repo") or "").lower() != repo.lower():
-        raise ValueError(f"the workspace's tracks document is {tracks.get('repo')}'s, not {repo}'s: "
-                         "this checkout's repository declares no workflow to dispatch")
-    try:
-        p = subprocess.run(["git", "-C", str(here), "show", f"{at}:{path}"], capture_output=True, text=True, timeout=30)
-    except subprocess.TimeoutExpired:
-        raise ValueError(f"git did not show {path} at {at[:12]} within 30 s") from None
-    if p.returncode != 0:
-        raise ValueError(f"{path}, the tracks document this workspace binds, is not at {at[:12]}: {p.stderr.strip()}")
-    try:
-        doc = json.loads(p.stdout)
-    except ValueError as e:
-        raise ValueError(f"{path} at {at[:12]} is not JSON: {e}") from None
-    ci = doc.get("ci") if isinstance(doc, dict) else None
-    dispatch = ci.get("dispatch") if isinstance(ci, dict) else None
-    if dispatch is None:
-        raise ValueError(f"{path} at {at[:12]} declares no ci.dispatch, the workflow its sessions dispatch "
-                         "(documentation/ci/workspace-dispatch)")
-    if not tracksdoc.valid_dispatch(dispatch):
-        raise ValueError(f"{path} at {at[:12]} declares a malformed ci.dispatch: a workflow file name and a "
-                         "non-empty list of distinct job names")
-    return dispatch["workflow"], dispatch["jobs"]
-
-
 def parse_run(argv: list[str]) -> dict | str:
     """`run`'s flags as the dispatch's inputs, or why they are malformed. A list is names
     separated by commas or `none`; the whole suite — `--all`, or `all` among the names — is the
     nightly's and a release's, never a dispatch's, whose parts it names (documentation/ci/14).
     `--merge-scope` takes no other part flag: it asks the merge tier's own table what the change
     reads, and the dispatch is whatever that names. `--systemd` runs serve's fence on a real systemd
-    on GitHub's hosted runner, the one guard no runner of ours can run (documentation/ci/29)."""
+    on GitHub's hosted runner, the one guard no runner of ours can run (documentation/ci/29).
+    `--workflow` names a workflow file of the repository's own, and each `--input` one of its inputs."""
     SCOPE_ONLY = "--merge-scope names its own parts: give it no other part flag"
-    JOBS_ONLY = "--jobs names the jobs of the workflow this repository declares: give it no other part flag"
+    OWN_ONLY = "--workflow runs a workflow of the repository's own: beside it goes only --input <name>=<value>"
     picked: dict = {}
     it = iter(argv)
     for a in it:
-        if "jobs" in picked:
-            return JOBS_ONLY
-        if a == "--jobs" or a.startswith("--jobs="):
+        flag, _, value = a.partition("=")
+        if flag == "--workflow":
             if picked:
-                return JOBS_ONLY
-            value = a.partition("=")[2] or next(it, "")
-            names = value.split(",")
-            if not re.fullmatch(r"[a-z0-9][a-z0-9-]*(,[a-z0-9][a-z0-9-]*)*", value) or len(set(names)) != len(names):
-                return "--jobs takes distinct job names separated by commas"
-            picked["jobs"] = value
+                return OWN_ONLY
+            value = value or next(it, "")
+            if not WORKFLOW_FILE.fullmatch(value):
+                return "--workflow takes a workflow's file name, such as ci.yml"
+            picked.update(workflow=value, inputs={})
+        elif flag == "--input":
+            if "workflow" not in picked:
+                return "--input is an input of the workflow named before it: --workflow <file> --input <name>=<value>"
+            name, given, value = (value or next(it, "")).partition("=")
+            if not given or not INPUT_NAME.fullmatch(name) or name in picked["inputs"]:
+                return "--input takes <name>=<value>, each name once"
+            picked["inputs"][name] = value
+        elif "workflow" in picked:
+            return OWN_ONLY
         elif a == "--all":
             return "the whole suite is the full run's: name the parts your change reads"
         elif a == "--merge-scope":
@@ -441,7 +478,7 @@ def parse_run(argv: list[str]) -> dict | str:
             return f"run does not take {a}"
     if not picked:
         return ("run needs the parts your change reads: --shards, --chunks, --conformance, --systemd or --merge-scope, "
-                "or --jobs where the repository declares its own workflow")
+                "or --workflow <file> in a repository without the pool")
     return picked
 
 
@@ -512,6 +549,15 @@ def main(argv: list[str]) -> int:
     if not rest or not re.fullmatch(r"[0-9]+", rest[0]):
         return error("ci", f"ci {kind} requires a run id")
     run_id = int(rest[0])
+    import session_routes
+    try:
+        if placed_repository_id(here) is not None:
+            # The name a placed clone recorded may since be another's, where the same id is no run of this one.
+            ws = required_workspace_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()))
+            repo = session_routes.current_repository(here, repo, speaking_as(ws, session, flags)[1])
+    except (Refused, CheckoutUnnamed, session_routes.Refused, session_routes.Unsent) as e:
+        print(f"run {run_id} was not read: this checkout's repository was not: {e}", file=sys.stderr)
+        return 1
     if kind == "status" and len(rest) == 1:
         return status(repo, run_id)
     if kind == "log" and (len(rest) == 1 or len(rest) == 3 and rest[1] == "--guard" and rest[2]):
@@ -525,6 +571,7 @@ def run(ws: Path, here: Path, repo: str, session: str, flags, picked: dict, retr
     binds to the run the first send made, which the door replays under the same key (#9528)."""
     import refusal
     import session_routes
+    here = worktree(here)
     key = retry_id or occurrence()
     prior = dispatched(ws, key) if retry_id is not None else None
     if prior is not None:
@@ -533,27 +580,34 @@ def run(ws: Path, here: Path, repo: str, session: str, flags, picked: dict, retr
         except Refused as why:
             print(str(why), file=sys.stderr)
             return 1
-        run_id = prior["run"]
+        run_id, read_as = prior["run"], prior["repo"]
+        if "source" in prior:
+            # The repository may have been renamed since the first send, and a wait is read by its name now.
+            try:
+                read_as = session_routes.source_name(prior["source"], token)
+            except (session_routes.Refused, session_routes.Unsent) as e:
+                print(f"its wait was not registered: this run's repository was not read: {e}", file=sys.stderr)
+                return 1
         url = f"https://github.com/{prior['repo']}/actions/runs/{prior['run']}"
         said = (f"dispatched {prior['run']} on {prior['head'][:12]} by that id: {prior['named']} {url}"
                 f"{prior.get('note', '')}")
-        body = {"kind": "run", "repo": prior["repo"], "run": prior["run"],
+        body = {"kind": "run", "repo": read_as, "run": prior["run"],
                 "head": prior["head"], "branch": prior["branch"]}
     else:
-        pool, jobs = (here / ".github/scripts/steering-scope.sh").is_file(), picked.get("jobs")
-        if pool and jobs is not None:
-            print("--jobs names the jobs of a workflow a repository declares; this one dispatches the pool's parts: "
+        pool, own = (here / ".github/scripts/steering-scope.sh").is_file(), picked.get("workflow")
+        if pool and own is not None:
+            print("--workflow is for a repository without the pool; this one dispatches the pool's parts: "
                   "--shards, --chunks, --conformance, --systemd or --merge-scope", file=sys.stderr)
             return 1
-        if not pool and jobs is None:
+        if not pool and own is None:
             # A tenant's repository runs its own CI, so the refusal says how its guards run instead of
             # leaving the worker to ask the seat off the record (#13560).
             reason = ("no pool here: this repository carries no .github/scripts/steering-scope.sh, the steering "
-                      "workflow that defines the pool's parts. If its tracks document declares ci.dispatch, name "
-                      f"that workflow's jobs: ci.py {session} run --jobs <a,b>; declaring one is the repository's "
-                      "(documentation/ci/workspace-dispatch). Until it does, run the guards "
-                      "your change touches as the repository's own instructions say. A guard this machine cannot "
-                      "run, such as one that needs a container runtime or a database it lacks, is the seat's to run: "
+                      "workflow that defines the pool's parts. Its CI is its own workflows: one "
+                      "that takes workflow_dispatch runs by name: "
+                      f"ci.py {session} run --workflow <file> [--input <name>=<value>]. Otherwise run the guards "
+                      "your change touches as the repository's own instructions say. A guard that no workflow runs and "
+                      "this machine cannot, such as one that needs a container runtime or a database it lacks, is the seat's to run: "
                       f"after ship it, ask for it on the record with verb.py blocked {session} on access "
                       "\"<the guards and the command that runs them>\". While your own round, run or merge is in "
                       "flight a block is held as that wait and files nothing, so file it again with verb.py blocked once that settles")
@@ -566,30 +620,31 @@ def run(ws: Path, here: Path, repo: str, session: str, flags, picked: dict, retr
         pushed = pushed_head(here, on)
         if pushed != at:
             print(f"{at[:12]} is not pushed: origin/{on} is at {pushed[:12] or 'nothing'}. "
-                  "The pool runs what the branch holds; push, then run", file=sys.stderr)
+                  "The run is of what the branch holds; push, then run", file=sys.stderr)
             return 1
-        workflow = WORKFLOW
-        if jobs is not None:
-            # The repository's own workflow, as its tracks document declares it at this head
-            # (documentation/ci/workspace-dispatch): its jobs, no merge scope and no release to yield to.
+        workflow, read_as = WORKFLOW, repo
+        if own is not None:
+            # A workflow of the repository's own (documentation/ci/workspace-dispatch/runs-github-starts.md
+            # §3.6): its inputs are GitHub's to check, and it has no merge scope and no release to yield to.
             try:
                 session, token = speaking_as(ws, session, flags)
             except Refused as why:
                 print(str(why), file=sys.stderr)
                 return 1
+            workflow, inputs, note = own, picked["inputs"], ""
+            # A clone the machine placed is named by its repository's id: the name it recorded may since
+            # be another's.
             try:
-                workflow, declared = declared_dispatch(here, repo, at, session_routes.get("/tracks", token))
-            except (session_routes.Refused, session_routes.Unsent) as e:
-                print(f"not dispatched: the workspace's tracks binding was not read: {e}", file=sys.stderr)
+                repo = session_routes.current_repository(here, repo, token)
+                found = own_source(repo, placed_repository_id(here), on, at, bool(inputs), token)
+            except (CheckoutUnnamed, session_routes.Refused, session_routes.Unsent) as e:
+                found = f"this checkout's repository was not read: {e}"
+            if isinstance(found, str):
+                print(f"not dispatched: {found}", file=sys.stderr)
                 return 1
-            except ValueError as why:
-                print(f"not dispatched: {why}", file=sys.stderr)
-                return 1
-            unknown = [j for j in jobs.split(",") if j not in declared]
-            if unknown:
-                print(f"no such job: {', '.join(unknown)}; {workflow} declares {', '.join(declared)}", file=sys.stderr)
-                return 1
-            inputs, named, note = {"head": at, "session": session, "jobs": jobs}, [f"{workflow} jobs {jobs}"], ""
+            source, read_as = found
+            # Its inputs by name alone: a value is the caller's, and this line is printed and kept.
+            named = [own + (f" with {', '.join(inputs)}" if inputs else "")]
         else:
             merge_parts = ""
             if picked.get("merge_scope"):
@@ -682,26 +737,43 @@ def run(ws: Path, here: Path, repo: str, session: str, flags, picked: dict, retr
         fields = ["-f", f"ref={on}", "-F", "return_run_details=true"]
         for k, v in inputs.items():
             fields += ["-f", f"inputs[{k}]={v}"]
-        p = gh("api", "-X", "POST", f"repos/{repo}/actions/workflows/{workflow}/dispatches", *fields)
+        try:
+            p = gh("api", "-X", "POST", f"repos/{repo}/actions/workflows/{workflow}/dispatches", *fields)
+        except subprocess.TimeoutExpired:
+            # Not raised: the error would print the command, its inputs' values among it.
+            print(f"GitHub did not answer the dispatch of {workflow} within 60 s, so it may have started a run: "
+                  f"look for one on {on} before dispatching again", file=sys.stderr)
+            return 1
         try:
             answer = json.loads(p.stdout) if p.returncode == 0 else {}
         except ValueError:
             answer = {}
         run_id = answer.get("workflow_run_id")
         if not isinstance(run_id, int) or run_id < 1:
-            why = p.stderr.strip() or "GitHub answered the dispatch without naming its run"
+            if own is not None and p.returncode != 0:
+                why = own_dispatch_refused(own, inputs, p.stderr.strip())
+            else:
+                why = ("" if own is not None else p.stderr.strip()) or "GitHub answered the dispatch without naming its run"
             print(f"not dispatched: {why}", file=sys.stderr)
             return 1
         # The note rides the record too, so a retry's answer says the same.
-        sent = {"run": run_id, "head": at, "branch": on, "repo": repo, "named": ", ".join(named)}
+        sent = {"run": run_id, "head": at, "branch": on, "repo": read_as, "named": ", ".join(named)}
+        if own is not None:
+            sent["source"] = source
         if note:
             sent["note"] = note
         write_dispatch_record(ws, key, sent)
         said = f"dispatched {run_id} on {at[:12]}: {', '.join(named)} {answer.get('html_url') or ''}{note}".rstrip()
-        body = {"kind": "run", "repo": repo, "run": run_id, "head": at, "branch": on}
+        body = {"kind": "run", "repo": read_as, "run": run_id, "head": at, "branch": on}
     print(f"id {key}", file=sys.stderr)
     try:
-        answer = session_routes.wait(session, token, key, body)
+        try:
+            answer = session_routes.wait(session, token, key, body)
+        except session_routes.Refused as e:
+            if prior is None or prior["repo"] == body["repo"] or e.code != "idempotency-key-reused":
+                raise
+            # The first send did register, before the rename: its own words answer the wait that stands.
+            answer = session_routes.wait(session, token, key, {**body, "repo": prior["repo"]})
         print(f"{said}\nregistered: wait {session} {answer['id']}, told on your stream when it ends")
         return 0
     except (session_routes.Refused, session_routes.Unsent) as e:

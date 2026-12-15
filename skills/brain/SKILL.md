@@ -1441,7 +1441,7 @@ A Claude Code session that stopped on its limit, or is about to, can continue on
 on the same machine, or an explicitly named machine, with its conversation, name and card:
 
 ```bash
-say "rehome: token @lease <session> to [vendor <vendor>] <account> [machine <name>] [harness <harness>] [model <model>] [effort <level>] [carry transcript|checkpoint] [compact [without checkpoint]] [working] because <why>"
+say "rehome: token @lease <session> to [vendor <vendor>] <account> [machine <name>] [harness <harness>] [model <model>] [effort <level>] [carry transcript|checkpoint] [compact [without checkpoint]] [by hand] [working] because <why>"
 ```
 
 For `rehome:`, name the account by its stable team number under its vendor, or by the team owner's
@@ -1482,6 +1482,53 @@ Use `compact` with a same-machine move while its source account can still run it
 cross-machine move, compact separately with `control:` before or after the move. A move across
 Anthropic organizations keeps the conversation but not the
 session's earlier thinking. Once it settles `rehomed`, relay the session to continue its card.
+
+## Move a session between a VS Code tab and a pane
+
+A Claude Code conversation moves between a VS Code tab and a 2mw2lt pane, a tmux session on the
+agent's launch socket (`tmux -L 2mw2lt-launch attach -t =<tmux session>`). *Background* is into a
+pane, *foreground* back to a tab. Neither is Claude Code's own background sessions.
+
+**The person in the session** types `/rehome background` in the tab, or `/foreground` (or
+`/rehome foreground`) in the pane. Give them `/rehome background` rather than `/background`,
+which Claude Code may keep for itself. These move the session on its own account and machine only;
+account, machine, model and effort terms send nothing yet. Only their typing runs them.
+
+**The desk's brain icon** carries a corner mark for the holder's surface: tab, pane or moving. Its
+popover names the machine and account and offers *to a pane* and *to a tab*, on those alone.
+
+**You** background a session with `rehome:`, naming the account the session already spends:
+`rehome: token @lease <session> to <its account> because <why>`. A VS Code tab is re-hosted into a pane when a launcher on the
+home holding its conversation serves the named account for the session's model; a home that offers the account
+without serving that model is refused, not re-hosted. The pane keeps the permission mode the tab recorded as it
+stopped only when the agent recognizes it; otherwise it starts in `default`, which can be wider than the tab's.
+Another account or machine is the rehome above: `machine <name>`, `model` and `effort` apply as there, and
+the pane can start in the target host's default permission mode, wider than the tab's. Add `by hand` to foreground:
+on the account the session already spends, on its own machine, it stops a launch pane's session and shows the
+hand-over below, taking the launcher of the home holding its conversation or refusing `own-home-not-offered`;
+on a tab's session it is `target-is-source`, so a tab to a pane omits it. `by hand` to a different account
+stops the session for a person to resume, and is refused across machines. The seated brain's own holder
+moves back from the brain popover's *to a tab*.
+
+**Foreground opens nothing.** Give the person the command the hand-over names, with the folder, the
+conversation's title and id, and tell them to pick it from Claude Code's session list. Where the
+hand-over says VS Code's command line was not found, they open the folder themselves. The hand-over
+stays in a pane beside the stopped one, the tmux session renamed `2mw2lt-handover-*`, until Enter
+or, normally, 24 hours. If the rename failed it keeps the launch's own session name, with no pane-id suffix:
+list `tmux -L 2mw2lt-launch list-sessions` for the session, and capture each of its panes as below, the hand-over being the one that shows the folder, title and id. `/actions/<id>` does not carry it: on that machine find the pane with
+`tmux -L 2mw2lt-launch list-panes -s -t =<that session> -F '#{pane_id}'`, then read the one whose number the session's name ends with (`2mw2lt-handover-<launch>-<n>` is pane `%<n>`), since the stopped pane may remain beside it:
+`tmux -L 2mw2lt-launch capture-pane -p -J -S - -t <pane id>`. The desk shows it for a move the desk
+asked. The command `/foreground` answers with it too.
+
+| Refused | What it means, and what to do |
+|---|---|
+| `target-is-source` | to a pane takes a VS Code tab, and `by hand` a launch pane, and this session is in neither place it needs: check its surface |
+| `handover-unshown` | nothing stopped, since the hand-over could not be shown: the person runs `/exit` in the pane and resumes the conversation in VS Code |
+| `handover-too-large` | the hand-over does not fit the answer: the same |
+| `own-home-not-offered` | no launcher on the home holding its conversation offers the account for that model: have that home offer it |
+| `rehost-home-unserved` | the account serves the model only from another home on that machine: the same |
+| `rehost-unbound` | the pane never connected and was ended: resume it in its tab |
+| `rehost-left-running` | what the move started may still write the conversation: end it before the tab is resumed |
 
 ## Park a session to free its slot
 

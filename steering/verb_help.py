@@ -41,7 +41,7 @@ _RAW_FORMS = {
     "effort": ["effort: token <lease token> <item> <level>"],
     "wake": ["wake: token <lease token> <session> because <reason>"],
     "control": ["control: token <lease token> <session> effort <level> because <reason>", "control: token <lease token> <session> model <model> because <reason>", "control: token <lease token> <session> compact [without checkpoint] because <reason>"],
-    "rehome": ["rehome: token <lease token> <session> to [vendor <vendor>] <account> [machine <name>] [harness <harness>] [model <model>] [effort <level>] [carry transcript|checkpoint] [compact [without checkpoint]] [working] because <reason>"],
+    "rehome": ["rehome: token <lease token> <session> to [vendor <vendor>] <account> [machine <name>] [harness <harness>] [model <model>] [effort <level>] [carry transcript|checkpoint] [compact [without checkpoint]] [by hand] [working] because <reason>"],
     "interrupt": ["interrupt: token <lease token> <session> [working] because <reason>"],
     "respond": ["respond: token <lease token> <session> <need> allow <command> because <reason>", "respond: token <lease token> <session> <need> deny because <reason>", "respond: token <lease token> <session> <need> esc because <reason>", "respond: token <lease token> <session> <need> answer <option label>[; <option label>...] because <reason>"],
     "park": ["park: token <lease token> <session> [until <time or duration>] because <reason>"],
@@ -222,7 +222,7 @@ TOOLS = {
         {"topic": "merge", "usage": _SPEAKER_USAGE + " <session> merge <pr> [--head <sha>] [--retry=<id>]", "example": "gate violet merge 1"},
     ]},
     "ci": {"forms": [
-        {"topic": "run", "usage": _SPEAKER_USAGE + " <session> run [--merge-scope | (--shards <names>|none) [--chunks <names>|none] [--conformance] [--systemd] | --jobs <names>] [--retry=<id>]", "example": "ci violet run --merge-scope"},
+        {"topic": "run", "usage": _SPEAKER_USAGE + " <session> run [--merge-scope | (--shards <names>|none) [--chunks <names>|none] [--conformance] [--systemd] | --workflow <file> [--input <name>=<value>]…] [--retry=<id>]", "example": "ci violet run --merge-scope"},
         {"topic": "status", "usage": _SPEAKER_USAGE + " <session> status <run>", "example": "ci violet status 39384922516"},
         {"topic": "log", "usage": _SPEAKER_USAGE + " <session> log <run> [--guard <label>]", "example": "ci violet log 39384922516 --guard lint_test"},
     ]},
