@@ -1,0 +1,152 @@
+---
+name: ci
+description: Use when someone wants a repository's GitHub Actions jobs to run on machines their team lends - check what stands, lend a machine where none is, change runs-on, prove it, or go back.
+---
+
+# Move this repository's CI to lent runners
+
+Supplied arguments: `$ARGUMENTS`.
+
+Each job gets a fresh Ubuntu 24.04 VM of its own on a machine the team lends, with Docker and a cache
+that lasts between jobs. The repository's own change is its `runs-on` line. A layer, labels or sizes of
+its own are each optional, and none is a step before the first job.
+
+Some acts are a person's: the App's permission, the word of a machine's owner before it is set up, and one
+sign-in for a machine that does not yet serve their team. Do the rest yourself, and tell them in one
+line what to approve when you reach it.
+
+## 1. Read what stands
+
+From the repository, connected (`/2mw2lt:connect`; `/2mw2lt:install` first where it has no workspace):
+
+```bash
+gh api "repos/<owner/name>" --jq '.owner.type, .visibility'
+gh api "orgs/<owner>/installations" --jq '.installations[]|select(.app_slug=="2mw2lt")|.permissions.organization_self_hosted_runners'
+"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/rest.py" /ci/runners </dev/null
+```
+
+- **The owner is an `Organization`.** GitHub gives these runners to no personal account. Stop otherwise:
+  moving the repository is the owner's decision.
+- **The repository is private.** A public one gets no lent runner, since anyone's fork could then run
+  code on the team's machines.
+- **The App's permission reads `write`.** Otherwise the organization's owner accepts it on GitHub, under
+  the organization's settings, GitHub Apps, 2mw2lt. Where the call is refused, you are no owner of the
+  organization: ask one to look.
+- **A machine lends.** In the last answer, the pool whose `key` is `scale-set:linux` lists `hosts`. One
+  with no `refused` takes a job now. Its `labels` are what `runs-on` asks for, `self-hosted` left out.
+
+| `refused` | What it means |
+|---|---|
+| `ci-slot-busy`, `ci-host-busy`, `ci-host-memory` | The machine is full now. Jobs wait for it; nothing to fix |
+| `ci-host-arch` | The workspace's own layer is for another processor |
+| `ci-layer-fetching` | The machine is fetching the workspace's layer |
+| `ci-not-lent` | The machine lends no more |
+| `host-unapproved` | A member enrolled it; the team's owner approves it in the console |
+| `kit-missing`, `kit-access-denied`, `kit-unreachable` | Its CI kit; the machine's page in the console names the command |
+| `host-disk-low` | Its disk is near full |
+
+No such pool, or no host in it, means no machine lends for this team: go to step 2. Otherwise go to step 3.
+
+## 2. Lend a machine
+
+A machine lends for every workspace of a team it is enrolled in, so do this once for a team, never for
+each repository. It needs the machine owner's word first: it makes system users there.
+
+**A Mac:** [A lent machine, as its service user](../install/SKILL.md#a-lent-machine-as-its-service-user),
+one command.
+
+**A Linux server already lending for another team:** as root there, do only *Enrol it* below, with a
+served root for this repository and `--team <this team's id>`. The kit and the slots are the machine's and are
+shared: the other team's jobs and this one's wait for the same slots.
+
+**A new Linux server:** Ubuntu 24.04 on x86_64 with `/dev/kvm`. As root there, over ssh, checking each
+step before the next:
+
+1. **Packages:** `apt-get install -y qemu-system-x86 qemu-utils xfsprogs git`.
+2. **The volume the VMs live on**, XFS so that a VM's disk is a clone and not a copy. Each job it runs
+   at once may fill 40 GiB. Allow 50, which leaves room for the base image, layers and the free-disk floor. Give it a disk of its own, or a file where the machine has none to spare:
+
+   ```bash
+   fallocate -l <size>G /var/lib/2mw2lt-ci.img && mkfs.xfs -m reflink=1 /var/lib/2mw2lt-ci.img
+   mkdir -p /var/lib/2mw2lt-ci
+   echo '/var/lib/2mw2lt-ci.img /var/lib/2mw2lt-ci xfs loop,nofail 0 0' >> /etc/fstab
+   mount /var/lib/2mw2lt-ci
+   ```
+3. **The agent's login**, with no password and no key. No GitHub or model account goes on it:
+
+   ```bash
+   useradd --system --create-home --shell /bin/bash _2mw2lt
+   chmod 700 ~_2mw2lt && loginctl enable-linger _2mw2lt
+   systemctl start user@$(id -u _2mw2lt).service && ls -d /run/user/$(id -u _2mw2lt)
+   ```
+4. **Enrol it.** This is the one sign-in: it prints a page and a code. Give both to the team's owner, who
+   approves in their own browser; never open or approve it yourself.
+
+   ```bash
+   runuser -l _2mw2lt -c '
+     export XDG_RUNTIME_DIR=/run/user/$(id -u)
+     [ -d ~/plugin ] || git clone -q https://github.com/endario/2mw2lt ~/plugin
+     git init -q ~/<owner>-<name> && cd ~/<owner>-<name> && git remote add origin https://github.com/<owner/name>
+     python3 ~/plugin/steering/enroll/install.py . --team <team id>'
+   ```
+
+   It fetches no code of the repository's. A line saying `gh` is signed in to no account is expected here.
+5. **The CI kit**, as root, then the agent again so that it joins the kit's group. The
+   restart ends all that login runs, so do it only here, before the machine has its first job:
+
+   ```bash
+   ~_2mw2lt/.local/share/2mw2lt-agent/current/bin/linux-amd64/2mw2lt ci-setup _2mw2lt
+   systemctl restart user@$(id -u _2mw2lt).service
+   ```
+6. **Turn it on.** These are the host's settings, set by the team's owner in the console or by the brain
+   (the brain skill's host settings): `ci.slots`, `ci.linux.cpus` and `ci.linux.memory` to what the machine holds beside its
+   other work, then `ci.kinds` to `linux`. To keep it for CI alone, set `capacity.max_workers` and
+   `capacity.gate_host_limit` to 0 before that.
+
+Read step 1's last answer again until the machine stands there with no `refused`. It downloads the base
+image first.
+
+**To take it back:** set `ci.kinds` to `none`, let its jobs end, then
+`/var/lib/2mw2lt-ci/bin/2mw2lt ci-setup --remove _2mw2lt` as root, `install.py uninstall ~/<owner>-<name>` as `_2mw2lt`
+for each served root, and last the login, the mount with its `fstab` line and the image.
+
+## 3. Change the workflows
+
+On a branch, as a pull request:
+
+1. `runs-on: ubuntu-latest` becomes `runs-on: [self-hosted, Linux, lent]`, or the labels step 1 read.
+   Leave releases, deploys and anything holding a production secret where they are.
+2. Keep the setup steps; they work as on GitHub's runners, `sudo apt-get install` included. A team that
+   lends both Macs and x86 servers runs a job on either processor, so a step that downloads a binary
+   picks it by `uname -m`.
+3. Where a job runs actionlint, name the label in `.github/actionlint.yaml`:
+
+   ```yaml
+   self-hosted-runner:
+     labels: [lent]
+   ```
+4. A timer on someone's machine becomes a workflow with `on: schedule`. Turn the timer off only once a
+   scheduled run has passed.
+5. Secrets the tests need become the repository's Actions secrets. They are test-only: no deploy token
+   and no production key.
+
+A job has the CPUs and memory of `ci.linux.cpus` and `ci.linux.memory`. Split one that starts many
+services at once into a matrix. Docker images stay in the cache between jobs; containers, volumes
+and networks do not.
+
+## 4. Prove it
+
+1. Move one short job first. Its run shows the runner's name, and `/ci/runners` lists it under the
+   machine's `recent`.
+2. Move the rest and run the whole workflow twice. Judge the times by the second run: the first fills
+   the cache.
+3. Dispatch the scheduled workflow once by hand.
+4. Compare with the old runner's result on the same commit, then merge by the repository's own rules.
+
+A job that waits has no free slot: read `refused` before changing anything. A job that fails here and passed
+on a Mac usually assumes one: a Homebrew path, BSD `sed` or `date`, a file name in the wrong case. Fix
+that in the repository. Where the runner itself is at fault, tell the brain the run's link and the step.
+
+**Going back** is the old `runs-on` line.
+
+Report the pull request, both runs with their times, and what you changed beyond `runs-on`.
