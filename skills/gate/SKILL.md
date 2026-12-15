@@ -32,8 +32,9 @@ For the client's forms and flag examples, without commissioning:
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/gate.py" <your session> critic <doc path>
 ```
 
-`commissioned: <id> review round <n>, admitted` — a reviewer from a vendor that wrote none of the
-branch has the run. Steering chooses it; there is no provider to pass.
+`commissioned: <id> review round <n>, choosing a judge`: the round is recorded, and steering is choosing
+a reviewer from a vendor that wrote none of the branch; there is no provider to pass. `status <id>`
+says who has it. A refusal you can act on is answered instead, and records no round.
 
 `--floor <rarity> --why "<reason>"` holds the series' judge to a rung of the ladder (`uncommon`,
 `rare`, `epic`, `legendary`): steering takes a judge at the floor, and one rung up only when none at
@@ -118,8 +119,8 @@ text, or `pending: …` while the run is out:
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/gate.py" <your session> status <commission id>
 ```
 
-When every eligible reviewer is busy, the commission waits instead of being refused: you are
-told `commissioned: <id> review round <n>, queued[ (<why it waits>)]`, and it is offered, highest priority first and then the
+When every eligible reviewer is busy, the commission waits instead of being refused: `status` reads
+`queued`, with why it waits and what frees it, and it is offered, highest priority first and then the
 oldest, as reviewers free.
 Do not commission it again: a second commission on that series is refused while it waits. One
 still queued after an hour is refused, and `cancel` withdraws a queued one.

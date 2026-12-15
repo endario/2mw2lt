@@ -63,12 +63,13 @@ def enrolment(speaker: dict[str, str]) -> str:
 
 
 def call(base: str, delegated: str | None, method: str, path: str, body: dict | None = None,
-         carrier: str | None = None, key: str | None = None) -> dict:
+         carrier: str | None = None, key: str | None = None, basis: str | None = None) -> dict:
     """One call on the delegated bearer — the session carrier for the claims word — with the
     refusal's check and remedy printed as rest.py prints them."""
     status, answer = rest.fetch(
         f"{base}/api/v1{path}", carrier, method,
-        json.dumps(body).encode() if body is not None else None, key, bearer=delegated)
+        json.dumps(body).encode() if body is not None else None, key, bearer=delegated,
+        **({"basis": basis} if basis else {}))
     if 200 <= status < 300:
         return answer
     print(rest.refusal_line(status, answer), file=sys.stderr)
@@ -170,13 +171,15 @@ def main(argv: list[str], stdin) -> int:  # noqa: ARG001 — no caller hands a b
     token = enrolment(speaker)
 
     if word == "access":
-        # The claims word asks coordination what the seat's grant stands at now, on the carrier.
-        answer = call(base, None, "POST", "/delegation/claims", carrier=token)
+        # The claims word asks coordination what the seat's authority stands at now, on the carrier,
+        # as the exchange the other words use asks it: a grant, or what its starter lends it.
+        answer = call(base, None, "POST", "/delegation/claims", carrier=token, basis="inherited")
         classes, reach = answer.get("classes") or [], answer.get("reach") or ""
-        show("the seat's grant", [("classes", ", ".join(classes) or "none"),
-                                  ("reach", reach or "none"), ("grantor", answer.get("grantor"))])
+        what = "the seat's authority, lent by who started it" if answer.get("basis") == "inherited" else "the seat's grant"
+        show(what, [("classes", ", ".join(classes) or "none"),
+                    ("reach", reach or "none"), ("grantor", answer.get("grantor"))])
         if NEEDED_CLASS in classes and reach == NEEDED_REACH:
-            print(f"the grant covers these words: {NEEDED_CLASS} at reach {reach}")
+            print(f"{what} covers these words: {NEEDED_CLASS} at reach {reach}")
             return 0
         missing = []
         if NEEDED_CLASS not in classes:

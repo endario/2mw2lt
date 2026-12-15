@@ -658,6 +658,7 @@ if typing.TYPE_CHECKING:
         "reading_divergence": "typing.NotRequired[str]",
         "machines": "list[str] | None",
         "verdict": "AccountVerdict",
+        "tracks": "typing.NotRequired[list[UsageTrack] | None]",
         "incentive": "AccountIncentive | None",
         "incentives": "list[AccountIncentive] | None",
         "sessions": "list[str] | None",
@@ -821,6 +822,21 @@ if typing.TYPE_CHECKING:
         "until": "typing.NotRequired[str | None]",
     })
 
+    # UsageTrack is one allowance of an account metered for some of its models apart from the rest
+    # (documentation/accounts/usage-tracks-design.md): the windows of the reading only they draw on, and
+    # what it says of their work. Group is the vendor's name for it. Models is empty for the models no
+    # window names. Reached is whether a model the account may spend draws on it, and Stands whether the
+    # account's reading is judged by this one, whatever else its own verdict says.
+    UsageTrack = typing.TypedDict("UsageTrack", {
+        "group": "typing.NotRequired[str]",
+        "models": "typing.NotRequired[list[str] | None]",
+        "windows": "typing.NotRequired[list[str] | None]",
+        "reached": "bool",
+        "stands": "typing.NotRequired[bool]",
+        "verdict": "AccountVerdict",
+        "tightest": "typing.NotRequired[UsageTightest | None]",
+    })
+
     # UsageTightest is an account's open window with the highest use.
     UsageTightest = typing.TypedDict("UsageTightest", {
         "name": "str",
@@ -871,9 +887,13 @@ if typing.TYPE_CHECKING:
         "account_id": "str",
         "serves": "bool",
         "for": "typing.NotRequired[list[str] | None]",
-        "models": "typing.NotRequired[list[str] | None]",
+        "models": "list[str] | None",
         "owner": "str",
         "dropped": "typing.NotRequired[list[str] | None]",
+        "provider_models": "list[str] | None",
+        "fresh_models": "typing.NotRequired[list[str] | None]",
+        "stopped_by_login": "str | None",
+        "stopped_at": "str | None",
     })
 
     # ProviderModels is the body of POST /providers/models: the model ids a person keeps every account of a
@@ -1012,6 +1032,7 @@ if typing.TYPE_CHECKING:
         "account_id": "str",
         "login": "str",
         "bound": "bool",
+        "granted_by_login": "str | None",
     })
 
     # AccountUnshareAnswer is the answer to DELETE /accounts/co-owners/{id}.
@@ -1083,6 +1104,9 @@ if typing.TYPE_CHECKING:
         "account_id": "str",
         "halted": "bool",
         "as": "str",
+        "serves": "bool",
+        "halted_at": "str | None",
+        "halted_by_login": "str | None",
     })
 
     # AccountNumber is the body of POST /accounts/number: the account's owner renumbers it to a free
@@ -4885,6 +4909,7 @@ if typing.TYPE_CHECKING:
         "run": "GateRun | None",
         "passed_over": "typing.NotRequired[dict[str, list[str] | None]]",
         "waiting": "typing.NotRequired[str | None]",
+        "placing": "typing.NotRequired[bool]",
         "priority": "typing.NotRequired[str]",
         "ahead": "typing.NotRequired[int | None]",
         "floor": "typing.NotRequired[GateFloor | None]",
@@ -4998,11 +5023,13 @@ if typing.TYPE_CHECKING:
         "run": "GateRun | None",
         "passed_over": "typing.NotRequired[dict[str, list[str] | None]]",
         "waiting": "typing.NotRequired[str | None]",
+        "placing": "typing.NotRequired[bool]",
         "priority": "typing.NotRequired[str]",
         "ahead": "typing.NotRequired[int | None]",
         "floor": "typing.NotRequired[GateFloor | None]",
         "result": "GateResult | None",
         "attempts": "list[GateAttempt] | None",
+        "lever": "typing.NotRequired[str]",
     })
 
     # GateAttempt is one judge the commission was offered to: who and where, its run, the persona it
@@ -5055,15 +5082,10 @@ if typing.TYPE_CHECKING:
         "status": "str",
     })
 
-    # GateStats answers GET /gates/stats: the open commissions by phase and by priority — the live
-    # card priority each is offered by (#6850) — and, over each window, the throughput and per-vendor
-    # run facts the incumbent's panel reads. Hosts are this workspace's gate hosts; work sizes are
-    # what a Go run does not report, so their counts are 0 and their medians nil.
+    # GateStats answers GET /gates/stats: the open commissions by phase, and this workspace's gate hosts.
     GateStats = typing.TypedDict("GateStats", {
         "open": "dict[str, int] | None",
-        "open_by_priority": "dict[str, int] | None",
         "hosts": "list[GateHost] | None",
-        "windows": "dict[str, GateWindow] | None",
     })
 
     # GateHost is a machine of this workspace that runs gates, by the name its runs' machine is read by,
@@ -5075,48 +5097,6 @@ if typing.TYPE_CHECKING:
         "host": "str",
         "gate_host_limit": "int | None",
         "gate_runs": "int",
-    })
-
-    # GateWindow is one window of the stats: what was commissioned in it, how the commissions that
-    # ended in it ended, and the timings and per-vendor facts over those ends.
-    GateWindow = typing.TypedDict("GateWindow", {
-        "commissioned": "int",
-        "verdict": "int",
-        "refused": "int",
-        "unresolved": "int",
-        "cancelled": "int",
-        "handed_on": "int",
-        "median_seconds_to_first_offer": "float | None",
-        "median_seconds_to_verdict": "float | None",
-        "vendors": "dict[str, GateVendor] | None",
-    })
-
-    # GateVendor is one vendor's ends within a stats window.
-    GateVendor = typing.TypedDict("GateVendor", {
-        "verdicts": "int",
-        "timeouts": "int",
-        "failures": "int",
-        "median_run_seconds": "float | None",
-        "p90_run_seconds": "float | None",
-        "max_run_seconds": "float | None",
-        "work_size": "GateWorkSize",
-    })
-
-    # GateWorkSize is how much the runs carried, which a Go run does not report.
-    GateWorkSize = typing.TypedDict("GateWorkSize", {
-        "review": "GateWorkSizeReview",
-        "critic": "GateWorkSizeCritic",
-    })
-
-    GateWorkSizeReview = typing.TypedDict("GateWorkSizeReview", {
-        "count": "int",
-        "median_files": "float | None",
-        "median_text_lines": "float | None",
-    })
-
-    GateWorkSizeCritic = typing.TypedDict("GateWorkSizeCritic", {
-        "count": "int",
-        "median_bytes": "float | None",
     })
 
     # GateAnalysis answers GET /gates/analysis: the ends of a window, per vendor and route, per
@@ -6809,6 +6789,7 @@ if typing.TYPE_CHECKING:
         "taken_at": "str",
         "live_until": "str",
         "windows": "list[MovingWindow] | None",
+        "tracks": "typing.NotRequired[list[UsageTrack] | None]",
         "plan": "str | None",
         "organization_type": "str | None",
     })
@@ -8797,14 +8778,18 @@ if typing.TYPE_CHECKING:
         "workers": "typing.NotRequired[HostWorkers | None]",
     })
 
-    # DelegationClaims is what the console signs a seated session's delegated token with: the live
-    # grant of its workspace, who granted it, and the seat's session and epoch the token acts as
-    # (7601-seat-settings design, decision 2). Seat is the workspace's id, which an alias never is.
-    # Classes are the grant's, for the client only.
+    # DelegationClaims is what the console signs a seated session's delegated token with: the authority
+    # it acts on, whose it is, and the seat's session and epoch the token acts as (7601-seat-settings
+    # design, decision 2). Basis is grant, the workspace's live grant Delegation, or inherited, the
+    # authority of the person who started the seat's tenure at Generation, naming no delegation (52b72160
+    # design, decision 2). Seat is the workspace's id, which an alias never is. Classes are for the
+    # client only.
     DelegationClaims = typing.TypedDict("DelegationClaims", {
         "seat": "str",
         "grantor": "str",
-        "delegation": "str",
+        "basis": "str",
+        "delegation": "typing.NotRequired[str]",
+        "generation": "typing.NotRequired[int]",
         "session": "str",
         "epoch": "int",
         "classes": "list[str] | None",
@@ -8822,6 +8807,13 @@ if typing.TYPE_CHECKING:
         "workspace": "str",
         "name": "str",
         "grant": "Delegation | None",
+        "inheritance": "str",
+    })
+
+    # InheritanceAnswer is what withholding or restoring a seat's inheritance did: withheld, lent, or
+    # unchanged where it already stood so.
+    InheritanceAnswer = typing.TypedDict("InheritanceAnswer", {
+        "status": "str",
     })
 
     # Delegation is a grant as the Team dialog draws it. Lapsed is true once its grantor no longer owns
@@ -9066,6 +9058,7 @@ if typing.TYPE_CHECKING:
         "work": "str",
         "ledger": "str",
         "brain": "str",
+        "conversation": "str",
         "machines": "str",
         "gates": "str",
         "momentum": "str",
@@ -9078,6 +9071,7 @@ if typing.TYPE_CHECKING:
         "foreman": "str",
         "ci-runners": "str",
         "settings": "str",
+        "readings": "str",
     })
 
     # Snapshot is the workspace's state and the cursor that resumes after it, read in one transaction.
@@ -10884,10 +10878,12 @@ if typing.TYPE_CHECKING:
     # the machine's probe worded it (#6793): a machine-local fact beside the account-keyed offer,
     # which keys nothing and composes with nothing across machines. Vendor names the vendor whose
     # endpoint the cause is, when it is a vendor's probe that withheld the launcher, else it is empty.
+    # Login is "expired" when the launcher's home was signed in and its login has run out, else empty.
     LauncherNoAccount = typing.TypedDict("LauncherNoAccount", {
         "launcher": "str",
         "cause": "str",
         "vendor": "typing.NotRequired[str]",
+        "login": "typing.NotRequired[str]",
     })
 
     # HarnessUnlaunchable is a harness its machine cannot start now, with the first step it lacks
@@ -10945,6 +10941,8 @@ ROUTES = frozenset({
     "GET /api/v1/teams/{team}/delegations",
     "DELETE /api/v1/teams/{team}/delegations/{workspace}",
     "PUT /api/v1/teams/{team}/delegations/{workspace}",
+    "DELETE /api/v1/teams/{team}/delegations/{workspace}/inheritance",
+    "PUT /api/v1/teams/{team}/delegations/{workspace}/inheritance",
     "GET /api/v1/teams/{team}/installations",
     "POST /api/v1/teams/{team}/installations",
     "POST /api/v1/teams/{team}/installations/{installation}/release",

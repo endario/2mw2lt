@@ -2063,7 +2063,11 @@ What each row tells you:
 - `class` is the key's kind of decision.
 - `decided_by` is who decides it.
 
-You change what the owner's delegation grants, on the seat's delegated bearer, never over ssh:
+You change what your authority covers, on the seat's delegated bearer, never over ssh. A person on
+the team who starts the seat (appoints it in the console, or takes it from their own session) lends
+it their authority, in every workspace of the team, unless the owner withheld that in Team
+settings. A member's authority covers no setting, so for a seat a member started only a grant
+counts. A grant counts beside it either way. A hand-off or a bootstrap lends nothing. You change:
 
 ```bash
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/rest.py" --lease --delegated --post --json '{"value": <json>, "version": <n>, "why": "<why>"}' --key <idempotency key> /settings/<key>

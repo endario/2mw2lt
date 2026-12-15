@@ -335,7 +335,11 @@ def go_gate(ws: Path, session: str, flags, kind: str, what: str, extra: dict, re
             why = f" ({wait_reason(answer['reason'])})" if answer.get("reason") else ""
             round_ = f" round {answer['round']}" if answer.get("round") else ""
             state = answer["state"]
-            if state == "queued" and answer.get("priority") is not None:
+            if answer.get("placing"):
+                # The round is recorded and nothing has judged who takes it (#13659): its status, or a
+                # signal where no judge can, says what came of it.
+                state = f"choosing a judge. Read /2mw2lt:gate status {answer['id']}"
+            elif state == "queued" and answer.get("priority") is not None:
                 # The queue's face: where it stands and how many wait ahead (#6850).
                 state = f"queued: {answer['priority']}, {answer.get('ahead', 0)} ahead"
             reply = f"commissioned: {answer['id']} {kind}{round_}, {state}{why}"
@@ -486,6 +490,8 @@ def gate_row(r: dict) -> str:
         said += "; " + r["waiting"]
     elif r.get("passed_over"):
         said += "; passed over: " + passed_over(r["passed_over"])
+    if r.get("lever"):
+        said += " " + r["lever"]
     return said + (f" {r['review']}" if r.get("review") else "")
 
 
@@ -498,9 +504,19 @@ def passed_over(by_vendor: dict) -> str:
     return "; ".join(f"{', '.join(v)}: {wait_reason(reason)}" for reason, v in sorted(vendors.items()))
 
 
+def judge_of(reviewer: dict, run: dict) -> str:
+    """The judge a commission was given to: its vendor, the model it runs at what effort, and where."""
+    said = " ".join(w for w in (reviewer.get("vendor"), reviewer.get("model") or str(reviewer.get("route") or "").split("/")[-1]) if w)
+    if reviewer.get("effort"):
+        said += f" at {reviewer['effort']} effort"
+    return said + (f", on {run['machine']}" if run.get("machine") else "")
+
+
 def gate_read(r: dict) -> str:
-    """A commission and, once judged, its findings, each under its id."""
+    """A commission, who it was given to and, once judged, its findings, each under its id."""
     lines = [gate_row(r)]
+    if r.get("reviewer"):
+        lines.append("judge: " + judge_of(r["reviewer"], r.get("run") or {}))
     result = r.get("result") or {}
     if result.get("declared"):
         lines.append(f"declared: {result['declared']}")

@@ -79,10 +79,12 @@ ACTOR_TOKEN_TYPE = "urn:2mw2lt:machine"
 EXPIRY_MARGIN = 60.0
 
 # The console's refusal, by RFC 8693's error, in what it means for the seat. When coordination
-# refused the claims, its `error_description` is the check that refused, said in CLAIMS_REFUSALS.
+# refused the claims, or the console could not get them, its `error_description` names which, said in
+# CLAIMS_REFUSALS.
 EXCHANGE_REFUSALS: dict[str, str] = {
     "invalid_grant": "coordination refused the seat's claims: this session does not hold the seat, no grant "
-                     "of the owner's stands for this workspace, or its grantor no longer owns the team",
+                     "of the owner's stands for this workspace and no one on the team lent it theirs, or its "
+                     "grantor no longer owns the team",
     "invalid_target": "the console serves another door than this workspace names",
     "temporarily_unavailable": "the console could not ask coordination; send again in a minute",
     "invalid_request": "the console refused the request's shape: a credential or a workspace it does not accept",
@@ -92,10 +94,38 @@ EXCHANGE_REFUSALS: dict[str, str] = {
 CLAIMS_REFUSALS: dict[str, str] = {
     "seat-not-holder": "this session does not hold the seat; only the seated session acts for the owner",
     "delegation-none": "the owner has granted the seat nothing for this workspace; they grant it in Team settings",
+    "inheritance-holds-none": "the member who started the seat lends it no setting, and the owner has granted it "
+                              "nothing here; the owner grants it in Team settings, or starts the seat themselves",
+    "inheritance-starter-left": "the member who started the seat has left the team, and the owner has granted it "
+                                "nothing here; the owner grants it in Team settings, or starts the seat themselves",
+    "inheritance-withheld": "the owner withheld the authority of whoever starts the seat, and granted nothing "
+                            "here; the owner restores it or grants in Team settings",
+    "inheritance-controller-moved": "the seat's session now runs on another person's login, which lends it nothing; "
+                                    "the person whose seat it is seats it again",
+    "inheritance-unsupported": "the console predates the authority a seat inherits; update the console, or the "
+                               "owner grants in Team settings",
     "grantor-lost": "the owner who granted it no longer owns the team; the team's owner grants anew in Team settings",
     "delegation-class-unknown": "the grant names a kind of setting the cluster no longer delegates; the owner grants anew",
+    "claims-timeout": "coordination did not answer the console in time; send again in a minute",
+    "claims-unanswered": "the console could not reach coordination at this workspace's door; send again in a minute",
+    "claims-status": "coordination failed while answering the console; send again in a minute, and report it if it lasts",
+    "claims-redirected": "coordination's door answered the console with a redirect, which it never follows; "
+                         "the door this workspace names is not coordination's",
+    "claims-interrupted": "coordination's answer to the console was cut off; send again in a minute",
+    "claims-refusal-unreadable": "coordination refused the console in words it could not read; send again, and "
+                                 "report it if it lasts",
     "not-authenticated": "coordination did not accept this session's enrolment or its machine's credential: run /2mw2lt:connect",
 }
+
+
+def _claims_says(check: str) -> str:
+    """What a claims check means for the seat. The console names the part of coordination's answer it
+    could not read as `claims-<part>-…`."""
+    if check in CLAIMS_REFUSALS:
+        return CLAIMS_REFUSALS[check]
+    if check.startswith("claims-"):
+        return "the console could not read that part of coordination's answer; send again, and report it if it lasts"
+    return "coordination refused the seat's claims by that check"
 
 
 class ExchangeRefused(Exception):
@@ -133,8 +163,7 @@ def exchange(root: str, workspace: str, enrolment: str) -> tuple[str, float]:
         said, check = problem.get("error"), problem.get("error_description")
         code = said if isinstance(said, str) else f"status {e.code}"
         if isinstance(check, str) and check:
-            raise ExchangeRefused(f"{e.code} the console refused the exchange [{code}: {check}]: "
-                                  + CLAIMS_REFUSALS.get(check, "coordination refused the seat's claims by that check")) from None
+            raise ExchangeRefused(f"{e.code} the console refused the exchange [{code}: {check}]: " + _claims_says(check)) from None
         raise ExchangeRefused(f"{e.code} the console refused the exchange [{code}]: "
                               + EXCHANGE_REFUSALS.get(code, "it named no reason this client knows")) from None
     except (urllib.error.URLError, OSError, TimeoutError, http.client.HTTPException, ValueError) as e:
@@ -151,7 +180,8 @@ def exchange(root: str, workspace: str, enrolment: str) -> tuple[str, float]:
 
 
 def fetch(url: str, token: str | None, method: str = "GET", body: bytes | None = None,
-          key: str | None = None, workspace: str | None = None, bearer: str | None = None) -> tuple[int, dict]:
+          key: str | None = None, workspace: str | None = None, bearer: str | None = None,
+          basis: str | None = None) -> tuple[int, dict]:
     """One call, sent again within one budget the call owns when the wire loses the answer — no
     answer, a reset, a gateway speaking for a silo that is down, an answer that is not JSON, as
     a captive portal's is — one line of progress per resend (#5974). A POST without an
@@ -168,6 +198,9 @@ def fetch(url: str, token: str | None, method: str = "GET", body: bytes | None =
         headers["Idempotency-Key"] = key
     if workspace:
         headers[WORKSPACE_HEADER] = workspace
+    if basis:
+        # The claims route answers an inherited authority only to a caller that says it reads one.
+        headers["X-Steering-Claims-Basis"] = basis
     req = urllib.request.Request(url, headers=headers, method=method,
                                  data=(body if body is not None else b"") if method in ("POST", "PUT", "DELETE") else None)
     if (launch := door.launch_bearer()) and not bearer:

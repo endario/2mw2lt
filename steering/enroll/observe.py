@@ -525,12 +525,19 @@ def answer_in(r, unstated: str | None = "") -> tuple[str | None, str | None]:
 
 
 def keep_release(ws: Path, release: str | None) -> None:
-    """The hook cache's copy of the release the door last stated: written when an answer names one,
+    """The hook cache's copy of the release the door last stated: written when an answer names one the cache does not already hold,
     dropped when a readable answer names none, so a build that stamps no release leaves nothing
     stale behind to tell against (#7185). An answer that could not be read keeps what is there."""
     try:
         if release:
-            write_cache(ws, ".release", release)
+            with observe_cache_fd(ws, create=True) as dfd:
+                ensure_cache_ignore(dfd)
+                try:
+                    if read_cache_file_at(dfd, ".release") == release:
+                        return  # a write of the same bytes is still a create, a rename and a remove for fseventsd to keep (#11534)
+                except (OSError, UnicodeError):
+                    pass
+                write_cache_atomic(dfd, ".release", release)
         elif release == "":
             with observe_cache_fd(ws) as dfd:
                 os.unlink(".release", dir_fd=dfd)
