@@ -524,8 +524,10 @@ or confirmed it in so many words: `POST /accounts/halt` or `/accounts/resume` wi
 words as you received them, and `channel`, where and when they gave them. It is recorded as the
 seat's act on their behalf, never as theirs. `labels` is `[{"member", "label"}]`: each member's own name for the account, the
 member written as `owner` is. `mode` is how the team spends it: `normal`;
-`conservative`, held `excluded:ahead-of-pace` until the `until` its verdict names whenever it runs
-ahead of its pace; or `reserve`, ranked after the non-reserve accounts in its own tier, so it leads only
+`conservative`, kept a little behind the pace of its longest window, normally the week, by the team's
+`placement.conservative_buffer` (5% unless set): when it falls further behind, placed before the rest of its tier except a burn or
+quota that cannot be spent in time, and held
+`excluded:ahead-of-pace` until the `until` its verdict names once it catches up; or `reserve`, ranked after the non-reserve accounts in its own tier, so it leads only
 when every other runs short, and its unspent quota is never told. Its
 owner sets it, and you may on their word, as you halt one (below); a live burn over it is the
 `incentive`, and the burn is theirs alone. It is the whole fleet every
