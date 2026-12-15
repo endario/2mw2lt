@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """`rest.py [--provider <harness>] [--provider-session <id>] [--lease] [--root] [--post [--json <body>] [--key <idempotency
-key>] | --put --json <body> --key <idempotency key> | --delete --key <idempotency key>] [--delegated] <path> [--all]`: a call to the steering API (doc 126) from any machine.
+key>] | --put --json <body> --key <idempotency key> | --delete --key <idempotency key>] [--delegated [--workspace <team>/<workspace>]] <path> [--all]`: a call to the steering API (doc 126) from any machine.
 
 The path is relative to `/api/v1`, as `/knowledge/units` or `/cards?state=live`. It goes
 to the door this workspace names. A session's enrolment token on stdin goes with the current
@@ -14,7 +14,9 @@ its JSON body under `--key`, as closing an understudy cast takes: the door reads
 the `X-Steering-Workspace` header, since the path names none. `--delegated` exchanges the enrolment the
 call would carry, the seat's with `--lease`, and its machine's credential at the console for the seat's delegated bearer (7601-seat-settings
 design, decision 2) and sends that alone, as a settings write the owner granted the seat takes. The
-token is kept in this process's memory only, never written or printed.
+token is kept in this process's memory only, never written or printed. `--workspace` sends a delegated
+call to another workspace of the team, where the seat's authority reaches it: the exchange stays at
+this workspace's own door, which is the one its enrolment belongs to.
 
 Exits 0 with the JSON on stdout; otherwise 1, with the problem's title and remedy on stderr.
 """
@@ -301,16 +303,17 @@ def main(argv: list[str], stdin) -> int:
         return 0
     valued: dict[str, str] = {}
     rest = list(argv)
-    for flag in ("--json", "--key", "--post", "--put", "--delete", "--all", "--lease", "--root", "--delegated", *connect.SPEAKER_FLAGS):
+    for flag in ("--json", "--key", "--post", "--put", "--delete", "--all", "--lease", "--root", "--delegated", "--workspace", *connect.SPEAKER_FLAGS):
         if rest.count(flag) > 1:
             return error("rest", f"{flag} may appear once")
-    for flag in ("--json", "--key", *connect.SPEAKER_FLAGS):
+    for flag in ("--json", "--key", "--workspace", *connect.SPEAKER_FLAGS):
         if flag in rest:
             i = rest.index(flag)
             if i + 1 >= len(rest) or rest[i + 1].startswith("--"):
                 return error("rest", f"{flag} requires a value")
             valued[flag] = rest[i + 1]
             del rest[i:i + 2]
+    sibling = valued.pop("--workspace", None)
     speaker = {f: valued.pop(f) for f in connect.SPEAKER_FLAGS if f in valued}
     if "--provider" in speaker and speaker["--provider"] not in connect.harness_mod.PROVIDERS:
         return error("rest", "--provider names no harness this client knows")
@@ -326,6 +329,8 @@ def main(argv: list[str], stdin) -> int:
         return error("rest", "--put takes --json and --key")
     if valued and method == "GET":
         return error("rest", "--json requires --post or --put; --key requires --post, --put or --delete")
+    if sibling is not None and ("--delegated" not in rest or "--root" in rest):
+        return error("rest", "--workspace goes with --delegated and without --root: no other credential reaches another workspace")
     if len(args) != 1 or not args[0].startswith("/"):
         return error("rest", "name one API path beginning with /")
     if args[0].split("?")[0].split("/")[1:3] == ["api", "v1"]:
@@ -343,6 +348,10 @@ def main(argv: list[str], stdin) -> int:
     if workspace is None:
         print("this workspace's door names no workspace; set STEERING_DOOR to …/<team>/<workspace>", file=sys.stderr)
         return 2
+    if sibling is not None:
+        base = f"{root}/{sibling}"
+        if door.split(base) != (root, sibling):
+            return error("rest", "--workspace takes a workspace's address, <team>/<workspace>")
     why_none = None
     delegated = "--delegated" in rest
     if "--lease" in rest:

@@ -38,7 +38,7 @@ gh api "orgs/<owner>/installations" --jq '.installations[]|select(.app_slug=="2m
 | `refused` | What it means |
 |---|---|
 | `ci-slot-busy`, `ci-host-busy`, `ci-host-memory` | The machine is full now. Jobs wait for it; nothing to fix |
-| `ci-host-arch` | The workspace's own layer is for another processor |
+| `ci-host-arch` | The workspace has layers, and none for this machine's processor: one is promoted for each (`ci.linux.layer`, and `ci.linux.layer.x86_64` beside it) |
 | `ci-layer-fetching` | The machine is fetching the workspace's layer |
 | `ci-not-lent` | The machine lends no more |
 | `host-unapproved` | A member enrolled it; the team's owner approves it in the console |

@@ -910,6 +910,14 @@ if typing.TYPE_CHECKING:
         "vendor": "str",
         "models": "list[str] | None",
         "dropped": "typing.NotRequired[list[str] | None]",
+        "accounts": "list[ProviderModelsAccount] | None",
+    })
+
+    # ProviderModelsAccount is one account's provider word as the list reads it, and the models new to the account.
+    ProviderModelsAccount = typing.TypedDict("ProviderModelsAccount", {
+        "account_id": "str",
+        "provider_models": "list[str] | None",
+        "fresh_models": "typing.NotRequired[list[str] | None]",
     })
 
     # AccountReset is the body of POST /accounts/reset: the time by which the account's windows reset,
@@ -1134,11 +1142,12 @@ if typing.TYPE_CHECKING:
     })
 
     # AccountOffered is its answer, the same whoever holds that id: the account as the team resolves it
-    # and the login it is offered to. The offer itself is read back from the accounts read's offers.
+    # and the login it is offered to.
     AccountOffered = typing.TypedDict("AccountOffered", {
         "vendor": "str",
         "account_id": "str",
         "login": "str",
+        "offer": "OwnershipOffer | None",
     })
 
     # ModelCostRead is what a route costs, as the desk reads it (10101-model-cost-class design D6): the

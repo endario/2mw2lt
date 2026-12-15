@@ -260,7 +260,7 @@ TOOLS = {
         {"topic": "delete", "usage": "delete <team>[/<workspace>]", "example": "install delete example-org/example-repo"},
     ]},
     "rest": {"forms": [
-        {"topic": None, "usage": _SPEAKER_USAGE + " [--lease] [--post [--json <body>] [--key <key>] | --put --json <body> --key <key> | --delete --key <key>] <api-v1-path> [--all]", "example": "rest /openapi.json"},
+        {"topic": None, "usage": _SPEAKER_USAGE + " [--lease] [--root] [--delegated [--workspace <team>/<workspace>]] [--post [--json <body>] [--key <key>] | --put --json <body> --key <key> | --delete --key <key>] <api-v1-path> [--all]", "example": "rest /openapi.json"},
     ]},
     "deployment": {"bare": False, "forms": [
         {"topic": None, "usage": _SPEAKER_USAGE + " <sha> <environment> pending|success|failure [<deployment id>]", "example": "deployment 3f9a2c1e0b7d4a5f6e8c9b0a1d2e3f4a5b6c7d8e cloud-1/coordination success 42"},

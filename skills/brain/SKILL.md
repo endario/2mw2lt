@@ -2075,6 +2075,10 @@ counts. A grant counts beside it either way. A hand-off or a bootstrap lends not
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/rest.py" --lease --root --delegated --post --json '{"value": <json>, "version": <n>, "why": "<why>"}' --key <idempotency key> /hosts/<host>/settings/<key>
 ```
 
+For another workspace of the team, where your authority reaches it, add `--workspace <team>/<workspace>` to
+the first form, run from your own workspace. You cannot read that workspace's list: the write's answer
+says the row as it now reads, and a wrong `version` is refused with the one it holds.
+
 The body is the value, the `version` the row carried, and a `why` with a visible reason in it: your
 write is refused `why-required` without one, and answers the row as it now reads. Each row's
 `may_change` answers as the live grant stands. The grant names classes at a reach: where it names
