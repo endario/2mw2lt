@@ -1,5 +1,8 @@
 """`ci.py <your session> run …`: dispatch the parts of your pushed head's guards that read your
-change to the CI pool, and be told the verdict on your stream (documentation/ci/14).
+change to the CI pool, and be told the verdict on your stream (documentation/ci/14). In a repository
+without the pool, `run --jobs` dispatches the workflow its tracks document declares, with the same
+verdict and the same `status` and `log` (documentation/ci/workspace-dispatch); what follows on parts,
+the merge scope and releases is the pool's.
 
 A merge to `main` runs the merge tier its paths select — the steering job and the Go parts one
 table names — and a push runs scope only, the queue's group standing for it; the whole suite is
@@ -19,7 +22,7 @@ documentation/ci/14 §7). `status` reads a run once; `log` prints a failed
 run's output, cut to one guard's when `--guard` names it. Each goes through
 `gh` on this machine's own credential.
 
-A release's jobs go first (documentation/ci/14 §5). A dispatch made while one runs is not refused:
+In the pool a release's jobs go first (documentation/ci/14 §5). A dispatch made while one runs is not refused:
 the parts a CI box can run go to the boxes, which take no runner the release waits for. The mac shard
 and the conformance, which a box cannot run, and the go-1 and go-2 chunks, whose tests overrun their
 bounds on a box, wait for the release to end. The answer says which went and which wait. A run
@@ -47,6 +50,7 @@ sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
 import atomic_file  # noqa: E402
 import requestlog  # noqa: E402
+import tracksdoc  # noqa: E402
 from bind import Refused  # noqa: E402
 from connect import branch, head, speaker_flags, speaking_as  # noqa: E402
 from door import display_reply, occurrence, record, retry_args  # noqa: E402
@@ -352,6 +356,39 @@ def write_dispatch_record(ws: Path, key: str, record: dict) -> None:
         pass
 
 
+def declared_dispatch(here: Path, repo: str, at: str, tracks: dict) -> tuple[str, list[str]]:
+    """The workflow and jobs the workspace's tracks document declares at `at`, its `ci.dispatch`
+    (documentation/ci/workspace-dispatch). `tracks` is the workspace's `GET /tracks` answer, which
+    names the document's path: the head that runs is the head that declares. Raises ValueError
+    saying what is missing."""
+    path = tracks.get("path")
+    if tracks.get("unbound") or not path:
+        raise ValueError("this workspace binds no tracks document, so it declares no workflow to dispatch: "
+                         "declare ci.dispatch in one (documentation/ci/workspace-dispatch)")
+    if str(tracks.get("repo") or "").lower() != repo.lower():
+        raise ValueError(f"the workspace's tracks document is {tracks.get('repo')}'s, not {repo}'s: "
+                         "this checkout's repository declares no workflow to dispatch")
+    try:
+        p = subprocess.run(["git", "-C", str(here), "show", f"{at}:{path}"], capture_output=True, text=True, timeout=30)
+    except subprocess.TimeoutExpired:
+        raise ValueError(f"git did not show {path} at {at[:12]} within 30 s") from None
+    if p.returncode != 0:
+        raise ValueError(f"{path}, the tracks document this workspace binds, is not at {at[:12]}: {p.stderr.strip()}")
+    try:
+        doc = json.loads(p.stdout)
+    except ValueError as e:
+        raise ValueError(f"{path} at {at[:12]} is not JSON: {e}") from None
+    ci = doc.get("ci") if isinstance(doc, dict) else None
+    dispatch = ci.get("dispatch") if isinstance(ci, dict) else None
+    if dispatch is None:
+        raise ValueError(f"{path} at {at[:12]} declares no ci.dispatch, the workflow its sessions dispatch "
+                         "(documentation/ci/workspace-dispatch)")
+    if not tracksdoc.valid_dispatch(dispatch):
+        raise ValueError(f"{path} at {at[:12]} declares a malformed ci.dispatch: a workflow file name and a "
+                         "non-empty list of distinct job names")
+    return dispatch["workflow"], dispatch["jobs"]
+
+
 def parse_run(argv: list[str]) -> dict | str:
     """`run`'s flags as the dispatch's inputs, or why they are malformed. A list is names
     separated by commas or `none`; the whole suite — `--all`, or `all` among the names — is the
@@ -360,10 +397,21 @@ def parse_run(argv: list[str]) -> dict | str:
     reads, and the dispatch is whatever that names. `--systemd` runs serve's fence on a real systemd
     on GitHub's hosted runner, the one guard no runner of ours can run (documentation/ci/29)."""
     SCOPE_ONLY = "--merge-scope names its own parts: give it no other part flag"
+    JOBS_ONLY = "--jobs names the jobs of the workflow this repository declares: give it no other part flag"
     picked: dict = {}
     it = iter(argv)
     for a in it:
-        if a == "--all":
+        if "jobs" in picked:
+            return JOBS_ONLY
+        if a == "--jobs" or a.startswith("--jobs="):
+            if picked:
+                return JOBS_ONLY
+            value = a.partition("=")[2] or next(it, "")
+            names = value.split(",")
+            if not re.fullmatch(r"[a-z0-9][a-z0-9-]*(,[a-z0-9][a-z0-9-]*)*", value) or len(set(names)) != len(names):
+                return "--jobs takes distinct job names separated by commas"
+            picked["jobs"] = value
+        elif a == "--all":
             return "the whole suite is the full run's: name the parts your change reads"
         elif a == "--merge-scope":
             if picked:
@@ -392,7 +440,8 @@ def parse_run(argv: list[str]) -> dict | str:
         else:
             return f"run does not take {a}"
     if not picked:
-        return "run needs the parts your change reads: --shards, --chunks, --conformance, --systemd or --merge-scope"
+        return ("run needs the parts your change reads: --shards, --chunks, --conformance, --systemd or --merge-scope, "
+                "or --jobs where the repository declares its own workflow")
     return picked
 
 
@@ -491,11 +540,18 @@ def run(ws: Path, here: Path, repo: str, session: str, flags, picked: dict, retr
         body = {"kind": "run", "repo": prior["repo"], "run": prior["run"],
                 "head": prior["head"], "branch": prior["branch"]}
     else:
-        if not (here / ".github/scripts/steering-scope.sh").is_file():
+        pool, jobs = (here / ".github/scripts/steering-scope.sh").is_file(), picked.get("jobs")
+        if pool and jobs is not None:
+            print("--jobs names the jobs of a workflow a repository declares; this one dispatches the pool's parts: "
+                  "--shards, --chunks, --conformance, --systemd or --merge-scope", file=sys.stderr)
+            return 1
+        if not pool and jobs is None:
             # A tenant's repository runs its own CI, so the refusal says how its guards run instead of
             # leaving the worker to ask the seat off the record (#13560).
             reason = ("no pool here: this repository carries no .github/scripts/steering-scope.sh, the steering "
-                      "workflow that defines the pool's parts, so ci.py dispatches nothing for it. Run the guards "
+                      "workflow that defines the pool's parts. If its tracks document declares ci.dispatch, name "
+                      f"that workflow's jobs: ci.py {session} run --jobs <a,b>; declaring one is the repository's "
+                      "(documentation/ci/workspace-dispatch). Until it does, run the guards "
                       "your change touches as the repository's own instructions say. A guard this machine cannot "
                       "run, such as one that needs a container runtime or a database it lacks, is the seat's to run: "
                       f"after ship it, ask for it on the record with verb.py blocked {session} on access "
@@ -512,98 +568,121 @@ def run(ws: Path, here: Path, repo: str, session: str, flags, picked: dict, retr
             print(f"{at[:12]} is not pushed: origin/{on} is at {pushed[:12] or 'nothing'}. "
                   "The pool runs what the branch holds; push, then run", file=sys.stderr)
             return 1
-        merge_parts = ""
-        if picked.get("merge_scope"):
-            if on == "main":
-                print("the merge scope is a branch's change from main; this checkout is on main", file=sys.stderr)
+        workflow = WORKFLOW
+        if jobs is not None:
+            # The repository's own workflow, as its tracks document declares it at this head
+            # (documentation/ci/workspace-dispatch): its jobs, no merge scope and no release to yield to.
+            try:
+                session, token = speaking_as(ws, session, flags)
+            except Refused as why:
+                print(str(why), file=sys.stderr)
                 return 1
             try:
-                steering, merge_parts = merge_scope(here, at)
-                shards_owed, chunks_owed, conformance, guards, unread, stand, relay = dispatch_scope(here, at)
+                workflow, declared = declared_dispatch(here, repo, at, session_routes.get("/tracks", token))
+            except (session_routes.Refused, session_routes.Unsent) as e:
+                print(f"not dispatched: the workspace's tracks binding was not read: {e}", file=sys.stderr)
+                return 1
+            except ValueError as why:
+                print(f"not dispatched: {why}", file=sys.stderr)
+                return 1
+            unknown = [j for j in jobs.split(",") if j not in declared]
+            if unknown:
+                print(f"no such job: {', '.join(unknown)}; {workflow} declares {', '.join(declared)}", file=sys.stderr)
+                return 1
+            inputs, named, note = {"head": at, "session": session, "jobs": jobs}, [f"{workflow} jobs {jobs}"], ""
+        else:
+            merge_parts = ""
+            if picked.get("merge_scope"):
+                if on == "main":
+                    print("the merge scope is a branch's change from main; this checkout is on main", file=sys.stderr)
+                    return 1
+                try:
+                    steering, merge_parts = merge_scope(here, at)
+                    shards_owed, chunks_owed, conformance, guards, unread, stand, relay = dispatch_scope(here, at)
+                except ValueError as why:
+                    print(str(why), file=sys.stderr)
+                    return 1
+                shards_owed = ["merge"] * steering + shards_owed
+                chunks_owed = ["merge"] * bool(merge_parts) + chunks_owed
+                # A merge group runs the checks on every entry, so the merge scope does too (#12665), and a
+                # branch that cannot is told so rather than passed without them.
+                if not takes_checks(here, at):
+                    print(f"not dispatched: {at[:12]}'s {WORKFLOW} predates the checks a merge scope runs: merge "
+                          "origin/main into the branch, push, carry the pass to that head, then dispatch", file=sys.stderr)
+                    return 1
+                refused = merge_refusal(here, at)
+                if refused is not None:
+                    print(f"not dispatched: {at[:12]}'s checks would refuse it merged onto main — {refused}. Merge "
+                          "origin/main into the branch, push, carry the pass to that head, then dispatch", file=sys.stderr)
+                    return 1
+                held = review_passed(repo, at)
+                if held is not None:
+                    print(f"not dispatched: no passed {REVIEW} is established on {at[:12]} — {held}. The merge scope is "
+                          "dispatched only after ship it, on a head holding a passed review (documentation/ci/14 §7). It runs "
+                          f"once a round passes this head, or once `gate.py <session> carry <pr>` carries a pass "
+                          "to it. Until then, spot-run what you touch",
+                          file=sys.stderr)
+                    return 1
+                picked = {"shards": ",".join(shards_owed) or "none",
+                          "chunks": ",".join(chunks_owed) or "none",
+                          "conformance": "true" if conformance else "false", "checks": "true"}
+                if relay:
+                    picked["relay"] = "true"
+                if guards:
+                    picked["guards"] = "\n".join(guards)
+                if unread:
+                    # Every browser guard draws these and none reads one as its own, so which can break
+                    # is not known here: said, with where those guards stand (#13319).
+                    print(f"browser guards: none reads {', '.join(unread)} as its own, though every one draws "
+                          f"{'it' if len(unread) == 1 else 'them'}; which can break is not known here. If you expect "
+                          "one to, dispatch the shards they stand on: "
+                          f"ci.py <session> run --shards {stand or 'browser1,browser2,browser3,browser5,browser6,console'}",
+                          file=sys.stderr)
+            shards, chunks = known_parts(here)
+            try:
+                inputs, named = dispatch_inputs(picked, at, session, (shards, chunks), merge_parts)
             except ValueError as why:
                 print(str(why), file=sys.stderr)
                 return 1
-            shards_owed = ["merge"] * steering + shards_owed
-            chunks_owed = ["merge"] * bool(merge_parts) + chunks_owed
-            # A merge group runs the checks on every entry, so the merge scope does too (#12665), and a
-            # branch that cannot is told so rather than passed without them.
-            if not takes_checks(here, at):
-                print(f"not dispatched: {at[:12]}'s {WORKFLOW} predates the checks a merge scope runs: merge "
-                      "origin/main into the branch, push, carry the pass to that head, then dispatch", file=sys.stderr)
-                return 1
-            refused = merge_refusal(here, at)
-            if refused is not None:
-                print(f"not dispatched: {at[:12]}'s checks would refuse it merged onto main — {refused}. Merge "
-                      "origin/main into the branch, push, carry the pass to that head, then dispatch", file=sys.stderr)
-                return 1
-            held = review_passed(repo, at)
-            if held is not None:
-                print(f"not dispatched: no passed {REVIEW} is established on {at[:12]} — {held}. The merge scope is "
-                      "dispatched only after ship it, on a head holding a passed review (documentation/ci/14 §7). It runs "
-                      f"once a round passes this head, or once `gate.py <session> carry <pr>` carries a pass "
-                      "to it. Until then, spot-run what you touch",
-                      file=sys.stderr)
-                return 1
-            picked = {"shards": ",".join(shards_owed) or "none",
-                      "chunks": ",".join(chunks_owed) or "none",
-                      "conformance": "true" if conformance else "false", "checks": "true"}
-            if relay:
-                picked["relay"] = "true"
-            if guards:
-                picked["guards"] = "\n".join(guards)
-            if unread:
-                # Every browser guard draws these and none reads one as its own, so which can break
-                # is not known here: said, with where those guards stand (#13319).
-                print(f"browser guards: none reads {', '.join(unread)} as its own, though every one draws "
-                      f"{'it' if len(unread) == 1 else 'them'}; which can break is not known here. If you expect "
-                      "one to, dispatch the shards they stand on: "
-                      f"ci.py <session> run --shards {stand or 'browser1,browser2,browser3,browser5,browser6,console'}",
-                      file=sys.stderr)
-        shards, chunks = known_parts(here)
-        try:
-            inputs, named = dispatch_inputs(picked, at, session, (shards, chunks), merge_parts)
-        except ValueError as why:
-            print(str(why), file=sys.stderr)
-            return 1
-        if nothing_to_run(picked):
-            print("nothing is selected: no shard, no chunk, no conformance and no systemd", file=sys.stderr)
-            return 1
-        try:
-            session, token = speaking_as(ws, session, flags)
-        except Refused as why:
-            print(str(why), file=sys.stderr)
-            return 1
-        # A release's jobs go first (documentation/ci/14 §5). One running beside this dispatch
-        # refuses none of it: what a box can run goes to the boxes, which take no runner the release
-        # waits for, and the rest wait for the release to end. A read that fails is no evidence of
-        # one, and the dispatch goes as it was asked.
-        release, waiting, note = release_running(repo), [], ""
-        if release is not None:
-            picked, waiting = on_boxes(picked)
-            inputs, named = dispatch_inputs(picked, at, session, (shards, chunks), merge_parts)
             if nothing_to_run(picked):
-                where = release.get("html_url") or f"https://github.com/{repo}/actions/runs/{release['id']}"
-                print(f"not dispatched: release {release['id']} is running, and a release's jobs go first "
-                      f"(documentation/ci/14 §5); {waits_for_release(waiting)}: {where}", file=sys.stderr)
+                print("nothing is selected: no shard, no chunk, no conformance and no systemd", file=sys.stderr)
                 return 1
-            inputs["boxes"] = "true"
-            # The answer says which parts went to the boxes and which wait, as the run's verdict will.
-            note = (f" — on the boxes, since release {release['id']} is running: a box takes no runner the "
-                    "release waits for, nor does a lent Mac, which takes the parts the overflow lane lists "
-                    "and holds them while none is lent: cancel and dispatch again after the release if they "
-                    "have not started; "
-                    "a box is three to six times slower than a host on the long shards, "
-                    "so the verdict takes longer")
-            if waiting:
-                note += f"; {waits_for_release(waiting)}"
-            # A workspace whose boxes carry no ci-box has no runner for the lane, and such a run
-            # would sit queued: the answer names that and the way out, before the wait's own notice.
-            note += ("; if no box takes it in fifteen minutes, the workspace may hold no box labelled "
-                     "ci-box: cancel the run and dispatch again when the release ends")
+            try:
+                session, token = speaking_as(ws, session, flags)
+            except Refused as why:
+                print(str(why), file=sys.stderr)
+                return 1
+            # A release's jobs go first (documentation/ci/14 §5). One running beside this dispatch
+            # refuses none of it: what a box can run goes to the boxes, which take no runner the release
+            # waits for, and the rest wait for the release to end. A read that fails is no evidence of
+            # one, and the dispatch goes as it was asked.
+            release, waiting, note = release_running(repo), [], ""
+            if release is not None:
+                picked, waiting = on_boxes(picked)
+                inputs, named = dispatch_inputs(picked, at, session, (shards, chunks), merge_parts)
+                if nothing_to_run(picked):
+                    where = release.get("html_url") or f"https://github.com/{repo}/actions/runs/{release['id']}"
+                    print(f"not dispatched: release {release['id']} is running, and a release's jobs go first "
+                          f"(documentation/ci/14 §5); {waits_for_release(waiting)}: {where}", file=sys.stderr)
+                    return 1
+                inputs["boxes"] = "true"
+                # The answer says which parts went to the boxes and which wait, as the run's verdict will.
+                note = (f" — on the boxes, since release {release['id']} is running: a box takes no runner the "
+                        "release waits for, nor does a lent Mac, which takes the parts the overflow lane lists "
+                        "and holds them while none is lent: cancel and dispatch again after the release if they "
+                        "have not started; "
+                        "a box is three to six times slower than a host on the long shards, "
+                        "so the verdict takes longer")
+                if waiting:
+                    note += f"; {waits_for_release(waiting)}"
+                # A workspace whose boxes carry no ci-box has no runner for the lane, and such a run
+                # would sit queued: the answer names that and the way out, before the wait's own notice.
+                note += ("; if no box takes it in fifteen minutes, the workspace may hold no box labelled "
+                         "ci-box: cancel the run and dispatch again when the release ends")
         fields = ["-f", f"ref={on}", "-F", "return_run_details=true"]
         for k, v in inputs.items():
             fields += ["-f", f"inputs[{k}]={v}"]
-        p = gh("api", "-X", "POST", f"repos/{repo}/actions/workflows/{WORKFLOW}/dispatches", *fields)
+        p = gh("api", "-X", "POST", f"repos/{repo}/actions/workflows/{workflow}/dispatches", *fields)
         try:
             answer = json.loads(p.stdout) if p.returncode == 0 else {}
         except ValueError:

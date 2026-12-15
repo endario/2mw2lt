@@ -222,7 +222,7 @@ TOOLS = {
         {"topic": "merge", "usage": _SPEAKER_USAGE + " <session> merge <pr> [--head <sha>] [--retry=<id>]", "example": "gate violet merge 1"},
     ]},
     "ci": {"forms": [
-        {"topic": "run", "usage": _SPEAKER_USAGE + " <session> run [--merge-scope | (--shards <names>|none) [--chunks <names>|none] [--conformance] [--systemd]] [--retry=<id>]", "example": "ci violet run --merge-scope"},
+        {"topic": "run", "usage": _SPEAKER_USAGE + " <session> run [--merge-scope | (--shards <names>|none) [--chunks <names>|none] [--conformance] [--systemd] | --jobs <names>] [--retry=<id>]", "example": "ci violet run --merge-scope"},
         {"topic": "status", "usage": _SPEAKER_USAGE + " <session> status <run>", "example": "ci violet status 39384922516"},
         {"topic": "log", "usage": _SPEAKER_USAGE + " <session> log <run> [--guard <label>]", "example": "ci violet log 39384922516 --guard lint_test"},
     ]},
