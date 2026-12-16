@@ -339,6 +339,14 @@ hear first — see [Read the blocked-on line, the ledger and escalations](#read-
   (`signals.machine_fseventsd_grown.*`), told again as it doubles, and each day it stays there. It
   names the footprint, the Mac's memory and when the daemon started. Only an admin on that Mac can
   clear it, with `sudo killall fseventsd`; ask the owner before it swaps.
+- **`machine-strays`**, a signal: processes still running in a workspace's checkout or worktrees
+  after whatever started them exited, past an hour by default (`signals.machine_strays.*`). Previews,
+  servers and monitors sessions left behind. It goes first to the session working in that worktree,
+  and reaches you after its window if they still run, or at once when no session holds the worktree.
+  It names each one's pid, command (cut short, with the credentials the agent recognises taken out), worktree, branch and age, and whether the
+  worktree is otherwise finished, kept only because the process stands in it. The agent never ends
+  them. Ask the session that holds the worktree to end its own; end on the machine only those nobody
+  claims, and add a program that belongs there to the machine's `[strays].ignore`.
 - **`machine-ci-failing`**, a signal: the CI runners on a host that lends itself keep ending without
   their job, 3 in a row by default (`signals.machine_ci_failing.*`), told once a day for each check
   while none ends well. It names the host, how many and the check the last one ended on. Have its

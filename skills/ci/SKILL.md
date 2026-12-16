@@ -39,6 +39,7 @@ gh api "orgs/<owner>/installations" --jq '.installations[]|select(.app_slug=="2m
 |---|---|
 | `ci-slot-busy`, `ci-host-busy`, `ci-host-memory` | The machine is full now. Jobs wait for it; nothing to fix |
 | `ci-host-arch` | The workspace has layers, and none for this machine's processor: one is promoted for each (`ci.linux.layer`, and `ci.linux.layer.x86_64` beside it) |
+| `ci-host-vm-small` | Under a rung's pool (`scale-set:2mw2lt-8g`): the machine gives no VM that large. Raise its `ci.linux.memory_max` where it can hold one |
 | `ci-layer-fetching` | The machine is fetching the workspace's layer |
 | `ci-not-lent` | The machine lends no more |
 | `host-unapproved` | A member enrolled it; the team's owner approves it in the console |
@@ -115,23 +116,28 @@ for each served root, and last the login, the mount with its `fstab` line and th
 On a branch, as a pull request:
 
 1. `runs-on: ubuntu-latest` becomes `runs-on: [self-hosted, Linux, lent]`, or the labels step 1 read.
+   A job that needs one processor asks for `runs-on: 2mw2lt-x64` or `runs-on: 2mw2lt-arm64`, with no other
+   label beside it, and waits for a machine of that kind. Name one only where
+   the job needs it: any other job takes whichever machine is free.
    Leave releases, deploys and anything holding a production secret where they are.
 2. Keep the setup steps; they work as on GitHub's runners, `sudo apt-get install` included. A team that
-   lends both Macs and x86 servers runs a job on either processor, so a step that downloads a binary
-   picks it by `uname -m`.
-3. Where a job runs actionlint, name the label in `.github/actionlint.yaml`:
+   lends both Macs and x86 servers runs a job that asks for `lent` on either processor, so a step that
+   downloads a binary picks it by `uname -m`.
+3. Where a job runs actionlint, name the labels you use in `.github/actionlint.yaml`:
 
    ```yaml
    self-hosted-runner:
-     labels: [lent]
+     labels: [lent, 2mw2lt-x64, 2mw2lt-arm64]
    ```
 4. A timer on someone's machine becomes a workflow with `on: schedule`. Turn the timer off only once a
    scheduled run has passed.
 5. Secrets the tests need become the repository's Actions secrets. They are test-only: no deploy token
    and no production key.
 
-A job has the CPUs and memory of `ci.linux.cpus` and `ci.linux.memory`. Split one that starts many
-services at once into a matrix. Docker images stay in the cache between jobs; containers, volumes
+A job has the CPUs and memory of `ci.linux.cpus` and `ci.linux.memory`. One killed for memory names a
+rung instead, alone: `runs-on: 2mw2lt-8g` runs it in a VM of at least 8 GiB, on a machine whose
+`ci.linux.memory` or `ci.linux.memory_max` reaches 8. Written beside other labels it matches nothing and
+waits. Split one that starts many services at once into a matrix. Docker images stay in the cache between jobs; containers, volumes
 and networks do not.
 
 ## 4. Prove it
@@ -143,9 +149,11 @@ and networks do not.
 3. Dispatch the scheduled workflow once by hand.
 4. Compare with the old runner's result on the same commit, then merge by the repository's own rules.
 
-A job that waits has no free slot: read `refused` before changing anything. A job that fails here and passed
-on a Mac usually assumes one: a Homebrew path, BSD `sed` or `date`, a file name in the wrong case. Fix
-that in the repository. Where the runner itself is at fault, tell the brain the run's link and the step.
+Where a job waits, read `refused` before changing anything. One that names a processor waits for a machine of
+that kind, and the pool `scale-set:linux-x64` or `scale-set:linux-arm64` lists those that lend. One under
+`unmatched` asks for labels no set carries. A job that fails here and passed on a Mac usually assumes one: a Homebrew path, BSD
+`sed` or `date`, a file name in the wrong case. Fix that in the repository. Where the runner itself is at
+fault, tell the brain the run's link and the step.
 
 **Going back** is the old `runs-on` line.
 

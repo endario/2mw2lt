@@ -1057,11 +1057,34 @@ if typing.TYPE_CHECKING:
         "to": "str",
     })
 
-    # AccountTransferred is its answer: the account as the team resolves it and its owner now.
+    # AccountTransferred is its answer: the account as the team resolves it and its owner now, with the row the giver's
+    # list now draws for it (#13655).
     AccountTransferred = typing.TypedDict("AccountTransferred", {
         "vendor": "str",
         "account_id": "str",
         "to": "str",
+        "row": "AccountOwnership | None",
+    })
+
+    # AccountOwnership is what a change of an account's holder moves in the row the list draws for its reader: who
+    # holds it, what the reader may do with it and what the holder's own words make of what the team spends it on. It
+    # is read as the list reads each field, for the one account (#13655).
+    AccountOwnership = typing.TypedDict("AccountOwnership", {
+        "vendor": "str",
+        "account_id": "str",
+        "owner": "str | None",
+        "owner_login": "str | None",
+        "manages": "bool",
+        "co_owners": "list[AccountCoOwner] | None",
+        "shared": "AccountShared | None",
+        "transferred": "AccountHandedOver | None",
+        "serves": "bool",
+        "serves_for": "list[str] | None",
+        "serves_models": "list[str] | None",
+        "provider_models": "list[str] | None",
+        "fresh_models": "typing.NotRequired[list[str] | None]",
+        "unserved_elsewhere": "int",
+        "halted_words": "str | None",
     })
 
     # AccountCarry is the body of POST /accounts/carry: the owner of a legacy Claude account, a bare
@@ -1087,11 +1110,16 @@ if typing.TYPE_CHECKING:
         "account_id": "str",
     })
 
-    # AccountRemoved is their answer: the account as the team resolves it and whether it stands removed.
+    # AccountRemoved is their answer: the account as the team resolves it and whether it stands removed, with what the list
+    # draws it from, among the removed or again (#13655).
     AccountRemoved = typing.TypedDict("AccountRemoved", {
         "vendor": "str",
         "account_id": "str",
         "removed": "bool",
+        "removed_at": "str | None",
+        "machines": "int",
+        "number": "int | None",
+        "row": "AccountOwnership | None",
     })
 
     # AccountHalt is the body of POST /accounts/halt and POST /accounts/resume: the account's owner stops
@@ -5928,6 +5956,8 @@ if typing.TYPE_CHECKING:
         "places_by_repository": "typing.NotRequired[bool]",
         "serves_folders": "typing.NotRequired[bool]",
         "signs_in_claude": "typing.NotRequired[bool | None]",
+        "strays": "typing.NotRequired[list[CensusStray] | None]",
+        "strays_omitted": "typing.NotRequired[int | None]",
         "expires_at": "str",
         "historical": "bool",
     })
@@ -6938,6 +6968,7 @@ if typing.TYPE_CHECKING:
     OfferAnswer = typing.TypedDict("OfferAnswer", {
         "id": "str",
         "status": "str",
+        "row": "AccountOwnership | None",
     })
 
     # InstallationClaimBody connects GitHub for a team: the code GitHub handed back when its owner
@@ -10811,6 +10842,20 @@ if typing.TYPE_CHECKING:
         "places_by_repository": "typing.NotRequired[bool]",
         "serves_folders": "typing.NotRequired[bool]",
         "signs_in_claude": "typing.NotRequired[bool | None]",
+        "strays": "typing.NotRequired[list[CensusStray] | None]",
+        "strays_omitted": "typing.NotRequired[int | None]",
+    })
+
+    # CensusStray is one process a version-2 census reports left running in a worktree: reparented to
+    # init once its parent exited, standing in a checkout or worktree of the workspace, older than the
+    # agent's own floor, owned by no launched session and excluded by nothing the machine's owner set.
+    CensusStray = typing.TypedDict("CensusStray", {
+        "pid": "int",
+        "started_at": "str",
+        "command": "str",
+        "worktree": "str",
+        "branch": "typing.NotRequired[str]",
+        "finished": "typing.NotRequired[bool]",
     })
 
     # CensusRuntime is one process a version-2 census names.

@@ -44,7 +44,7 @@ _cache = _Cache()
 def validate(data) -> dict:
     if not isinstance(data, dict):
         raise ValueError("is not a table")
-    extra = set(data) - {"schema", "capacity", "placement", "routing", "machine", "sandbox"}
+    extra = set(data) - {"schema", "capacity", "placement", "routing", "machine", "sandbox", "strays"}
     if extra:
         raise ValueError(f"has an unknown top-level key ({', '.join(sorted(extra))})")
     if "schema" in data and data["schema"] != 1:
@@ -131,6 +131,17 @@ def validate(data) -> dict:
     hours = sandbox.get("collect_after", SANDBOX_COLLECT_AFTER)
     if not isinstance(hours, int) or isinstance(hours, bool) or not 0 <= hours <= SANDBOX_COLLECT_AFTER_MAX:
         raise ValueError(f"[sandbox].collect_after={hours!r} is not a whole number of hours from 0 to {SANDBOX_COLLECT_AFTER_MAX}")
+    # The programs a process standing in a worktree after its parent exited is never reported as a
+    # stray for, as the Go agent reads them (machine/internal/settings, #8647).
+    strays = data.get("strays", {})
+    if not isinstance(strays, dict):
+        raise ValueError("[strays] is not a table")
+    extra = set(strays) - {"ignore"}
+    if extra:
+        raise ValueError(f"[strays] has an unknown key ({', '.join(sorted(extra))})")
+    if "ignore" in strays and not (isinstance(strays["ignore"], list) and all(
+            isinstance(n, str) and 0 < len(n.encode()) <= 64 and "/" not in n and n.isprintable() for n in strays["ignore"])):
+        raise ValueError("[strays].ignore is not a list of program names, each 1 to 64 bytes without a slash")
     # Kept beside the limits under keys no `[capacity]` entry can take, so one cache holds them all.
     return {**table, **({"placement": placing} if placing else {}),
             **({"routing": routing} if routing else {}), **({"machine": machine} if machine else {})}
