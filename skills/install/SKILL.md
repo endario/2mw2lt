@@ -349,11 +349,11 @@ next, in one pass:
 On macOS the agent is loaded into the login's background session when nobody of that login is at
 the screen, so it keeps running with nobody logged in.
 
-## A lent machine, as its service user
+## A fleet Mac, as its service user
 
-When the person lends a Mac to the fleet,
+When the person joins a Mac to the fleet,
 the agent runs as the hidden service user `_2mw2lt`, and every launch on the machine is sandboxed.
-Nothing is put in the lending person's home, and no GitHub login or checkout is used. One command,
+Nothing is put in the home of the login that runs it, and no GitHub login or checkout is used. One command,
 from any machine that reaches the Mac over ssh as an admin there:
 
 ```bash
@@ -361,7 +361,7 @@ python3 "${CLAUDE_PLUGIN_ROOT}/steering/host/darwin/lend.py" --host <admin@mac> 
 ```
 
 On the Mac itself it is `sudo python3 …/lend.py lend <owner/name>`. It makes `_2mw2lt`, proves that
-user cannot enter the lending login's home, installs uv, Python, the Claude CLI and the plugin into
+user cannot enter that login's home, installs uv, Python, the Claude CLI and the plugin into
 its home, runs the machine-only install as that user, and writes the boot job. It then lays the CI kit
 as root, dormant until CI is turned on at the console: its own user `_2mw2lt_cihost`, a
 `2mw2lt-ci` directory in the Mac's shared folder and the `com.2mw2lt.ci-host` LaunchDaemon.
@@ -373,8 +373,8 @@ Hand-back removes the kit with the current release's remover once the platform l
   `_2mw2lt`.
 
 Its own stops: **`… only a Mac …`**, **`… runs as root`**, **`… SUDO_USER …`** (run it with `sudo`
-from the lending login), **`_2mw2lt exists and is not the account this makes`**, **`… can reach
-into <home>`** (closing it is an ACL on the lending home, the lending person's call) and **`… no
+from the login whose home is to be kept), **`_2mw2lt exists and is not the account this makes`**, **`… can reach
+into <home>`** (closing it is an ACL on that login's home, its person's call) and **`… no
 Python until its Command Line Tools …`**. The machine-only install's own: **`HOME is …`**,
 **`<root> names <repository> as its origin`** or **`<root> exists and is not a repository`** (move
 it aside), and **`… does not turn sandboxing on`** (set `enabled = true` in the `agent.toml` it

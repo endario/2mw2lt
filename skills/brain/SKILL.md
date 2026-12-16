@@ -347,10 +347,10 @@ hear first — see [Read the blocked-on line, the ledger and escalations](#read-
   worktree is otherwise finished, kept only because the process stands in it. The agent never ends
   them. Ask the session that holds the worktree to end its own; end on the machine only those nobody
   claims, and add a program that belongs there to the machine's `[strays].ignore`.
-- **`machine-ci-failing`**, a signal: the CI runners on a host that lends itself keep ending without
+- **`machine-ci-failing`**, a signal: the CI runners on a CI host keep ending without
   their job, 3 in a row by default (`signals.machine_ci_failing.*`), told once a day for each check
   while none ends well. It names the host, how many and the check the last one ended on. Have its
-  ci-host log read, compare the other lent hosts, and stop lending it until it is fixed.
+  ci-host log read, compare the other CI hosts, and take it off CI until it is fixed.
 - **`ci-box-disk-low`**, a signal: a CI box's `/data` is still under 45 % free after its caches
   were trimmed, so it takes no job. It names the box and its free share. The reading
   stands until the box is taken out of the pool and entered again: free its `/data` first.
@@ -1499,9 +1499,9 @@ A Claude Code conversation moves between a VS Code tab and a 2mw2lt pane, a tmux
 agent's launch socket (`tmux -L 2mw2lt-launch attach -t =<tmux session>`). *Background* is into a
 pane, *foreground* back to a tab. Neither is Claude Code's own background sessions.
 
-**The person in the session** types `/rehome background` in the tab, or `/foreground` (or
-`/rehome foreground`) in the pane. Give them `/rehome background` rather than `/background`,
-which Claude Code may keep for itself. These move the session on its own account and machine only;
+**The person in the session** types `/rehome background` in the tab, or `/rehome foreground`
+in the pane; `/background` is Claude Code's own command. These move the session on its own
+account and machine only;
 account, machine, model and effort terms send nothing yet. Only their typing runs them.
 
 **The desk's brain icon** carries a corner mark for the holder's surface: tab, pane or moving. Its
@@ -1528,7 +1528,7 @@ or, normally, 24 hours. If the rename failed it keeps the launch's own session n
 list `tmux -L 2mw2lt-launch list-sessions` for the session, and capture each of its panes as below, the hand-over being the one that shows the folder, title and id. `/actions/<id>` does not carry it: on that machine find the pane with
 `tmux -L 2mw2lt-launch list-panes -s -t =<that session> -F '#{pane_id}'`, then read the one whose number the session's name ends with (`2mw2lt-handover-<launch>-<n>` is pane `%<n>`), since the stopped pane may remain beside it:
 `tmux -L 2mw2lt-launch capture-pane -p -J -S - -t <pane id>`. The desk shows it for a move the desk
-asked. The command `/foreground` answers with it too.
+asked. The command `/rehome foreground` answers with it too.
 
 | Refused | What it means, and what to do |
 |---|---|
@@ -2072,10 +2072,10 @@ What each row tells you:
 - `decided_by` is who decides it.
 
 You change what your authority covers, on the seat's delegated bearer, never over ssh. A person on
-the team who starts the seat (appoints it in the console, or takes it from their own session) lends
+the team who starts the seat (appoints it in the console, or takes it from their own session) gives
 it their authority, in every workspace of the team, unless the owner withheld that in Team
 settings. A member's authority covers no setting, so for a seat a member started only a grant
-counts. A grant counts beside it either way. A hand-off or a bootstrap lends nothing. You change:
+counts. A grant counts beside it either way. A hand-off or a bootstrap gives nothing. You change:
 
 ```bash
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/rest.py" --lease --delegated --post --json '{"value": <json>, "version": <n>, "why": "<why>"}' --key <idempotency key> /settings/<key>
@@ -2093,8 +2093,8 @@ write is refused `why-required` without one, and answers the row as it now reads
 the class, your own workspace's rows are covered at either reach, your team's at `grantor`, a
 host's at either — but a host only where its owner is your team's owner (ruling 19376986,
 2026-10-21): a guest team's seat is refused `host-not-the-teams-owners`, an unowned host
-`host-unowned`. `ci.kinds`, `ci.slots`, `ci.linux.cpus` and `ci.linux.memory` go by lending instead: you set them on any host that lends
-for your team, whoever claimed it, and are refused `host-not-lent` elsewhere, its detail saying why.
+`host-unowned`. `ci.kinds`, `ci.slots`, `ci.linux.cpus` and `ci.linux.memory` go by CI admission instead: you set them on any host admitted or
+approved for your team's CI, whoever claimed it, before or after it runs any, and are refused `host-not-lent` elsewhere, its detail saying why.
 `/2mw2lt:ci` moves a repository's CI onto such hosts, from the first check to the proof. Change a host's setting only when its current value blocks progress — the owner's
 standing ruling. A `judgement` change applies at once; your changes show in the owner's Activity
 with your `why`.
@@ -2396,7 +2396,7 @@ seat brief hands the next holder:
   timeline. A stale one is closed the same way, naming what settled it. One you cannot decide
   goes to the owner with `promote: token @lease <id> <reason>`; if they dismiss it, it
   comes back to you (a waiting dialog is closed instead, and you are told), and you promote it again only with a fresh reason. The owner's rows
-  (questions, rulings) are not yours to close without their word.
+  (questions, rulings) are not yours to close without their word, or proof that they are settled.
   On a sweep, read their rows too. When some are stale, superseded or already acted on, put them to
   the owner in one proposal (a seated session's work: the headless seat a machine starts has no
   Needs You tools, #12267): the verb, then a line for each row,
@@ -2405,12 +2405,18 @@ seat brief hands the next holder:
   team owner answers, and the answer returns to you naming every row, whether it closed and why it
   stayed. A return that lapsed leaves the ask among your rows with the same outcomes. Do not propose a
   row they unticked or dismissed again unless something has changed.
-  Separately, an answer the owner has **already given** you somewhere else you
-  record with `out-of-band: token @lease <id> via <where and when>: <their words>` (#6325). The row
-  closes as the owner's answer relayed by you — a ruling on their behalf, theirs to acknowledge or
-  correct — and the session that raised it is told the answer, so it does not wait on a row nobody
-  will answer. `out-of-band` refuses an ask: `answer-ask` one on your own queue; the owner answers
-  theirs in the desk.
+  Separately, one of the owner's rows you **know is settled** you close yourself, asks included, and
+  say why (your close tool, or `close: token @lease <id> <ground> …`, #13726): `answered`
+  when the owner already answered it somewhere else — `answered`, a `choose <label>` line for each offered
+  choice their answer matches, then a line `via <where and when>`, then their words, exactly as given, on the lines after it, and the ask
+  returns to its asker as the desk's answer would; `done` when the work it asked for has landed;
+  `overtaken` when it expired or something made it moot; `retracted` for an ask of your own you
+  withdraw. `done` and `overtaken` take only an ask, a recommendation or a block: a platform row is left
+  to what raised it. Each is a ruling on the owner's behalf, recorded as yours: the owner sees it in
+  Decisions and can correct any, and reopen one you closed on your own judgement unless something else
+  routes by the row or the same session's block is open again. Quote the owner's words, never your paraphrase, and
+  close nothing on a guess: what you only believe is settled goes to `propose-close`. `out-of-band` is
+  the older spelling of `answered` for a row that is not an ask, and no close takes a dialog's row. An ask on your own queue you `answer-ask`.
 - **Check the issue is still open before you brief it.** Search merged pull requests for it
   first. A brief for work that has already landed wastes a session's turn.
 - **A brief carries no working rules.** The launch's onboarding carries them — the draft pull

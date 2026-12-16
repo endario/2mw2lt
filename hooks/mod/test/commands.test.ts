@@ -81,15 +81,14 @@ test('a command named like a built-in takes the built-in\'s class, whoever lists
   expect(got.map(c => [c.name, c.class])).toEqual([['exit', 'control'], ['u0who', 'prompt']])
 })
 
-// The module's own move verbs answer only a person's Enter in the session, so the desk, whose runs they
-// would refuse, is never offered them; another plugin's command of the same name stays a prompt.
-test('the module\'s own move verbs are control, never offered to the desk', () => {
+// The module's own rehome answers only a person's Enter in the session, so the desk, whose runs it
+// would refuse, is never offered it; another plugin's command of the same name stays a prompt.
+test('the module\'s own rehome is control, never offered to the desk', () => {
   const got = classified([
     { name: 'rehome', description: '', source: 'plugin', plugin: '2mw2lt' },
-    { name: 'foreground', description: '', source: 'plugin', plugin: '2mw2lt' },
-    { name: 'foreground', description: '', source: 'plugin', plugin: 'jobs' },
+    { name: 'rehome', description: '', source: 'plugin', plugin: 'jobs' },
   ])
-  expect(got.map(c => [c.name, c.class])).toEqual([['rehome', 'control'], ['foreground', 'control'], ['foreground', 'prompt']])
+  expect(got.map(c => [c.name, c.class])).toEqual([['rehome', 'control'], ['rehome', 'prompt']])
 })
 
 test('a local command\'s result is its output and its notes, cut at 4 KiB', async () => {

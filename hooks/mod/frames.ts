@@ -483,8 +483,10 @@ export type Cond = string | { any: string[] } | { [field: string]: string | numb
 export type Piece = string | { $field: string } | { $if: Cond; then: Piece[]; else?: Piece[] } | { $join: Piece[] }
   | { $spread: string } | { $lines: string; prefix: string }
 type Template = string | number | boolean | null | Template[] | { [key: string]: Template }
-// A rule refuses a call whose `when` holds (always, when it names none) and whose `need` fails.
-type Rule = { when?: Cond; need?: Cond; refused: string }
+// A rule refuses a call whose `when` holds (always, when it names none), whose `need` fails (as it does
+// when it names none) and whose `forbid` names a field the call carries at all, blank or not (as it does
+// when it names none): a field the rule forbids is refused, never dropped from the call.
+type Rule = { when?: Cond; need?: Cond; forbid?: Cond; refused: string }
 // `readOnly` marks a tool that changes nothing, which Codex's approval lets through unasked.
 type Fields = { description: string; fields: Record<string, Field>; required: string[]; oneOf?: string[]; rules?: Rule[]; readOnly?: boolean }
 type SeatTool = Fields & { call: { client: 'say'; line: Piece[] } | { client: 'reply'; json: Template } | { client: 'card'; argv: Piece[] } }
@@ -502,6 +504,13 @@ export const CHECKPOINT_TOOL = TOOLS.checkpoint
 type Args = Record<string, unknown>
 const given = (a: Args, k: string) => a[k] !== undefined && a[k] !== null
 const present = (a: Args, k: string) => given(a, k) && String(a[k]).trim() !== ''
+
+// Whether the call carries a field c names, by key alone: a blank value is carried, and refused, too.
+function carries(c: Cond, a: Args): boolean {
+  if (typeof c === 'string') return a[c] !== undefined
+  if (Array.isArray(c.any)) return c.any.some(k => a[k] !== undefined)
+  return holds(c, a)
+}
 
 export function holds(c: Cond, a: Args): boolean {
   if (typeof c === 'string') return present(a, c)
@@ -574,7 +583,8 @@ function judge(name: string, t: Fields, args: Args): true | { refused: string } 
     if (f.type === 'integer' && !Number.isInteger(v)) return { refused: `${k} is a whole number` }
   }
   for (const r of t.rules ?? []) {
-    if ((r.when === undefined || holds(r.when, args)) && (r.need === undefined || !holds(r.need, args))) return { refused: r.refused }
+    if ((r.when === undefined || holds(r.when, args)) && (r.need === undefined || !holds(r.need, args))
+      && (r.forbid === undefined || carries(r.forbid, args))) return { refused: r.refused }
   }
   return true
 }

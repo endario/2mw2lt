@@ -1174,26 +1174,22 @@ async function runCheckpoint($: EngineInterface, args: Record<string, unknown>):
 }
 
 // The command that moves this session by its own word (#12348, design addendum 2026-12-15, and the owner's
-// rulings of 2026-12-15): `rehome [background|foreground] [<account>] [machine <name>] [model <m>] [effort <e>]`.
+// rulings of 2026-12-15 and 2026-12-16): `rehome [background|foreground] [<account>] [machine <name>] [model <m>] [effort <e>]`.
 // `background` goes into a 2mw2lt pane on this machine, `foreground` out of one and back to its own home,
 // for the person to resume in a VS Code tab; with neither it keeps the surface it is on. Neither is Claude
-// Code's own background sessions, and every answer says so first. `background` and `foreground` alone are
-// `rehome background` and `rehome foreground`, answered by the same handler. Each is the module's own
-// command, so typing one opens no turn and the model cannot run it as it runs a skill. A name another
-// command holds refuses that registration alone: each is registered in its own call, and the others serve.
+// Code's own background sessions, and every answer says so first. Neither word is a command of its own:
+// /background is Claude Code's. This one is the module's own command, so typing it opens no turn and the
+// model cannot run it as it runs a skill.
 const REHOME_SAYS = 'Move this conversation: background to a 2mw2lt pane, foreground back to a VS Code tab.'
-const BACKGROUND_SAYS = "Move this conversation to a 2mw2lt pane on this machine (not Claude Code's background sessions)."
-const FOREGROUND_SAYS = 'Bring this conversation back from its 2mw2lt pane, to resume in a VS Code tab.'
-// The first line of each verb's answer: what moving does, or that nothing moved.
+// The first line of each form's answer: what moving does, or that nothing moved.
 const MOVES = {
   background: { moving: "Moving this conversation to a 2mw2lt pane (not Claude Code's background sessions).", unmoved: 'Not moved to a 2mw2lt pane' },
   foreground: { moving: 'Bringing this conversation back from its 2mw2lt pane to a VS Code tab.', unmoved: 'Not brought back from its 2mw2lt pane' },
 } as const
 type Move = keyof typeof MOVES
-// The names this process registered. A module's command carries no plugin prefix, and a name Claude Code
-// holds (its own /background, measured on 2.1.346) is refused while a hook matched on it still hears it:
-// a verb answers only where its name registered, and passes every other run on, so the engine's own
-// command runs untouched.
+// The names this process registered. A module's command carries no plugin prefix, and a name another command
+// holds is refused while a hook matched on it still hears it: the command answers only where its name
+// registered, and passes every other run on.
 // A name the session already lists from any other source is never registered over, since registering
 // again replaces a spec: another plugin's command and a built-in keep theirs. This plugin's own, as a reload
 // finds it, is registered again. A list that cannot be read registers nothing.
@@ -1214,10 +1210,9 @@ async function registerVerb($: EngineInterface, name: string, listed: Listed[] |
       refused = String(err)
     }
   }
-  const instead = name !== 'rehome' && registered.has('rehome') ? `; /rehome ${name} still moves it` : ''
-  const why = `2mw2lt's ${name} was not registered: ${refused}${instead}`
+  const why = `2mw2lt's ${name} was not registered: ${refused}`
   debug($, `2mw2lt: ${why}`)
-  // A built-in the engine ships under the name (its own /background, on 2.1.346), or a list the engine
+  // A built-in the engine ships under the name, or a list the engine
   // cannot give, would meet the person at every start: the log has it.
   if (held?.source === 'builtin' || listed instanceof Error) return
   try { await $.ui.toast(why) } catch { /* the agent's log has it */ }
@@ -1947,8 +1942,6 @@ export const register: Register = on => {
     }
     const listed: Listed[] | Error = await $.command.list().then(list => list as Listed[], (err: unknown) => err instanceof Error ? err : new Error(String(err)))
     await registerVerb($, 'rehome', listed, () => $.command.register({ name: 'rehome', description: REHOME_SAYS, argumentHint: 'background|foreground' }))
-    await registerVerb($, 'background', listed, () => $.command.register({ name: 'background', description: BACKGROUND_SAYS }))
-    await registerVerb($, 'foreground', listed, () => $.command.register({ name: 'foreground', description: FOREGROUND_SAYS }))
     await publishModelProof($)
     const session = await sessionOf($)       // a resume or reload of a session already connected
     if (session) await start($, session)
@@ -1957,10 +1950,6 @@ export const register: Register = on => {
 
   on('command.run', { command: 'rehome' }, async ($, e, next) =>
     await ours($, 'rehome') ? { text: await rehomeBy($, e.args, e.origin) } : next(e))
-  on('command.run', { command: 'background' }, async ($, e, next) =>
-    await ours($, 'background') ? { text: await rehomeBy($, `background ${e.args}`, e.origin) } : next(e))
-  on('command.run', { command: 'foreground' }, async ($, e, next) =>
-    await ours($, 'foreground') ? { text: await rehomeBy($, `foreground ${e.args}`, e.origin) } : next(e))
 
   on('tool.describe', { tool: TOOL }, async ($, e, next) => ({ ...(await next(e)), isDeferred: false }))
   on('tool.describe', { tool: CHECKPOINT_CALL }, async ($, e, next) => ({ ...(await next(e)), isDeferred: false }))

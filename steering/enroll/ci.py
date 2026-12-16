@@ -723,8 +723,8 @@ def run(ws: Path, here: Path, repo: str, session: str, flags, picked: dict, retr
                 inputs["boxes"] = "true"
                 # The answer says which parts went to the boxes and which wait, as the run's verdict will.
                 note = (f" — on the boxes, since release {release['id']} is running: a box takes no runner the "
-                        "release waits for, nor does a lent Mac, which takes the parts the overflow lane lists "
-                        "and holds them while none is lent: cancel and dispatch again after the release if they "
+                        "release waits for, nor does a Mac CI host, which takes the parts the overflow lane lists "
+                        "and holds them while none hosts CI: cancel and dispatch again after the release if they "
                         "have not started; "
                         "a box is three to six times slower than a host on the long shards, "
                         "so the verdict takes longer")

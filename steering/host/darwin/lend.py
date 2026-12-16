@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""Lend this Mac to the fleet, or hand it back, in one command (doc 209 §4.1, §4.9).
+"""Join this Mac to the fleet, or hand it back, in one command (doc 209 §4.1, §4.9).
 
     sudo python3 lend.py lend <owner>/<name>     as an admin, on the Mac
     sudo python3 lend.py hand-back
     python3 lend.py --host <ssh target> lend <owner>/<name>
                                                  from another machine: the same, run there over ssh
 
-Lending makes the hidden service user _2mw2lt, installs its toolchain, the plugin and the machine's
+Joining makes the hidden service user _2mw2lt, installs its toolchain, the plugin and the machine's
 agent as that user, the boot job, and the CI kit, dormant until CI is turned on at the console. It stops only for what is the person's: the device-code
 approval and a Claude account. Handing back lets the platform retire the machine's sessions and
 revoke its admission, disposes of every kept image, and removes the boot job and the user with its
-home. Nothing either does reaches into the lending login's home.
+home. Nothing either does reaches into the home of the login that ran it.
 """
 from __future__ import annotations
 
@@ -117,7 +117,7 @@ def say(step, text):
 
 def refuse_host():
     if sys.platform != "darwin":
-        raise Refused("only a Mac is lent this way")
+        raise Refused("only a Mac joins the fleet this way")
     if os.geteuid() != 0:
         raise Refused("it runs as root: run it with sudo, as an admin of this Mac")
 
@@ -126,10 +126,10 @@ def lending_login():
     """The admin who ran sudo: the login whose home the service user must be shut out of."""
     name = os.environ.get("SUDO_USER", "")
     if not name or name == "root":
-        raise Refused("it names the lending login by sudo's SUDO_USER, and there is none: run it with sudo from that login")
+        raise Refused("it names the login that runs it by sudo's SUDO_USER, and there is none: run it with sudo from that login")
     login = read_user(name)
     if login is None:
-        raise Refused(f"the lending login {name} does not read from the directory")
+        raise Refused(f"the login {name} that runs it does not read from the directory")
     return login
 
 
@@ -191,8 +191,8 @@ def shut_out(account, lender):
     try:
         prove_home_boundary(account, lender)
     except Refused:
-        raise Refused(f"{ACCOUNT} can reach into {lender['home']}, the lending login's home. Closing it is an ACL on "
-                      "that home, which only the lending person decides; with their word, run "
+        raise Refused(f"{ACCOUNT} can reach into {lender['home']}, the home of the login that ran this. Closing it is an ACL on "
+                      "that home, which only that login's person decides; with their word, run "
                       f"sudo chmod +a 'user:{ACCOUNT} deny list,search' {lender['home']}, then run this again") from None
     say("boundary", f"{ACCOUNT} is refused entry to {lender['home']}, which nothing here changed")
 
@@ -277,7 +277,7 @@ def lend(repo, lima=None):
                          "--machine-only", repo], "the machine's install")
     if subprocess.run(["/bin/bash", str(BOOT), ACCOUNT]).returncode:
         raise Refused("writing the boot job failed; what it said is above, and running this again resumes")
-    say("lent", f"this Mac serves {repo} as {ACCOUNT}. What is still the person's: a Claude account, as a "
+    say("joined", f"this Mac serves {repo} as {ACCOUNT}. What is still the person's: a Claude account, as a "
                 f"0600 file {account['home']}/.config/claude-token-<name>.env owned by {ACCOUNT}, holding "
                 "CLAUDE_CODE_OAUTH_TOKEN, CLAUDE_ACCOUNT_UUID and CLAUDE_ORGANIZATION_UUID (doc 209 §4.5)")
     # The agent is up before the kit adds its user to the socket group, since the kit's release is read on the
@@ -285,9 +285,9 @@ def lend(repo, lima=None):
     try:
         lay_kit(account, lima)
     except KitUnsupported as error:
-        raise Refused(f"this Mac is lent and serves {repo}, and this lend lays no CI kit: {error}") from None
+        raise Refused(f"this Mac has joined the fleet and serves {repo}, and this run lays no CI kit: {error}") from None
     except (Refused, OSError, ValueError) as error:
-        raise Refused(f"this Mac is lent and serves {repo}, and laying its CI kit failed, which running this again "
+        raise Refused(f"this Mac has joined the fleet and serves {repo}, and laying its CI kit failed, which running this again "
                       f"retries: {error}") from None
     return 0
 
@@ -1022,7 +1022,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--host", help="an ssh target to run this on, as an admin there")
     verbs = parser.add_subparsers(dest="verb", required=True)
-    lending = verbs.add_parser("lend", help="lend this Mac to the fleet")
+    lending = verbs.add_parser("lend", help="join this Mac to the fleet")
     lending.add_argument("repo", help="owner/name")
     lending.add_argument("--lima-tarball", help="the pinned Lima tarball for the CI kit, rather than downloading it")
     verbs.add_parser("hand-back", help="hand this Mac back")

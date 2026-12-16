@@ -58,6 +58,14 @@ _NEED = re.compile(r"^(?P<verb>dispose|promote):\s*token\s+@lease\s+(?P<item>\S+
 # times ("13:20Z") hold a colon but no colon-space, and the owner's words, which the ruling keeps
 # for good, read whole whatever prose they carry.
 _OUT_OF_BAND = re.compile(r"^out-of-band:\s*token\s+@lease\s+(?P<item>\S+)\s+via\s+(?P<rest>.+)$", re.S)
+# The seat closes one of the owner's rows, asks included, on a ground (#13726, doc 234): answered, then
+# a line `choose <label>` for each offered choice (a label holding a newline or opening with a quote as a
+# JSON string), then a line `via <where and when>`, then the owner's words on the lines after it, exactly
+# as given; or done, overtaken or retracted, then the seat's why. Each part has its own line, so no
+# channel, label or quote can be read as another.
+_CLOSE = re.compile(r"^close:\s*token\s+@lease\s+(?P<item>\S+)\s+(?P<ground>answered|done|overtaken|retracted)(?P<rest>(?:\s.*)?)$", re.S)
+_CLOSE_USAGE = ("close: token @lease <item id> answered, then a line per choice: choose <label>, then a line via <where and when>, then their words"
+                " | close: token @lease <item id> done|overtaken|retracted <why>")
 # The seat's answer to a session's ask on its queue (#12278): choices first, one to a line as
 # `choose <label>`, then any words of its own.
 _ANSWER_ASK = re.compile(r"^answer-ask:\s*token\s+@lease\s+(?P<item>\S+)\s+(?P<rest>.+)$", re.S)
@@ -170,7 +178,7 @@ _SPEND_MODE_USAGE = "spend-mode: token @lease <vendor> <account> normal|conserva
 _SPEND_MODES = ("normal", "conservative", "reserve")
 _INTERVENED_CAUSES = ("unheard", "stalled", "dead", "conflict", "queue-red", "ceiling", "stale-card", "release-red", "other")
 # Every lease verb `go_say` sends to Go, so a refusal of another names what this client takes.
-GO_VERBS = tuple(sorted({"answer-ask", "authorship", "backlog", "cancel", "dispose", "floor", "gate-cancel", "hand-back", "intervened", "launch", "lift", "out-of-band", "production", "promote", "propose-close", "relay", "roster", "spend-mode",
+GO_VERBS = tuple(sorted({"answer-ask", "authorship", "backlog", "cancel", "close", "dispose", "floor", "gate-cancel", "hand-back", "intervened", "launch", "lift", "out-of-band", "production", "promote", "propose-close", "relay", "roster", "spend-mode",
                          "withdraw", "answer", "regroup", *_ACTION, *_KEEP_USAGE, *_PEAK}))
 # The paths `go_post` takes: each is the seat's own command, translated to the route Go serves.
 POST_TARGETS = ("/steering/seat/read", "/steering/brain/reply", "/steering/brain/attach",
@@ -211,6 +219,8 @@ def go_say(rec: dict, line: str, key: str) -> tuple[int, str, bool]:
         return _go_hand_back(rec, line)
     if verb == "out-of-band":
         return _go_out_of_band(rec, line)
+    if verb == "close":
+        return _go_close(rec, line)
     if verb == "propose-close":
         return _go_propose_close(rec, line, key)
     if verb == "launch":
@@ -349,6 +359,66 @@ def _go_hand_back(rec: dict, line: str) -> tuple[int, str, bool]:
         return 0, f"{said}; answered from the first hand-back, whose answer carried the brief", False
     text = str(answer["brief"].get("text") or "").strip()
     return 0, f"{said}\n\n{text}" if text else said, False
+
+
+def _go_close(rec: dict, line: str) -> tuple[int, str, bool]:
+    """`close:` on Go: the seat closes one of the owner's rows on a ground the owner reads (#13726).
+    An ask answered elsewhere returns to its asker as the desk's answer would."""
+    import refusal
+    import session_routes
+    m = _CLOSE.match(line)
+    if not m:
+        return 2, refusal.use("close", f"malformed close: invocation; {_CLOSE_USAGE}"), False
+    ground, rest = m["ground"], m["rest"]
+    channel, words, choices, reason = "", "", [], ""
+    if ground == "answered":
+        lines = rest.lstrip(" \t").split("\n")
+        if lines and not lines[0].strip():
+            lines.pop(0)
+        while lines and lines[0].startswith("choose "):
+            label = lines.pop(0)[len("choose "):].strip()
+            if label.startswith('"'):
+                # A label holding a newline, or opening with a quote, is written as a JSON string.
+                try:
+                    label = json.loads(label)
+                except ValueError:
+                    label = None
+                try:
+                    if not isinstance(label, str):
+                        raise ValueError
+                    label.encode("utf-8")
+                except (ValueError, UnicodeEncodeError):
+                    return 2, refusal.use("close", f"malformed close: a quoted label is one JSON string of well-formed text; {_CLOSE_USAGE}"), False
+            choices.append(label)
+        if not lines or not lines[0].startswith("via "):
+            return 2, refusal.use("close", f"malformed close: an answer names where the owner gave it; {_CLOSE_USAGE}"), False
+        channel, words = lines[0][len("via "):].strip(), "\n".join(lines[1:])
+        if not words.strip() or not channel:
+            return 2, refusal.use("close", f"malformed close: an answer carries where and the owner's words; {_CLOSE_USAGE}"), False
+    else:
+        reason = " ".join(rest.split())
+        if not reason:
+            return 2, refusal.use("close", f"malformed close: {ground} says why; {_CLOSE_USAGE}"), False
+    try:
+        need = str(uuid.UUID(m["item"]))
+    except ValueError:
+        return 2, refusal.use("close", f"{m['item']} is not a Needs You row's id"), False
+    try:
+        said = session_routes.seat_close(rec["session"], rec["token"], need, ground, reason=reason, words=words,
+                                         channel=" ".join(channel.split()), choices=choices)
+    except session_routes.NotSeated as why:
+        return 1, GO_NOT_SEATED.format(why=why), False
+    except session_routes.Unsent as e:
+        return 1, refusal.retry(str(e)), True
+    except session_routes.Refused as e:
+        if (stale := session_routes.unrepairable(e, rec["session"])) is not None:
+            return 1, stale, False
+        if e.code in SEAT_LOST:
+            return 1, GO_NOT_SEATED.format(why=e), False
+        if session_routes.settled(e):
+            return 1, refusal.answered("close", e), False
+        return 1, refusal.retry(str(e)), True
+    return 0, said, False
 
 
 def _go_out_of_band(rec: dict, line: str) -> tuple[int, str, bool]:
@@ -1243,7 +1313,16 @@ def main(argv: list[str]) -> int:
             return 1
         key = retry or door.occurrence()
         print(f"id {key}", file=sys.stderr)
-        code, said, unsure = go_say(rec, sys.stdin.read().strip(), key)
+        data = sys.stdin.buffer.read()
+        try:
+            raw = data.decode("utf-8")
+        except UnicodeDecodeError:
+            print("refused: the line is not UTF-8 text; nothing was sent")
+            return 2
+        # A close quotes the owner: its bytes are kept as given, line endings and a final newline among
+        # them, and only the space before the verb goes (#13726). Every other verb is read as text was.
+        line = raw.lstrip() if raw.lstrip().startswith("close:") else raw.replace("\r\n", "\n").replace("\r", "\n").strip()
+        code, said, unsure = go_say(rec, line, key)
         print(said)
         if unsure:
             print(f"if this line may have been registered, resend with --retry={key}")

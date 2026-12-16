@@ -174,15 +174,16 @@ def _refused(e: urllib.error.HTTPError, problem: dict) -> "Refused":
 
 
 def post(path: str, body: dict, key: str, carrier: str, token: str, timeout: float = WRITE_TIMEOUT,
-         resend: bool = True, method: str = "POST") -> dict:
+         resend: bool = True, method: str = "POST", utf8: bool = False) -> dict:
     """One write under `key`, sent again under the same key while Go asks it to wait, and again
     when the wire loses the answer — no answer, a reset, a gateway speaking for a silo that is
     down, an answer that is not JSON, as a captive portal's is — within one budget the call owns,
     each resend one line of progress on stderr (#5974). `resend=False` names a write Go records
     nothing to replay a resend under the key (a mint), which keeps one attempt however its
     answer is lost. `method` names the verb where a route's is not POST, as the bulletin's post
-    is a PUT."""
-    data = json.dumps(body).encode()
+    is a PUT. `utf8` sends the body's text as UTF-8 rather than escaped to ASCII, so a quotation
+    the door's body bound admits is not refused for its escapes."""
+    data = json.dumps(body, ensure_ascii=not utf8).encode()
     started, attempts = time.monotonic(), 0
     again = door.resender(started, f"session: {path}", resend=resend)
     renewed = False
@@ -222,11 +223,11 @@ def post(path: str, body: dict, key: str, carrier: str, token: str, timeout: flo
             raise Unsent(f"{_base()}{path}: no answer ({e})") from None
 
 
-def write(path: str, body: dict, key: str, carrier: str, token: str, timeout: float = WRITE_TIMEOUT) -> dict:
+def write(path: str, body: dict, key: str, carrier: str, token: str, timeout: float = WRITE_TIMEOUT, utf8: bool = False) -> dict:
     """`post` for a write one invocation sends under its own key. `post` itself resends a lost
     answer under that key within its budget, so the write needs no loop of its own. Not for a
     write that is a fresh request each time, or that has a deadline or a recovery of its own."""
-    return post(path, body, key, carrier, token, timeout)
+    return post(path, body, key, carrier, token, timeout, utf8=utf8)
 
 
 def _problem(e: urllib.error.HTTPError) -> dict:
@@ -1327,6 +1328,25 @@ def seat_need(session: str, token: str, kind: str, need: str, reason: str = "", 
     if kind == "out-of-band":
         return f"answered out of band: {need}"
     return f"{kind}d: {need}"
+
+
+def seat_close(session: str, token: str, need: str, ground: str, reason: str = "", words: str = "", channel: str = "",
+               choices: list | tuple = ()) -> str:
+    """The holder closes one of the owner's rows on a ground the owner reads (#13726, doc 234,
+    `POST /needs/{need}/transitions`): answered, with the owner's `words` given `channel` and the
+    offered `choices` they take, which returns an ask's answer to its asker; or done, overtaken or
+    retracted, with the seat's `reason`. Keyed by the close itself, so a rerun after a lost answer is
+    answered from the first. Raises `NotSeated`, `Refused` or `Unsent`."""
+    seat_generation(session, token)
+    # Every part given is sent, whatever the ground: Go refuses one that belongs to another ground, rather
+    # than this client dropping it and closing the row on what is left.
+    body = {"kind": "close", "ground": ground, **({"reason": reason} if reason else {}), **({"words": words} if words else {}),
+            **({"channel": channel} if channel else {}), **({"choices": list(choices)} if choices else {})}
+    # Each part framed by its length, so no newline in a label or a quote makes two closes one key.
+    framed = "".join(f"{len(p)}:{p}" for p in (ground, reason, words, channel, *choices))
+    write(f"/needs/{need}/transitions", body, _own_key("seat.need", session, need, "close", framed),
+          SESSION_CARRIER, token, utf8=True)
+    return f"closed, {ground}: {need}"
 
 
 def seat_answer_ask(session: str, token: str, need: str, choices: list, words: str) -> str:

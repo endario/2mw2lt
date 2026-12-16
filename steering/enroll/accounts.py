@@ -175,7 +175,7 @@ def main(argv: list[str], stdin) -> int:  # noqa: ARG001 — no caller hands a b
         # as the exchange the other words use asks it: a grant, or what its starter lends it.
         answer = call(base, None, "POST", "/delegation/claims", carrier=token, basis="inherited")
         classes, reach = answer.get("classes") or [], answer.get("reach") or ""
-        what = "the seat's authority, lent by who started it" if answer.get("basis") == "inherited" else "the seat's grant"
+        what = "the seat's authority, given by who started it" if answer.get("basis") == "inherited" else "the seat's grant"
         show(what, [("classes", ", ".join(classes) or "none"),
                     ("reach", reach or "none"), ("grantor", answer.get("grantor"))])
         if NEEDED_CLASS in classes and reach == NEEDED_REACH:

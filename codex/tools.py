@@ -66,6 +66,16 @@ def _same(x: object, v: object) -> bool:
     return isinstance(x, str) and isinstance(v, str) and x == v
 
 
+def carries(c: object, a: dict) -> bool:
+    """Whether the call carries a field `c` names, by key alone, as the module's `carries`: a blank
+    value, null included, is carried, and a rule that forbids it refuses it."""
+    if isinstance(c, str):
+        return c in a
+    if isinstance(c.get("any"), list):
+        return any(k in a for k in c["any"])
+    return holds(c, a)
+
+
 def holds(c: object, a: dict) -> bool:
     if isinstance(c, str):
         return _present(a, c)
@@ -146,7 +156,8 @@ def judge(name: str, t: dict, a: dict) -> str | None:
         if f["type"] == "integer" and not _whole(v):
             return f"{k} is a whole number"
     for r in t.get("rules", []):
-        if ("when" not in r or holds(r["when"], a)) and ("need" not in r or not holds(r["need"], a)):
+        if ("when" not in r or holds(r["when"], a)) and ("need" not in r or not holds(r["need"], a)) \
+                and ("forbid" not in r or carries(r["forbid"], a)):
             return r["refused"]
     return None
 

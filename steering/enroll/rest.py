@@ -85,7 +85,7 @@ EXPIRY_MARGIN = 60.0
 # CLAIMS_REFUSALS.
 EXCHANGE_REFUSALS: dict[str, str] = {
     "invalid_grant": "coordination refused the seat's claims: this session does not hold the seat, no grant "
-                     "of the owner's stands for this workspace and no one on the team lent it theirs, or its "
+                     "of the owner's stands for this workspace and no one on the team gave it theirs, or its "
                      "grantor no longer owns the team",
     "invalid_target": "the console serves another door than this workspace names",
     "temporarily_unavailable": "the console could not ask coordination; send again in a minute",
@@ -96,13 +96,13 @@ EXCHANGE_REFUSALS: dict[str, str] = {
 CLAIMS_REFUSALS: dict[str, str] = {
     "seat-not-holder": "this session does not hold the seat; only the seated session acts for the owner",
     "delegation-none": "the owner has granted the seat nothing for this workspace; they grant it in Team settings",
-    "inheritance-holds-none": "the member who started the seat lends it no setting, and the owner has granted it "
+    "inheritance-holds-none": "the member who started the seat gives it no setting, and the owner has granted it "
                               "nothing here; the owner grants it in Team settings, or starts the seat themselves",
     "inheritance-starter-left": "the member who started the seat has left the team, and the owner has granted it "
                                 "nothing here; the owner grants it in Team settings, or starts the seat themselves",
     "inheritance-withheld": "the owner withheld the authority of whoever starts the seat, and granted nothing "
                             "here; the owner restores it or grants in Team settings",
-    "inheritance-controller-moved": "the seat's session now runs on another person's login, which lends it nothing; "
+    "inheritance-controller-moved": "the seat's session now runs on another person's login, which gives it nothing; "
                                     "the person whose seat it is seats it again",
     "inheritance-unsupported": "the console predates the authority a seat inherits; update the console, or the "
                                "owner grants in Team settings",

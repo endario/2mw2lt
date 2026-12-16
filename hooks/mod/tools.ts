@@ -280,7 +280,7 @@ export const TOOLS: ToolTable = {
       }
     },
     "out-of-band": {
-      "description": "Seat only: record on one of the owner's Needs You rows the answer the owner gave somewhere else (#6325). The row closes as the owner's answer relayed by you — a ruling on their behalf, theirs to acknowledge or correct, never a seat dismissal — and the session that raised it is told, so it does not wait on a row nobody will answer. An ask is refused: the owner answers it in the desk.",
+      "description": "Seat only: record on one of the owner's Needs You rows the answer the owner gave somewhere else (#6325). The row closes as the owner's answer relayed by you — a ruling on their behalf, theirs to acknowledge or correct, never a seat dismissal — and the session that raised it is told, so it does not wait on a row nobody will answer. It takes no ask: relay an ask's answer with close, ground answered, which keeps the owner's words and the channel whole.",
       "fields": {
         "item": {
           "type": "string",
@@ -315,6 +315,169 @@ export const TOOLS: ToolTable = {
           ": ",
           {
             "$field": "words"
+          }
+        ]
+      }
+    },
+    "close": {
+      "description": "Seat only: close one of the owner's Needs You rows, asks included, on a ground they read (#13726). answered: the owner gave the answer somewhere else; send their words, where and when, and for an ask the offered choices those words take, and the answer returns to its asker as if the owner had answered in the desk. done: what the row asked about has happened. overtaken: its deadline passed or later work made it moot. retracted: your own ask, whose answer you no longer need. done and overtaken take only an ask, a recommendation or a block. Every close is recorded as yours on the owner's behalf, which they can correct; a done, overtaken or retracted close they can also reopen, unless something else routes by the row or the same session's block is open again.",
+      "fields": {
+        "item": {
+          "type": "string",
+          "description": "The row's id.",
+          "word": true
+        },
+        "ground": {
+          "type": "string",
+          "description": "Why the row closes.",
+          "enum": [
+            "answered",
+            "done",
+            "overtaken",
+            "retracted"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "description": "For done, overtaken or retracted: why, in words the owner reads."
+        },
+        "channel": {
+          "type": "string",
+          "description": "For answered: where the owner gave the answer, and when, such as \"the seat's session, 2026-12-16T01:00Z\"."
+        },
+        "choices": {
+          "type": "string",
+          "description": "For answered, on an ask: the offered choices the owner's words take, one label to a line; a label holding a newline, or opening with a quote, written as a JSON string.",
+          "lines": true
+        },
+        "words": {
+          "type": "string",
+          "description": "For answered: the owner's decision exactly as they gave it.",
+          "lines": true
+        }
+      },
+      "required": [
+        "item",
+        "ground"
+      ],
+      "rules": [
+        {
+          "when": {
+            "ground": "answered"
+          },
+          "need": "channel",
+          "refused": "an answer names where and when the owner gave it"
+        },
+        {
+          "when": {
+            "ground": "answered"
+          },
+          "need": "words",
+          "refused": "an answer carries the owner's words"
+        },
+        {
+          "when": {
+            "ground": "answered"
+          },
+          "forbid": "reason",
+          "refused": "an answer carries the owner's words and where they gave them, not a reason"
+        },
+        {
+          "when": {
+            "ground": "done"
+          },
+          "forbid": {
+            "any": [
+              "channel",
+              "words",
+              "choices"
+            ]
+          },
+          "refused": "the owner's words, channel and choices ride an answer alone; done carries your reason"
+        },
+        {
+          "when": {
+            "ground": "overtaken"
+          },
+          "forbid": {
+            "any": [
+              "channel",
+              "words",
+              "choices"
+            ]
+          },
+          "refused": "the owner's words, channel and choices ride an answer alone; overtaken carries your reason"
+        },
+        {
+          "when": {
+            "ground": "retracted"
+          },
+          "forbid": {
+            "any": [
+              "channel",
+              "words",
+              "choices"
+            ]
+          },
+          "refused": "the owner's words, channel and choices ride an answer alone; retracted carries your reason"
+        },
+        {
+          "when": {
+            "ground": "done"
+          },
+          "need": "reason",
+          "refused": "done says why"
+        },
+        {
+          "when": {
+            "ground": "overtaken"
+          },
+          "need": "reason",
+          "refused": "overtaken says why"
+        },
+        {
+          "when": {
+            "ground": "retracted"
+          },
+          "need": "reason",
+          "refused": "retracted says why"
+        }
+      ],
+      "call": {
+        "client": "say",
+        "line": [
+          "close: token @lease ",
+          {
+            "$field": "item"
+          },
+          " ",
+          {
+            "$field": "ground"
+          },
+          {
+            "$if": {
+              "ground": "answered"
+            },
+            "then": [
+              {
+                "$lines": "choices",
+                "prefix": "\nchoose "
+              },
+              "\nvia ",
+              {
+                "$field": "channel"
+              },
+              "\n",
+              {
+                "$field": "words"
+              }
+            ],
+            "else": [
+              " ",
+              {
+                "$field": "reason"
+              }
+            ]
           }
         ]
       }

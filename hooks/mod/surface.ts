@@ -391,9 +391,6 @@ export const BUILTIN_CLASS: Readonly<Record<string, Class>> = {
   clear: 'control', resume: 'control', fork: 'control', branch: 'control', rewind: 'control', background: 'control',
 }
 
-// The module's own verbs that move the session (register.ts).
-const MOVE_VERBS = new Set(['rehome', 'background', 'foreground'])
-
 // The list the agent is told: every command not built in is a prompt (a skill, a markdown command,
 // an MCP prompt) unless a built-in holds its name, and a built-in is classed by name, or left out.
 export function classified(list: readonly { name: string; description: string; source: string; plugin?: string }[]): SlashCommand[] {
@@ -402,8 +399,8 @@ export function classified(list: readonly { name: string; description: string; s
     const named = Object.prototype.hasOwnProperty.call(BUILTIN_CLASS, c.name) ? BUILTIN_CLASS[c.name] : undefined
     // A name a built-in holds keeps the built-in's class whoever lists it: a repo's skill named `exit`
     // must not read as a prompt while the engine may run the built-in under that name. This plugin's own
-    // move verbs act only when typed in the session (register.ts rehomeBy), so the desk is never offered them.
-    const own = c.source === 'plugin' && c.plugin === '2mw2lt' && MOVE_VERBS.has(c.name)
+    // rehome acts only when typed in the session (register.ts rehomeBy), so the desk is never offered it.
+    const own = c.source === 'plugin' && c.plugin === '2mw2lt' && c.name === 'rehome'
     const cls = own ? 'control' : c.source === 'builtin' || named ? named : 'prompt'
     if (cls) out.push({ name: c.name, description: c.description, hint: '', source: c.source, class: cls })
   }

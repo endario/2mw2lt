@@ -64,6 +64,7 @@ _RAW_FORMS = {
     "promote": ["promote: token <lease token> <item id> <reason>"],
     "answer-ask": ["answer-ask: token <lease token> <item id> <words>", "answer-ask: token <lease token> <item id> choose <label>"],
     "out-of-band": ["out-of-band: token <lease token> <item id> via <channel>: <the owner's words>"],
+    "close": ["close: token <lease token> <item id> answered, then one line per choice: choose <label> (a JSON string when it holds a newline or opens with a quote), then a line via <channel>, then the owner's words, exactly as given, on the lines after it", "close: token <lease token> <item id> done|overtaken|retracted <why>"],
     "propose-close": ["propose-close: token <lease token> then one line per row: <item id> <why>"],
     "hand-back": ["hand-back: token <lease token> [because <why>]"],
     "backlog": ["backlog: token <lease token>"],
@@ -74,7 +75,7 @@ _RAW_FORMS = {
 
 _AUDIENCE = {
     **{verb: "session" for verb in ("announce", "blocked", "wait", "done", "recommend", "ask", "claim", "taking", "declare", "checkpoint", "holds", "enroll", "bind", "ack", "say", "detach", "gate")},
-    **{verb: "seat" for verb in ("note", "launch", "withdraw", "relay", "retire", "card", "effort", "wake", "control", "rehome", "park", "interrupt", "respond", "cancel", "keep", "unkeep", "peak-override", "peak-override-end", "spend-mode", "answer", "regroup", "intervened", "production", "roster", "lift", "floor", "gate-cancel", "authorship", "dispose", "promote", "answer-ask", "out-of-band", "propose-close", "hand-back", "backlog")},
+    **{verb: "seat" for verb in ("note", "launch", "withdraw", "relay", "retire", "card", "effort", "wake", "control", "rehome", "park", "interrupt", "respond", "cancel", "keep", "unkeep", "peak-override", "peak-override-end", "spend-mode", "answer", "regroup", "intervened", "production", "roster", "lift", "floor", "gate-cancel", "authorship", "dispose", "promote", "answer-ask", "out-of-band", "close", "propose-close", "hand-back", "backlog")},
     "rebind": "operator",
     "supersede": "operator",
 }
@@ -136,6 +137,7 @@ _EXAMPLES = {
     "promote": ["promote: token <lease token> 010101010101010101010101 owner decision needed"],
     "answer-ask": ["answer-ask: token <lease token> 010101010101010101010101 hold it until the release is out", "answer-ask: token <lease token> 010101010101010101010101 choose Friday"],
     "out-of-band": ["out-of-band: token <lease token> 010101010101010101010101 via the owner's chat: ship it Friday, watched"],
+    "close": ["close: token <lease token> 00000000-0000-4000-8000-000000000001 answered\nchoose Merge\nvia the owner's chat, 2026-12-16T09:00Z\nmerge it as is", "close: token <lease token> 00000000-0000-4000-8000-000000000001 done the release it names shipped"],
     "propose-close": ["propose-close: token <lease token>\n00000000-0000-4000-8000-000000000001 the release it names shipped"],
     "hand-back": ["hand-back: token <lease token>", "hand-back: token <lease token> because the owner asked for the seat to go dark tonight"],
     "backlog": ["backlog: token <lease token>"],

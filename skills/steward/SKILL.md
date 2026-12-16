@@ -180,7 +180,7 @@ say "relay: token @lease to <session> <the directive, with the context it needs>
 
 It reaches a session your launches started, and a session at work on one of the goal's cards
 whoever placed it there; a session working elsewhere is refused `stewardship-not-covering`. Words
-are all it lends: you rescue only the sessions your launches started. A busy session queues it, one at a time: a
+are all it grants: you rescue only the sessions your launches started. A busy session queues it, one at a time: a
 second while the first still waits is refused `directive-busy`. A directive still waiting when
 your stewardship ends lapses rather than arriving under your name.
 

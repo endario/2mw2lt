@@ -1,13 +1,13 @@
 ---
 name: ci
-description: Use when someone wants a repository's GitHub Actions jobs to run on machines their team lends - check what stands, lend a machine where none is, change runs-on, prove it, or go back.
+description: Use when someone wants a repository's GitHub Actions jobs to run on their team's own CI hosts - check what stands, make a machine a CI host where none is, change runs-on, prove it, or go back.
 ---
 
-# Move this repository's CI to lent runners
+# Move this repository's CI to the team's CI hosts
 
 Supplied arguments: `$ARGUMENTS`.
 
-Each job gets a fresh Ubuntu 24.04 VM of its own on a machine the team lends, with Docker and a cache
+Each job gets a fresh Ubuntu 24.04 VM of its own on one of the team's CI hosts, with Docker and a cache
 that lasts between jobs. The repository's own change is its `runs-on` line. A layer, labels or sizes of
 its own are each optional, and none is a step before the first job.
 
@@ -27,12 +27,12 @@ gh api "orgs/<owner>/installations" --jq '.installations[]|select(.app_slug=="2m
 
 - **The owner is an `Organization`.** GitHub gives these runners to no personal account. Stop otherwise:
   moving the repository is the owner's decision.
-- **The repository is private.** A public one gets no lent runner, since anyone's fork could then run
+- **The repository is private.** A public one gets no runner on a CI host, since anyone's fork could then run
   code on the team's machines.
 - **The App's permission reads `write`.** Otherwise the organization's owner accepts it on GitHub, under
   the organization's settings, GitHub Apps, 2mw2lt. Where the call is refused, you are no owner of the
   organization: ask one to look.
-- **A machine lends.** In the last answer, the pool whose `key` is `scale-set:linux` lists `hosts`. One
+- **A machine runs CI.** In the last answer, the pool whose `key` is `scale-set:linux` lists `hosts`. One
   with no `refused` takes a job now. Its `labels` are what `runs-on` asks for, `self-hosted` left out.
 
 | `refused` | What it means |
@@ -41,22 +41,22 @@ gh api "orgs/<owner>/installations" --jq '.installations[]|select(.app_slug=="2m
 | `ci-host-arch` | The workspace has layers, and none for this machine's processor: one is promoted for each (`ci.linux.layer`, and `ci.linux.layer.x86_64` beside it) |
 | `ci-host-vm-small` | Under a rung's pool (`scale-set:2mw2lt-8g`): the machine gives no VM that large. Raise its `ci.linux.memory_max` where it can hold one |
 | `ci-layer-fetching` | The machine is fetching the workspace's layer |
-| `ci-not-lent` | The machine lends no more |
+| `ci-not-lent` | The machine hosts CI no more |
 | `host-unapproved` | A member enrolled it; the team's owner approves it in the console |
 | `kit-missing`, `kit-access-denied`, `kit-unreachable` | Its CI kit; the machine's page in the console names the command |
 | `host-disk-low` | Its disk is near full |
 
-No such pool, or no host in it, means no machine lends for this team: go to step 2. Otherwise go to step 3.
+No such pool, or no host in it, means no machine runs CI for this team: go to step 2. Otherwise go to step 3.
 
-## 2. Lend a machine
+## 2. Make a machine a CI host
 
-A machine lends for every workspace of a team it is enrolled in, so do this once for a team, never for
+A CI host runs CI for every workspace of a team it is enrolled in, so do this once for a team, never for
 each repository. It needs the machine owner's word first: it makes system users there.
 
-**A Mac:** [A lent machine, as its service user](../install/SKILL.md#a-lent-machine-as-its-service-user),
+**A Mac:** [A fleet Mac, as its service user](../install/SKILL.md#a-fleet-mac-as-its-service-user),
 one command.
 
-**A Linux server already lending for another team:** as root there, do only *Enrol it* below, with a
+**A Linux server already hosting CI for another team:** as root there, do only *Enrol it* below, with a
 served root for this repository and `--team <this team's id>`. The kit and the slots are the machine's and are
 shared: the other team's jobs and this one's wait for the same slots.
 
@@ -120,9 +120,9 @@ On a branch, as a pull request:
    label beside it, and waits for a machine of that kind. Name one only where
    the job needs it: any other job takes whichever machine is free.
    Leave releases, deploys and anything holding a production secret where they are.
-2. Keep the setup steps; they work as on GitHub's runners, `sudo apt-get install` included. A team that
-   lends both Macs and x86 servers runs a job that asks for `lent` on either processor, so a step that
-   downloads a binary picks it by `uname -m`.
+2. Keep the setup steps; they work as on GitHub's runners, `sudo apt-get install` included. A team whose
+   CI hosts are both Macs and x86 servers runs a job that asks for `lent` on either processor, so a step
+   that downloads a binary picks it by `uname -m`.
 3. Where a job runs actionlint, name the labels you use in `.github/actionlint.yaml`:
 
    ```yaml
@@ -150,7 +150,7 @@ and networks do not.
 4. Compare with the old runner's result on the same commit, then merge by the repository's own rules.
 
 Where a job waits, read `refused` before changing anything. One that names a processor waits for a machine of
-that kind, and the pool `scale-set:linux-x64` or `scale-set:linux-arm64` lists those that lend. One under
+that kind, and the pool `scale-set:linux-x64` or `scale-set:linux-arm64` lists the CI hosts of that kind. One under
 `unmatched` asks for labels no set carries. A job that fails here and passed on a Mac usually assumes one: a Homebrew path, BSD
 `sed` or `date`, a file name in the wrong case. Fix that in the repository. Where the runner itself is at
 fault, tell the brain the run's link and the step.

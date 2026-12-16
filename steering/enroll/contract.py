@@ -1635,20 +1635,23 @@ if typing.TYPE_CHECKING:
         "marked_sessions": "typing.NotRequired[list[str] | None]",
     })
 
-    # AgentEndedAnswer names ended epochs on the asking machine in this workspace.
+    # AgentEndedAnswer is the ended question's answer for the asking machine in this workspace.
     # A missing candidate grants no cleanup permission.
     AgentEndedAnswer = typing.TypedDict("AgentEndedAnswer", {
         "ended": "list[EndedSession] | None",
     })
 
-    # EndedSession is one ended enrolment: Why is its exit's kind, or how its epoch ended where it
+    # EndedSession is one session the answer names: Why is its exit's kind, or how its epoch ended where it
     # left no exit; Runtime is the process it last ran in, which the machine ends only where its pane
-    # still runs it.
+    # still runs it. Moved is a named session that left the asking machine by a cross-machine
+    # rehome that settled rehomed, and is not assigned to it now: At is that settlement,
+    # Why is "moved", and Runtime is empty (#13766).
     EndedSession = typing.TypedDict("EndedSession", {
         "session": "str",
         "at": "str",
         "why": "str",
         "runtime": "str",
+        "moved": "typing.NotRequired[bool]",
     })
 
     # AgentHoldBody is the body of POST /steering/agent/hold: a session on this machine holds its stream
@@ -2915,7 +2918,10 @@ if typing.TYPE_CHECKING:
     # NeedTransitionBody moves or closes a need (EL4 decision 7): promote, return, dispose or dismiss
     # with a reason, answer an ask with the labels it offered that were chosen and the owner's own
     # words where the ask allows them, or close one of the owner's rows with the answer the owner gave
-    # somewhere else (out-of-band, #6325): the owner's words as the seat received them, and where.
+    # somewhere else (out-of-band, #6325): the owner's words as the seat received them, and where; or,
+    # as the seat, close one of the owner's rows, asks included, on a ground (close, #13726): answered,
+    # with the owner's words, where they gave them and the offered choices they take; done, overtaken or
+    # the seat's own ask retracted, with the seat's reason.
     NeedTransitionBody = typing.TypedDict("NeedTransitionBody", {
         "kind": "str",
         "reason": "typing.NotRequired[str]",
@@ -2923,6 +2929,7 @@ if typing.TYPE_CHECKING:
         "text": "typing.NotRequired[str]",
         "words": "typing.NotRequired[str]",
         "channel": "typing.NotRequired[str]",
+        "ground": "typing.NotRequired[str]",
     })
 
     # RulingBody records a ruling: the owner's own, or the seat's on their behalf, which says why.
@@ -2944,8 +2951,9 @@ if typing.TYPE_CHECKING:
         "source_ref": "typing.NotRequired[str]",
     })
 
-    # RulingTransitionBody acknowledges a ruling the seat made on the owner's behalf, or corrects it. On a
-    # standing grant it confirms what the seat reported, or withdraws the grant with the reason in Text;
+    # RulingTransitionBody acknowledges a ruling the seat made on the owner's behalf, or corrects it, or,
+    # of a row the seat closed done, overtaken or retracted, reopens it, raising the row again (#13726). On
+    # a standing grant it confirms what the seat reported, or withdraws the grant with the reason in Text;
     # acknowledging or correcting one is refused.
     RulingTransitionBody = typing.TypedDict("RulingTransitionBody", {
         "kind": "str",
@@ -3017,6 +3025,16 @@ if typing.TYPE_CHECKING:
         "asked": "typing.NotRequired[RulingAsked | None]",
         "since": "typing.NotRequired[list[RulingMove] | None]",
         "standing": "typing.NotRequired[StandingDTO | None]",
+        "closed": "typing.NotRequired[RulingClosed | None]",
+    })
+
+    # RulingClosed is a seat close as the decision history reads it: `answered`, `done`, `overtaken`
+    # or `retracted`, whether the row was raised again, and whether a reopen would raise it now: a close
+    # that was no answer, not yet reopened, of a row Needs You draws that nothing else routes by its id.
+    RulingClosed = typing.TypedDict("RulingClosed", {
+        "ground": "str",
+        "reopened": "bool",
+        "reopenable": "bool",
     })
 
     # StandingDTO is a standing grant as the wire answers it. State is pending (the seat reported it and
@@ -3035,8 +3053,8 @@ if typing.TYPE_CHECKING:
     })
 
     # RulingMove is what a member did with a ruling after it was made, oldest first: `acknowledge`,
-    # `correct` with the words they corrected it with, or, of a standing grant, `confirm` or `withdraw`
-    # with their reason. Only a member makes any, named by their GitHub login, null until Go holds one.
+    # `correct` with the words they corrected it with, `reopen` of a row the seat closed, or, of a
+    # standing grant, `confirm` or `withdraw` with their reason. Only a member makes any, named by their GitHub login, null until Go holds one.
     RulingMove = typing.TypedDict("RulingMove", {
         "kind": "str",
         "login": "str | None",
@@ -6482,16 +6500,20 @@ if typing.TYPE_CHECKING:
     # SandboxTokenRequest asks for an App token reading a launch's repository on the machine's own
     # credential (doc 209 §4.6): the one the launch recorded by GitHub's id, or the workspace's own for a
     # launch that recorded none (#11130). It is asked for the clone a launch starts from (Scope is clone,
-    # and Launch names the launch the machine holds open) or, once a sandboxed session has ended, for the
-    # proof that its kept image holds nothing unpublished (§4.11: Scope is verify, and Session names the
-    # session, whose enrolment must have ended, and whose launch's repository is read). A clone may name
+    # and Launch names the launch the machine holds open) or for the proof that a sandboxed session's kept
+    # image holds nothing unpublished (§4.11: Scope is verify, and Session names the session, whose
+    # launch's repository is read). A clone may name
     # in RepositoryID one of the launch's siblings, another live source of the workspace by its pinned id,
-    # whose token reads that repository alone, minted on its own installation (#11130, task 7).
+    # whose token reads that repository alone, minted on its own installation (#11130, task 7). A rehome
+    # (Scope is rehome) is the one scope that writes: Session names the sandboxed session a cross-machine
+    # rehome is moving out, and Rehome the action whose export hop this machine holds delivered, so the
+    # agent can push the session's unpublished work as that rehome's rescue branch (#13766).
     SandboxTokenRequest = typing.TypedDict("SandboxTokenRequest", {
         "uplink": "str",
         "scope": "str",
         "launch": "typing.NotRequired[str]",
         "session": "typing.NotRequired[str]",
+        "rehome": "typing.NotRequired[str]",
         "repository_id": "typing.NotRequired[int]",
     })
 
