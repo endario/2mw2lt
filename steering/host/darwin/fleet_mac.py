@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Join this Mac to the fleet, or hand it back, in one command (doc 209 §4.1, §4.9).
 
-    sudo python3 lend.py lend <owner>/<name>     as an admin, on the Mac
-    sudo python3 lend.py hand-back
-    python3 lend.py --host <ssh target> lend <owner>/<name>
-                                                 from another machine: the same, run there over ssh
+    sudo python3 fleet_mac.py join <owner>/<name>     as an admin, on the Mac
+    sudo python3 fleet_mac.py hand-back
+    python3 fleet_mac.py --host <ssh target> join <owner>/<name>
+                                                      from another machine: the same, run there over ssh
 
 Joining makes the hidden service user _2mw2lt, installs its toolchain, the plugin and the machine's
 agent as that user, the boot job, and the CI kit, dormant until CI is turned on at the console. It stops only for what is the person's: the device-code
@@ -68,7 +68,7 @@ CI_SETUP = 7200
 # the carried Lima tarball's 50 MB is given the time a slow link takes.
 STAGE_RATE = 16 << 10
 # What --host carries to the Mac: this script and everything it reads.
-PAYLOAD = ("steering/host/darwin/lend.py", "steering/host/darwin/service_account.py", "steering/atomic_file.py",
+PAYLOAD = ("steering/host/darwin/fleet_mac.py", "steering/host/darwin/service_account.py", "steering/atomic_file.py",
            "steering/door_opener.py", "version.txt", "steering/host/runtime-tools.sh", "skills/install/mac-agent-boot.sh")
 # A repository as GitHub names one, as install.py's machine-only install takes it.
 REPO = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}/[A-Za-z0-9._-]{1,100}")
@@ -112,7 +112,7 @@ sleep = time.sleep
 
 
 def say(step, text):
-    print(f"lend: {step}: {text}", flush=True)
+    print(f"fleet-mac: {step}: {text}", flush=True)
 
 
 def refuse_host():
@@ -122,7 +122,7 @@ def refuse_host():
         raise Refused("it runs as root: run it with sudo, as an admin of this Mac")
 
 
-def lending_login():
+def admin_login():
     """The admin who ran sudo: the login whose home the service user must be shut out of."""
     name = os.environ.get("SUDO_USER", "")
     if not name or name == "root":
@@ -186,15 +186,15 @@ def service_account():
     return record
 
 
-def shut_out(account, lender):
-    """Prove the service user cannot enter the lending home, adding nothing to it (doc 209 §4.1)."""
+def shut_out(account, admin):
+    """Prove the service user cannot enter the admin's home, adding nothing to it (doc 209 §4.1)."""
     try:
-        prove_home_boundary(account, lender)
+        prove_home_boundary(account, admin)
     except Refused:
-        raise Refused(f"{ACCOUNT} can reach into {lender['home']}, the home of the login that ran this. Closing it is an ACL on "
+        raise Refused(f"{ACCOUNT} can reach into {admin['home']}, the home of the login that ran this. Closing it is an ACL on "
                       "that home, which only that login's person decides; with their word, run "
-                      f"sudo chmod +a 'user:{ACCOUNT} deny list,search' {lender['home']}, then run this again") from None
-    say("boundary", f"{ACCOUNT} is refused entry to {lender['home']}, which nothing here changed")
+                      f"sudo chmod +a 'user:{ACCOUNT} deny list,search' {admin['home']}, then run this again") from None
+    say("boundary", f"{ACCOUNT} is refused entry to {admin['home']}, which nothing here changed")
 
 
 def as_service(account, argv, step, *, stdin=None, timeout=None):
@@ -260,15 +260,15 @@ def toolchain(account):
     return root
 
 
-def lend(repo, lima=None):
+def join(repo, lima=None):
     refuse_host()
     if not REPO.fullmatch(repo):
         raise Refused(f"{repo} is not a repository as GitHub names one, owner/name")
-    lender = lending_login()
+    admin = admin_login()
     account = service_account()
-    shut_out(account, lender)
+    shut_out(account, admin)
     root = toolchain(account)
-    # A hand-back that stopped partway leaves its record, which a lend that stops before here must keep: the
+    # A hand-back that stopped partway leaves its record, which a join that stops before here must keep: the
     # install below admits the machine anew, and only then is the record stale.
     forget_taken_back()
     say("agent", "installing this machine's agent as the service user; give the page and code it prints to "
@@ -393,7 +393,7 @@ def kit_release(stage):
 def door_open(url, token, headers=None):
     """A GET to the platform's door on the machine's credential, on the one client every door request
     goes out on; an HTTPError for any answer but 200."""
-    request = urllib.request.Request(url, headers={CREDENTIAL_HEADER: token, "User-Agent": door_opener.client("lend"),
+    request = urllib.request.Request(url, headers={CREDENTIAL_HEADER: token, "User-Agent": door_opener.client("fleet-mac"),
                                                    **(headers or {})})
     return door_opener.OPENER.open(request, timeout=STAGE)
 
@@ -661,7 +661,7 @@ def ci_setup(binary, args, step):
 
 def lay_kit(account, lima=None):
     """Lay the CI kit for the service user's agent, dormant until CI is turned on at the console: with the
-    kit's own binary on a re-lend, else with the release's from the door."""
+    kit's own binary on a rejoin, else with the release's from the door."""
     if platform() != "darwin-arm64":
         raise KitUnsupported(f"the CI kit runs Lima's arm64 build, and this Mac's architecture is {os.uname().machine}")
     with kit_stage() as stage:
@@ -671,7 +671,7 @@ def lay_kit(account, lima=None):
         else:
             found = door_release(stage, account)
         binary, data, version = found
-        # ci-setup runs beside its binary, so a tarball named from where lend was run is named whole.
+        # ci-setup runs beside its binary, so a tarball named from where this was run is named whole.
         ci_setup(binary, [ACCOUNT] + (["--lima-tarball", os.path.abspath(lima)] if lima else []), "laying the CI kit")
     laid = kit_file("2mw2lt", BINARY_LIMIT)
     if laid is None or hashlib.sha256(laid).digest() != hashlib.sha256(data).digest():
@@ -831,7 +831,7 @@ def forget_taken_back():
 
 
 def end_admission(account):
-    """With no agent release, a lend that stopped partway: the install admits the machine before it
+    """With no agent release, a join that stopped partway: the install admits the machine before it
     installs the agent, and makes each served root before it signs in. A served root is ended by the
     install's own uninstall, which revokes its credential at the door or refuses."""
     served = sorted(p for p in (account["home"] / "served").glob("*/*") if p.is_dir() and not p.is_symlink())
@@ -1000,7 +1000,7 @@ def remote(host, args, lima=None):
             archive.addfile(entry, io.BytesIO(lima))
     bound = STAGE + len(buffer.getvalue()) // STAGE_RATE
     try:
-        staged = subprocess.run(["ssh", host, 'umask 077 && d=$(mktemp -d "${TMPDIR:-/tmp}/2mw2lt-lend.XXXXXX") '
+        staged = subprocess.run(["ssh", host, 'umask 077 && d=$(mktemp -d "${TMPDIR:-/tmp}/2mw2lt-fleet-mac.XXXXXX") '
                                  '&& tar -xzf - -C "$d" && echo "$d"'], input=buffer.getvalue(), capture_output=True,
                                 timeout=bound)
     except subprocess.TimeoutExpired:
@@ -1013,7 +1013,7 @@ def remote(host, args, lima=None):
         args = args + ["--lima-tarball", f"{stage}/{LIMA_STAGED}"]
     # /usr/bin/python3 asks for the Command Line Tools in a window when they are missing: checked first.
     command = (f"if xcode-select -p >/dev/null 2>&1; then sudo /usr/bin/python3 -I {script} {' '.join(map(shlex.quote, args))}; "
-               "rc=$?; else echo 'lend: refused: this Mac has no Python until its Command Line Tools are installed: run "
+               "rc=$?; else echo 'fleet-mac: refused: this Mac has no Python until its Command Line Tools are installed: run "
                f"xcode-select --install at its screen, then this again' >&2; rc=1; fi; rm -rf {shlex.quote(stage)}; exit $rc")
     return subprocess.run(["ssh", "-t", host, command]).returncode
 
@@ -1022,19 +1022,19 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--host", help="an ssh target to run this on, as an admin there")
     verbs = parser.add_subparsers(dest="verb", required=True)
-    lending = verbs.add_parser("lend", help="join this Mac to the fleet")
-    lending.add_argument("repo", help="owner/name")
-    lending.add_argument("--lima-tarball", help="the pinned Lima tarball for the CI kit, rather than downloading it")
+    joining = verbs.add_parser("join", help="join this Mac to the fleet")
+    joining.add_argument("repo", help="owner/name")
+    joining.add_argument("--lima-tarball", help="the pinned Lima tarball for the CI kit, rather than downloading it")
     verbs.add_parser("hand-back", help="hand this Mac back")
     args = parser.parse_args(argv)
     try:
         if args.host:
-            if args.verb == "lend":
-                return remote(args.host, ["lend", args.repo], carried_lima(args.lima_tarball))
+            if args.verb == "join":
+                return remote(args.host, ["join", args.repo], carried_lima(args.lima_tarball))
             return remote(args.host, ["hand-back"])
-        return lend(args.repo, args.lima_tarball) if args.verb == "lend" else hand_back()
+        return join(args.repo, args.lima_tarball) if args.verb == "join" else hand_back()
     except (Refused, OSError, ValueError) as error:
-        print(f"lend: refused: {error}", file=sys.stderr)
+        print(f"fleet-mac: refused: {error}", file=sys.stderr)
         return 1
 
 

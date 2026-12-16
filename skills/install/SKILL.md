@@ -357,10 +357,10 @@ Nothing is put in the home of the login that runs it, and no GitHub login or che
 from any machine that reaches the Mac over ssh as an admin there:
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/steering/host/darwin/lend.py" --host <admin@mac> lend <owner/name>
+python3 "${CLAUDE_PLUGIN_ROOT}/steering/host/darwin/fleet_mac.py" --host <admin@mac> join <owner/name>
 ```
 
-On the Mac itself it is `sudo python3 …/lend.py lend <owner/name>`. It makes `_2mw2lt`, proves that
+On the Mac itself it is `sudo python3 …/fleet_mac.py join <owner/name>`. It makes `_2mw2lt`, proves that
 user cannot enter that login's home, installs uv, Python, the Claude CLI and the plugin into
 its home, runs the machine-only install as that user, and writes the boot job. It then lays the CI kit
 as root, dormant until CI is turned on at the console: its own user `_2mw2lt_cihost`, a
@@ -383,7 +383,7 @@ names). Every other stop is the ordinary install's.
 To hand the machine back:
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/steering/host/darwin/lend.py" --host <admin@mac> hand-back
+python3 "${CLAUDE_PLUGIN_ROOT}/steering/host/darwin/fleet_mac.py" --host <admin@mac> hand-back
 ```
 
 It asks the platform to take the machine back now, waits while its sessions retire and its

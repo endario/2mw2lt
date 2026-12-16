@@ -77,6 +77,26 @@ def send(req: urllib.request.Request, timeout: float):
     return open_direct(req, timeout)
 
 
+STATUS_REFUSALS = {"another-user", "user-unread"}
+
+
+def status_refused(e: Exception) -> str | None:
+    """What the machine agent said refusing its /status, where it did: it answers only the user it runs
+    as, and says which of its two reasons held, never whose the connection was. None for any other
+    failure, which the caller reads as it always has."""
+    if not isinstance(e, urllib.error.HTTPError) or e.code != 403:
+        return None
+    try:
+        said = json.loads(e.read() or b"{}")
+    except (ValueError, OSError):
+        return None
+    if not isinstance(said, dict) or said.get("why") not in STATUS_REFUSALS:
+        return None
+    if said["why"] == "another-user":
+        return "it answers only the user it runs as, and this is another; run this as that user"
+    return "it could not read which user holds this connection; its log says why"
+
+
 def agent_credential_failed(e: Exception) -> Exception:
     """The failure to raise for a credential an agent path could not present, in the incumbent's
     two shapes: the console refusing this machine's enrolment (revoked, bound elsewhere) is a

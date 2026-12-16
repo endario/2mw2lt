@@ -75,7 +75,7 @@ def verdict(payload: dict) -> str | None:
     if asks is None or not isinstance(session, str) or not session:
         return None
     ws = connect.required_workspace_root(connect.project_dir(), timeout=2.0)  # bound: leave time inside the ten-second hook budget
-    # Only a record naming this session: the clients' lone-record fallback would lend a stranger the seat.
+    # Only a record naming this session: the clients' lone-record fallback would give a stranger the seat.
     if connect.minted_name(connect.records(ws), session) is None:
         return None
     was = signal.signal(signal.SIGALRM, _late)

@@ -18,7 +18,7 @@
                                         strands; --door admits only to the workspace that door
                                         names, never another or a new one
     install.py --machine-only <owner>/<repo> [invite-code] [--team <id>] [--login <login>] [--door <door>]
-                                        install this login as a lent machine's service user
+                                        install this login as a fleet machine's service user
                                         (doc 209): no GitHub login and no checkout are read; an
                                         empty served root under this home names the repository,
                                         and every launch runs sandboxed
@@ -117,7 +117,7 @@ class Stop(SystemExit):
 
 
 _at = ""  # the step last shown, which a stop names
-_service = False  # this run installs a lent machine's service user, which has no browser (doc 209)
+_service = False  # this run installs a fleet machine's service user, which has no browser (doc 209)
 _at_line = time.monotonic()  # when the previous line was said, which a slow step's line names
 
 
@@ -1156,6 +1156,8 @@ def agent_answers(port: int, root: Path) -> bool:
         with door_mod.send(req, 3) as r:
             served = json.loads(r.read() or b"{}").get("workspaces")
     except urllib.error.HTTPError as e:
+        if refused := door_mod.status_refused(e):
+            raise Stop(f"the agent on 127.0.0.1:{port} refused to say which workspaces it serves: {refused}") from None
         raise Stop(f"127.0.0.1:{port} answered {e.code} to /status, which this machine's 2mw2lt agent "
                    f"does not; stop what holds the port, then run install again") from None
     except urllib.error.URLError as e:
@@ -1175,7 +1177,7 @@ def agent_answers(port: int, root: Path) -> bool:
 
 
 def _gui_domain_missing() -> tuple[bool, str]:
-    """Whether a lent machine's service user (this run's `_service`) has no GUI domain, with what to
+    """Whether a fleet machine's service user (this run's `_service`) has no GUI domain, with what to
     add to a refusal when the print gave no answer. An SMAppService agent lives only in a login's GUI
     session, and a service user has no login, so launchctl answers every print under its missing
     domain with an error that is not 112/113. Any other install may be a login that is only logged
@@ -1257,12 +1259,18 @@ def machine_port() -> int:
 def live_sessions(port: int, root: Path) -> list[str] | None:
     """The session names the agent on `port` holds or asserts reach for at `root`, or None where no
     agent answers: the sessions moving the served root away from `root` would strand, as the agent
-    that serves them knows them (#10535). A port nothing listens on strands nothing."""
+    that serves them knows them (#10535). A port nothing listens on strands nothing. An agent that
+    refuses to say is a stop, before anything is moved: what it would strand is not known."""
     try:
         req = urllib.request.Request(f"http://127.0.0.1:{port}/status")
         with door_mod.send(req, 3) as r:
             served = json.loads(r.read() or b"{}").get("served")
-    except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, ConnectionError,
+    except urllib.error.HTTPError as e:
+        if refused := door_mod.status_refused(e):
+            raise Stop(f"the agent on 127.0.0.1:{port} refused to say which sessions are live at {root}: {refused}; "
+                       "nothing was moved") from None
+        return None
+    except (urllib.error.URLError, TimeoutError, ConnectionError,
             http.client.HTTPException, ValueError, AttributeError, OSError):
         return None
     one = served.get(str(root)) if isinstance(served, dict) else None
@@ -1750,7 +1758,7 @@ def login_home() -> Path:
 
 
 def machine_only_refusal() -> str | None:
-    """Why this login cannot be installed as a lent machine's service user (doc 209 §4.1–4.3), or
+    """Why this login cannot be installed as a fleet machine's service user (doc 209 §4.1–4.3), or
     None. Everything the install writes goes under `HOME`, so a `HOME` that is not this login's own
     would put it in another person's home: `sudo -u` keeps the caller's on some machines."""
     if platform.system() != "Darwin":
@@ -1974,7 +1982,7 @@ def _record_added(home: Path, **added: bool) -> None:
 
 def service_plugin(home: Path) -> None:
     """The service user's own Claude home loads the 2mw2lt plugin: each token launcher's home
-    shares it from there, and nobody runs /2mw2lt:install inside Claude on a lent machine."""
+    shares it from there, and nobody runs /2mw2lt:install inside Claude on a fleet machine."""
     claude_home = home / ".claude"
     if plugin_loads(claude_home):
         say("plugin", f"{PLUGIN} ({claude_home})")
@@ -2025,7 +2033,7 @@ def install(root: Path | None, codex: bool = False, team: str | None = None,
             gh_account: str | None = None, invite: str | None = None, login: str | None = None,
             machine: str | None = None, move_root: bool = False, door_named: str | None = None,
             tracks: bool = False) -> int:
-    """`machine`, an `owner/name`, installs this login as a lent machine's service user (doc 209)
+    """`machine`, an `owner/name`, installs this login as a fleet machine's service user (doc 209)
     in place of a checkout at `root`: the served root is made here, and no GitHub login is read.
     The login was only ever the sign-in's hint and the registry's pin for a full host's sessions;
     the machine is admitted on the console sign-in its approver gives, as any machine is."""
@@ -2053,7 +2061,7 @@ def install(root: Path | None, codex: bool = False, team: str | None = None,
     refuse_stranding(root, repo, move_root)
     name = None if machine is not None else github_account(root, repo, gh_account, optional=True)
     # The approval page shows a service user as one (device-code.ts SERVICE_MARK), so its approver
-    # knows a lent machine is asking, not a person's own login.
+    # knows a fleet machine is asking, not a person's own login.
     label = f"{socket.gethostname().split('.')[0]} as {getpass.getuser()}" + (" (service user)" if machine is not None else "")
     bound = checkout_binding.id_at(root)
     # A door the cut left no route for, `/w/<alias>` in the checkout's `.env`, opens nothing, so
@@ -2186,7 +2194,7 @@ def install(root: Path | None, codex: bool = False, team: str | None = None,
     port = ensure_agent(root, authority, door)
     say("agent", f"serving {authority} on 127.0.0.1:{port}")
     if machine is not None:
-        # A lent machine drafts no lanes: they are the repository's, from a checkout of it.
+        # A fleet machine drafts no lanes: they are the repository's, from a checkout of it.
         print(json.dumps({"workspace": authority, "door": door, "port": port, "root": str(root)}))
         return 0
     if left:

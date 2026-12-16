@@ -1,7 +1,7 @@
 """The one HTTP client every door and console request goes out on: direct, following no redirect,
 sending no `Connection: close`, trusting the roots this Python can find, and naming the client. It
 has no import side effects and imports nothing of the repository, so a script run as root from a
-bare stage (steering/host/darwin/lend.py) carries it as it is."""
+bare stage (steering/host/darwin/fleet_mac.py) carries it as it is."""
 from __future__ import annotations
 
 import http.client

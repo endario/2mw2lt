@@ -172,7 +172,7 @@ def main(argv: list[str], stdin) -> int:  # noqa: ARG001 — no caller hands a b
 
     if word == "access":
         # The claims word asks coordination what the seat's authority stands at now, on the carrier,
-        # as the exchange the other words use asks it: a grant, or what its starter lends it.
+        # as the exchange the other words use asks it: a grant, or what it inherits from its starter.
         answer = call(base, None, "POST", "/delegation/claims", carrier=token, basis="inherited")
         classes, reach = answer.get("classes") or [], answer.get("reach") or ""
         what = "the seat's authority, given by who started it" if answer.get("basis") == "inherited" else "the seat's grant"

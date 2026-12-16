@@ -234,7 +234,7 @@ def submit(held: dict, file: Path) -> int:
         session_routes.seat_generation(held["session"], held["token"])
     print(f"command id {key}", file=sys.stderr)
     try:
-        answer = session_routes.lent(held["session"], held["token"], send) if path.endswith("/plans") else send(0)
+        answer = session_routes.seat_or_steward(held["session"], held["token"], send) if path.endswith("/plans") else send(0)
     except session_routes.Unsent as e:
         print(refusal.retry(str(e)))
         print(f"the answer was lost: submit {file} again, which sends the same body under the same key", file=sys.stderr)

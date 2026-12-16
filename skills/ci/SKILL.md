@@ -42,8 +42,9 @@ gh api "orgs/<owner>/installations" --jq '.installations[]|select(.app_slug=="2m
 | `ci-host-vm-small` | Under a size's pool (`scale-set:2mw2lt-8g`, `scale-set:2mw2lt-4c-8g`): the machine gives no VM that large. Raise its `ci.linux.memory_max` where it can hold one |
 | `ci-host-cpus-few` | Under a size's pool (`scale-set:2mw2lt-8c-16g`): the machine gives no VM that many CPUs. Raise its `ci.linux.cpus_max` where it can hold one |
 | `ci-host-not-own` | Under an `-own` pool: the machine is not the team's alone. Another owner recorded it, holds an open grant on it or logs in to it, or a member enrolled it |
+| `ci-host-not-fast` | Under a `-fast` pool: the machine holds no speed reading that makes it fast, as the `-fast` row reads it |
 | `ci-layer-fetching` | The machine is fetching the workspace's layer |
-| `ci-not-lent` | The machine hosts CI no more |
+| `ci-not-hosted` | The machine hosts CI no more |
 | `host-unapproved` | A member enrolled it; the team's owner approves it in the console |
 | `kit-missing`, `kit-access-denied`, `kit-unreachable` | Its CI kit; the machine's page in the console names the command |
 | `host-disk-low` | Its disk is near full |
@@ -104,6 +105,12 @@ step before the next:
    ~_2mw2lt/.local/share/2mw2lt-agent/current/bin/linux-amd64/2mw2lt ci-setup _2mw2lt
    systemctl restart user@$(id -u _2mw2lt).service
    ```
+
+   A machine that reaches the internet only through a proxy on its own loopback names that relay here,
+   `ci-setup --relay <user>@127.0.0.1:<port> _2mw2lt`: the relay runs as a system user of its own on a
+   privileged port, and the kit's firewall lets the kit reach it on that port
+   (documentation/ci/team-mac-runners/loopback-relay.md). It is named at this install alone; changing it
+   later is a removal and a fresh install.
 6. **Turn it on.** These are the host's settings, set by the team's owner in the console or by the brain
    (the brain skill's host settings): `ci.slots`, `ci.linux.cpus` and `ci.linux.memory` to what the machine holds beside its
    other work, then `ci.kinds` to `linux`. To keep it for CI alone, set `capacity.max_workers` and
@@ -149,6 +156,8 @@ size instead, alone, from a fixed table:
 | `2mw2lt-8g` | at least 8 GiB, the machine's CPUs | its `ci.linux.memory` or `ci.linux.memory_max` reaches 8 |
 | `2mw2lt-4c-8g`, `2mw2lt-8c-16g` | exactly 4 CPUs and 8 GiB, or 8 and 16 | its `ci.linux.cpus` or `ci.linux.cpus_max` reaches the CPUs, and its memory the GiB |
 | `2mw2lt-4c-8g-own`, `2mw2lt-8c-16g-own` | as the size | as the size, and the machine is the team's alone. A job holding a write token names one of these |
+| `2mw2lt-4c-8g-x64`, `2mw2lt-4c-8g-arm64`, `2mw2lt-8c-16g-x64`, `2mw2lt-8c-16g-arm64` | as the size, on that processor | as the size, and the machine is of that processor |
+| `2mw2lt-4c-8g-fast`, `2mw2lt-8c-16g-fast` | as the size | as the size, and its speed reading is under two weeks old, its single-thread rate at least four fifths of the best the team's hosts read and its disk at least a quarter as quick as the best |
 
 Written beside other labels, a size matches nothing and waits. No workspace's labels may name a
 `2mw2lt-` label but `2mw2lt-linux`, nor a hosted or fixed runner's label (`ubuntu-latest`, `pool-ci`,

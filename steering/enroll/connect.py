@@ -622,6 +622,10 @@ RETRIES = 1        # #1690: one refused connection is not "no agent," it may be 
 RETRY_PAUSE = 0.5  # seconds, giving a restarting listener a moment to answer again
 
 
+class StatusRefused(Exception):
+    """The agent answered and refused its /status, saying why: not silence, and no reason to arm."""
+
+
 def serving(port: str, timeout: float = 2.0) -> list[str] | None:
     """The workspaces the agent on this port says it serves: their paths, `[]` when it answers
     without naming one, and None when nothing answered on any attempt. An agent serving several
@@ -647,7 +651,9 @@ def serving(port: str, timeout: float = 2.0) -> list[str] | None:
             if not isinstance(served, list):
                 served = [said.get("workspace")]
             return [str(w) for w in served if w]
-        except Exception:
+        except Exception as e:
+            if refused := door.status_refused(e):
+                raise StatusRefused(refused) from None
             if attempt < RETRIES:
                 time.sleep(RETRY_PAUSE)
                 continue
@@ -672,7 +678,11 @@ def agent_says(port: str, workspace: Path, session: str, silent_ok: bool = False
     # from is the advice that sent one looking in the workspace record it was overriding.
     whence = (" from STEERING_AGENT_PORT" if os.environ.get("STEERING_AGENT_PORT") == port
               else f", recorded by {workspace}")
-    served = serving(port)
+    try:
+        served = serving(port)
+    except StatusRefused as e:
+        # An agent answered and refused: waiting it out would never change its answer.
+        return None, f"the agent on 127.0.0.1:{port}{whence} refused to say which workspaces it serves: {e}"
     if served is None:
         if silent_ok:
             return port, (f"127.0.0.1:{port}{whence} did not answer; arming anyway: the hold "

@@ -1369,6 +1369,9 @@ if typing.TYPE_CHECKING:
         "answered": "typing.NotRequired[str]",
         "steps": "typing.NotRequired[list[RehomeStep] | None]",
         "undo": "typing.NotRequired[str]",
+        "sandboxed": "typing.NotRequired[bool]",
+        "check": "typing.NotRequired[str]",
+        "token_paced_until": "typing.NotRequired[str]",
     })
 
     # RehomeEditor is a conversation's hand-over to VS Code: the folder it resumes in, its title and id as
@@ -3822,7 +3825,7 @@ if typing.TYPE_CHECKING:
     # (lent-to-the-team.md §3.3). ci-host fetches a promoted layer it
     # lacks, keeps a previous one it already holds, and deletes any layer the frame does not name once no
     # VM boots from it. Each frame is the whole set, sent when the agent holds and whenever a promotion or
-    # the host's lending changes it. A host fetching a promoted layer and holding no previous one ready is
+    # the CI the host runs changes it. A host fetching a promoted layer and holding no previous one ready is
     # placed no runner for that workspace (ci-layer-fetching on its reading), so no registration is made
     # and refused. It goes only to an agent that holds with accepts=ci-layers, since an older one would
     # hand an unknown kind on to its sessions. It carries no secret: the link to a zip is pulled on
@@ -3844,7 +3847,7 @@ if typing.TYPE_CHECKING:
 
     # CILayerLinkRequest is the agent's pull of a link to a promoted layer's zip, on its uplink, for ci-host
     # to fetch or resume with: the artifact and digest a ci-layers frame named. The door answers it only for
-    # a layer a workspace of the team promotes, to a machine whose host lends the team its Linux CI.
+    # a layer a workspace of the team promotes, to a machine whose host runs the team's Linux CI.
     CILayerLinkRequest = typing.TypedDict("CILayerLinkRequest", {
         "uplink": "str",
         "artifact": "int",
@@ -3912,7 +3915,7 @@ if typing.TYPE_CHECKING:
         "state": "str",
     })
 
-    # CILedger is each lent Mac's CI ledger (documentation/ci/runner-one-click/ledger.md): what its runners
+    # CILedger is each Mac CI host's ledger (documentation/ci/runner-one-click/ledger.md): what its runners
     # ran, how long the jobs that passed took beside the same jobs on the server, and why each failure
     # failed. Since is where the medians, placement and failures begin; the counts are of the last day
     # and the last seven. Base is the server's figures for the parts the Macs ran.
@@ -4007,11 +4010,11 @@ if typing.TYPE_CHECKING:
         "hosts": "typing.NotRequired[list[CIHostDTO] | None]",
     })
 
-    # CIHostDTO is one host lending a scale set's class, linked or not, or one that lends it no more and
+    # CIHostDTO is one host running a scale set's class, linked or not, or one that runs it no more and
     # whose runners ran the set's jobs (documentation/ci/runner-one-click/design.md §1.3):
     # Host is its host place, as the machines read names it; Refused is the check that passes its next
-    # runner over, absent while it has room — agent-unlinked for a lending host whose agent is not linked,
-    # ci-not-lent for one kept only for its recent jobs; Slots and Live are its ci.slots and the runners
+    # runner over, absent while it has room — agent-unlinked for a CI host whose agent is not linked,
+    # ci-not-hosted for one kept only for its recent jobs; Slots and Live are its ci.slots and the runners
     # not ended on it, another team's as its last reading named them; Recent is the last jobs runners placed on it ran, newest first; State is its
     # liveness as the machines read folds it, Since when it was last heard while it is not online, absent
     # where it was not read.
@@ -4025,7 +4028,7 @@ if typing.TYPE_CHECKING:
         "state": "typing.NotRequired[MachineState | None]",
     })
 
-    # CICapacityDTO is a pool's runners busy of those seen, and for a scale set the slots its lent hosts
+    # CICapacityDTO is a pool's runners busy of those seen, and for a scale set the slots its CI hosts
     # would admit now (placed plus admissible).
     CICapacityDTO = typing.TypedDict("CICapacityDTO", {
         "busy": "int",
@@ -4033,7 +4036,7 @@ if typing.TYPE_CHECKING:
         "slots": "typing.NotRequired[int | None]",
     })
 
-    # CIRunnerDTO is one runner, or for a scale set one runner coordination placed on a lent host.
+    # CIRunnerDTO is one runner, or for a scale set one runner coordination placed on a CI host.
     # Presence is busy (a job row runs on it), idle (a registered runner with no running job: Last says
     # since when), or a placed runner's state as coordination's ledger holds it — starting, ready or busy.
     # Host is the machine's name where coordination knows it, for display; HostPlace is a placed runner's
@@ -6182,7 +6185,7 @@ if typing.TYPE_CHECKING:
     # MachineTakenBack is what a take-back did: the placement it moved, leaving while the machine's work
     # here drains and left once its credentials here are revoked, and how much work it waits on. CIJobs
     # is the part of that work that is the leaving logins' CI runners still holding room. CIReset is what
-    # the take-back does to the host's Lent for CI, no other team holding the host: CIResetDone for a left
+    # the take-back does to whether the host runs CI, no other team holding the host: CIResetDone for a left
     # that ended it, a replay's left saying nothing, and CIResetEnds for a leaving machine whose left will.
     MachineTakenBack = typing.TypedDict("MachineTakenBack", {
         "machine": "str",
@@ -6328,6 +6331,7 @@ if typing.TYPE_CHECKING:
         "action": "MachineAction",
         "deadline": "str",
         "report_source_stop": "typing.NotRequired[bool]",
+        "report_sandbox": "typing.NotRequired[bool]",
         "source_branch": "typing.NotRequired[BranchBody | None]",
     })
 
@@ -6338,6 +6342,7 @@ if typing.TYPE_CHECKING:
         "action": "MachineAction",
         "deadline": "str",
         "report_source_stop": "typing.NotRequired[bool]",
+        "report_sandbox": "typing.NotRequired[bool]",
         "source_branch": "typing.NotRequired[BranchBody | None]",
         "blob": "str",
     })
@@ -6350,6 +6355,7 @@ if typing.TYPE_CHECKING:
         "action": "MachineAction",
         "deadline": "str",
         "report_source_stop": "typing.NotRequired[bool]",
+        "report_sandbox": "typing.NotRequired[bool]",
         "source_branch": "typing.NotRequired[BranchBody | None]",
     })
 
@@ -6361,6 +6367,7 @@ if typing.TYPE_CHECKING:
         "action": "MachineAction",
         "deadline": "str",
         "report_source_stop": "typing.NotRequired[bool]",
+        "report_sandbox": "typing.NotRequired[bool]",
         "source_branch": "typing.NotRequired[BranchBody | None]",
         "blob": "str",
     })
@@ -6375,6 +6382,8 @@ if typing.TYPE_CHECKING:
         "cwd": "typing.NotRequired[str]",
         "compacted": "typing.NotRequired[bool]",
         "source_stopped": "typing.NotRequired[bool]",
+        "sandboxed": "typing.NotRequired[bool]",
+        "check": "typing.NotRequired[str]",
         "standing": "typing.NotRequired[AccountSpend | None]",
         "consents": "typing.NotRequired[list[RehomeConsent] | None]",
     })
@@ -8872,7 +8881,7 @@ if typing.TYPE_CHECKING:
         "inheritance": "str",
     })
 
-    # InheritanceAnswer is what withholding or restoring a seat's inheritance did: withheld, lent, or
+    # InheritanceAnswer is what withholding or restoring a seat's inheritance did: withheld, inherited, or
     # unchanged where it already stood so.
     InheritanceAnswer = typing.TypedDict("InheritanceAnswer", {
         "status": "str",

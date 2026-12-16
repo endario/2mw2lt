@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The darwin service account: one hidden, login-disabled macOS user with its own group and a private
-home, proved unable to enter another login's home. The CI runner's provisioner and the lent machine's
+home, proved unable to enter another login's home. The CI runner's provisioner and the fleet Mac's
 both make theirs here (doc 209 §4.1)."""
 from __future__ import annotations
 

@@ -1264,16 +1264,16 @@ def seat_generation(session: str, token: str) -> int:
     return int(seat["generation"])
 
 
-# A goal's steward is lent these card verbs on what its stewardship covers (doc 198 §3): a scope
+# A goal's steward is granted these card verbs on what its stewardship covers (doc 198 §3): a scope
 # only when born part of a goal (#8121).
 STEWARD_CARD_VERBS = ("retier", "scope")
-# Go's refusal of a session that steers nothing covering what it acts on: the refusal each lent
+# Go's refusal of a session that steers nothing covering what it acts on: the refusal each granted
 # operation keeps for a session holding neither the seat nor a stewardship.
 _NOT_STEWARD = frozenset({"seat-not-holder", "executor-required", "seat-required"})
 
 
-def lent(session: str, token: str, send):
-    """`send(generation)` for a verb doc 198 lends a goal's steward. The holder sends it at the
+def seat_or_steward(session: str, token: str, send):
+    """`send(generation)` for a verb doc 198 grants a goal's steward. The holder sends it at the
     generation it holds; any other session sends it at 0 for Go to judge its stewardship, and Go's
     refusal of one that steers nothing is raised as `NotSeated`, as the seat check would have."""
     try:
@@ -1307,7 +1307,7 @@ def relay(session: str, token: str, to: str, epoch: int | None, text: str, key: 
             raise Refused(404, "session-not-enrolled", "to",
                           title=f"No session named {to} is enrolled in this workspace. Relay to a name the roster shows.")
     directive = str(uuid.UUID(_own_key("relay.directive", session, key)))
-    answer = lent(session, token, lambda generation: issue_directive(session, token, directive, to, epoch, generation, text, checkpoint))
+    answer = seat_or_steward(session, token, lambda generation: issue_directive(session, token, directive, to, epoch, generation, text, checkpoint))
     # A steward's directive to a busy session waits behind the one it holds (doc 198 D6).
     if answer.get("status") == "queued":
         return f"queued: {answer.get('id', directive)} for {to}@{epoch}, behind the directive it holds"
@@ -1372,7 +1372,7 @@ def seat_launch(session: str, token: str, body: dict, key: str) -> str:
     """The holder, or a goal's steward by floor for its goal's cards, asks capacity for a worker
     (`POST /launches`), keyed by the line's own key so a rerun after a lost answer is answered from
     the first. Raises `NotSeated`, `Refused` or `Unsent`."""
-    answer = lent(session, token, lambda _: write("/launches", body, key, SESSION_CARRIER, token))
+    answer = seat_or_steward(session, token, lambda _: write("/launches", body, key, SESSION_CARRIER, token))
     account = answer.get("account")
     harness = f" {body['harness']}" if body.get("harness") else ""
     on = ""
@@ -1470,7 +1470,7 @@ def seat_action(session: str, token: str, body: dict, key: str) -> str:
     (`POST /actions`), keyed by the line's own key so a rerun after a lost answer is answered from
     the first. A goal's steward wakes, parks, retires and interrupts the sessions its launches started. Raises
     `NotSeated`, `Refused` or `Unsent`."""
-    answer = lent(session, token, lambda _: write("/actions", body, key, SESSION_CARRIER, token))
+    answer = seat_or_steward(session, token, lambda _: write("/actions", body, key, SESSION_CARRIER, token))
     doing = {"wake": "waking", "control": "controlling", "retire": "retiring", "rehome": "rehoming", "park": "parking", "interrupt": "interrupting", "answer": "responding"}[body["kind"]]
     value = f" {body['value']}" if body.get("value") else ""
     # A retire whose machine's credential no longer reaches the workspace is ended by the seat's
@@ -1484,7 +1484,7 @@ def seat_keep(session: str, token: str, verb: str, body: dict, key: str) -> str:
     keep (`.../unkeep`), under its own session and keyed by the line's own key, so a rerun after a
     lost answer is answered from the first. A goal's steward keeps the sessions its launches started.
     Raises `NotSeated`, `Refused` or `Unsent`."""
-    answer = lent(session, token, lambda _: write(f"/sessions/{session}/{verb}", body, key, SESSION_CARRIER, token))
+    answer = seat_or_steward(session, token, lambda _: write(f"/sessions/{session}/{verb}", body, key, SESSION_CARRIER, token))
     if verb == "unkeep":
         return f"unkept: {answer['session']}, kept for {answer['reason']}"
     return f"kept: {answer['session']} until {answer['until']} because {answer['reason']}"
@@ -1585,7 +1585,7 @@ def series_floor(session: str, token: str, kind: str, repo: str, at: int | str, 
     is answered from the first. Answers what the floor reached. Raises `NotSeated`, `Refused` or
     `Unsent`."""
     body = {"kind": kind, "repo": repo, "floor": floor, "why": reason, **({"pr": at} if kind == "review" else {"branch": at})}
-    answer = lent(session, token, lambda _: write("/gates/floors", body, _own_key("gate.floor", session, key), SESSION_CARRIER, token))
+    answer = seat_or_steward(session, token, lambda _: write("/gates/floors", body, _own_key("gate.floor", session, key), SESSION_CARRIER, token))
     series = f"review {repo}#{at}" if kind == "review" else f"critic {repo} {at}"
     return f"floored: {series} at {floor}; {answer.get('reach', '')}".rstrip("; ")
 
@@ -1732,7 +1732,7 @@ def seat_card(session: str, token: str, verb: str, fact: dict, repo: str, key: s
             if by.get("kind") != "steward":
                 return f"declared: card {fact['card']}, by {by.get('kind', 'unknown')} {by.get('session', '')}".rstrip()
     elif verb in STEWARD_CARD_VERBS and verb != "scope":
-        lent(session, token, send)
+        seat_or_steward(session, token, send)
     else:
         seat_generation(session, token)
         send(0)
