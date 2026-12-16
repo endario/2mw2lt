@@ -39,7 +39,9 @@ gh api "orgs/<owner>/installations" --jq '.installations[]|select(.app_slug=="2m
 |---|---|
 | `ci-slot-busy`, `ci-host-busy`, `ci-host-memory` | The machine is full now. Jobs wait for it; nothing to fix |
 | `ci-host-arch` | The workspace has layers, and none for this machine's processor: one is promoted for each (`ci.linux.layer`, and `ci.linux.layer.x86_64` beside it) |
-| `ci-host-vm-small` | Under a rung's pool (`scale-set:2mw2lt-8g`): the machine gives no VM that large. Raise its `ci.linux.memory_max` where it can hold one |
+| `ci-host-vm-small` | Under a size's pool (`scale-set:2mw2lt-8g`, `scale-set:2mw2lt-4c-8g`): the machine gives no VM that large. Raise its `ci.linux.memory_max` where it can hold one |
+| `ci-host-cpus-few` | Under a size's pool (`scale-set:2mw2lt-8c-16g`): the machine gives no VM that many CPUs. Raise its `ci.linux.cpus_max` where it can hold one |
+| `ci-host-not-own` | Under an `-own` pool: the machine is not the team's alone. Another owner recorded it, holds an open grant on it or logs in to it, or a member enrolled it |
 | `ci-layer-fetching` | The machine is fetching the workspace's layer |
 | `ci-not-lent` | The machine hosts CI no more |
 | `host-unapproved` | A member enrolled it; the team's owner approves it in the console |
@@ -63,7 +65,10 @@ shared: the other team's jobs and this one's wait for the same slots.
 **A new Linux server:** Ubuntu 24.04 on x86_64 with `/dev/kvm`. As root there, over ssh, checking each
 step before the next:
 
-1. **Packages:** `apt-get install -y qemu-system-x86 qemu-utils xfsprogs git`.
+1. **Packages:** `apt-get install -y qemu-system-x86 qemu-utils xfsprogs nftables git`. nftables loads
+   the kit's firewall, which keeps a job's VM off this server's loopback; a server whose `network.proxy`
+   listens on its own loopback hosts no per-job VMs yet (#13767): ci-host's pulls and its VMs' proxy are
+   fenced with them.
 2. **The volume the VMs live on**, XFS so that a VM's disk is a clone and not a copy. Each job it runs
    at once may fill 40 GiB. Allow 50, which leaves room for the base image, layers and the free-disk floor. Give it a disk of its own, or a file where the machine has none to spare:
 
@@ -115,29 +120,40 @@ for each served root, and last the login, the mount with its `fstab` line and th
 
 On a branch, as a pull request:
 
-1. `runs-on: ubuntu-latest` becomes `runs-on: [self-hosted, Linux, lent]`, or the labels step 1 read.
+1. `runs-on: ubuntu-latest` becomes `runs-on: [self-hosted, Linux, 2mw2lt-linux]`, or the labels step 1 read.
+   A workflow that asks for `lent`, the label `2mw2lt-linux` replaces, moves to it; a workspace that set its
+   own `ci.labels.linux` adds `2mw2lt-linux` to it first, so no job waits with no set to take it.
    A job that needs one processor asks for `runs-on: 2mw2lt-x64` or `runs-on: 2mw2lt-arm64`, with no other
    label beside it, and waits for a machine of that kind. Name one only where
    the job needs it: any other job takes whichever machine is free.
    Leave releases, deploys and anything holding a production secret where they are.
 2. Keep the setup steps; they work as on GitHub's runners, `sudo apt-get install` included. A team whose
-   CI hosts are both Macs and x86 servers runs a job that asks for `lent` on either processor, so a step
+   CI hosts are both Macs and x86 servers runs a job that asks for `2mw2lt-linux` on either processor, so a step
    that downloads a binary picks it by `uname -m`.
 3. Where a job runs actionlint, name the labels you use in `.github/actionlint.yaml`:
 
    ```yaml
    self-hosted-runner:
-     labels: [lent, 2mw2lt-x64, 2mw2lt-arm64]
+     labels: [2mw2lt-linux, 2mw2lt-x64, 2mw2lt-arm64]
    ```
 4. A timer on someone's machine becomes a workflow with `on: schedule`. Turn the timer off only once a
    scheduled run has passed.
 5. Secrets the tests need become the repository's Actions secrets. They are test-only: no deploy token
    and no production key.
 
-A job has the CPUs and memory of `ci.linux.cpus` and `ci.linux.memory`. One killed for memory names a
-rung instead, alone: `runs-on: 2mw2lt-8g` runs it in a VM of at least 8 GiB, on a machine whose
-`ci.linux.memory` or `ci.linux.memory_max` reaches 8. Written beside other labels it matches nothing and
-waits. Split one that starts many services at once into a matrix. Docker images stay in the cache between jobs; containers, volumes
+A job has the CPUs and memory of `ci.linux.cpus` and `ci.linux.memory`. One that needs more names a
+size instead, alone, from a fixed table:
+
+| `runs-on` | The VM | A machine serves it when |
+|---|---|---|
+| `2mw2lt-8g` | at least 8 GiB, the machine's CPUs | its `ci.linux.memory` or `ci.linux.memory_max` reaches 8 |
+| `2mw2lt-4c-8g`, `2mw2lt-8c-16g` | exactly 4 CPUs and 8 GiB, or 8 and 16 | its `ci.linux.cpus` or `ci.linux.cpus_max` reaches the CPUs, and its memory the GiB |
+| `2mw2lt-4c-8g-own`, `2mw2lt-8c-16g-own` | as the size | as the size, and the machine is the team's alone. A job holding a write token names one of these |
+
+Written beside other labels, a size matches nothing and waits. No workspace's labels may name a
+`2mw2lt-` label but `2mw2lt-linux`, nor a hosted or fixed runner's label (`ubuntu-latest`, `pool-ci`,
+`ci-host` and the like). No fixed runner may carry a `2mw2lt-` label either
+(documentation/ci/team-mac-runners/the-ladder.md). Split one that starts many services at once into a matrix. Docker images stay in the cache between jobs; containers, volumes
 and networks do not.
 
 ## 4. Prove it

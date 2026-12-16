@@ -2473,6 +2473,12 @@ def uninstall(root: Path, machine: bool = False) -> int:
         spool.write_atomic(p, json.dumps({"root": str(root.resolve()), "door": "", "priors": held,
                                           "unresolved": unresolved}), mode=0o600)
     _remove_local(root, bound, None)
+    if resolved and owned:
+        # Only a root this machine's own records registered, and never while a door is unresolved.
+        _remove_served_root(root)
+    else:
+        _say_served_kept(root, "a door this machine was admitted at is unresolved" if not resolved
+                         else "no record of this machine's registers it")
     swept = True
     if machine:
         swept = unprovision_machine(Path.home())
@@ -2515,6 +2521,175 @@ def _remove_local(root: Path, bound: str | None, held: Path | None) -> None:
             say("machine", "this was the last workspace this machine's agent served; the job stays, "
                            "serving nothing and following no release — `install.py uninstall --machine` "
                            "takes it down")
+
+
+def _served_root_shaped(root: Path) -> Path | None:
+    """root resolved, where it stands as a served root does, at ~/served/<owner>/<name>; else None."""
+    try:
+        real = root.resolve(strict=True)
+        served = (Path.home() / "served").resolve(strict=True)
+    except (OSError, RuntimeError):
+        return None
+    return real if real.parent.parent == served else None
+
+
+def _say_served_kept(root: Path, why: str) -> None:
+    """Say a served root an uninstall does not judge is kept, and why: its registrations are gone with
+    this run, so no later uninstall takes it."""
+    if _served_root_shaped(root) is not None:
+        say("served", f"kept {root}: {why}; remove it by hand once nothing in it is wanted")
+
+
+def _remove_served_root(root: Path) -> None:
+    """A machine-only install's served root (served_root) is an empty repository install made under
+    ~/served/<owner>/<name>, which no session works in: once this machine's records have let it go, it
+    goes, and its owner's directory with it when that is left empty. Only one shaped as install makes
+    it is taken; one holding anything git or a person put there stays, said with what it holds. A
+    removal that fails is said, and costs the uninstall nothing else."""
+    if (real := _served_root_shaped(root)) is None:
+        return
+    if (holds := _served_root_holds(real)) is not None:
+        say("served", f"kept {root}: it holds {holds}")
+        return
+    try:
+        shutil.rmtree(real)
+    except OSError as e:
+        say("served", f"not removed: {root} ({e.strerror or e}); remove it by hand")
+        return
+    say("served", f"removed {root}, the empty served root install made")
+    try:
+        real.parent.rmdir()
+    except OSError:
+        pass  # another repository of the owner's is served here, or the directory holds something else
+
+
+# What `git init` and install leave in a served root's .git, by name: anything else is someone's. Config
+# is held to the keys and values git init and install write; the directories git init makes hold
+# nothing but git's own (its sample hooks, which never run, and install's exclude block). A sample hook
+# is judged by its name alone, so one a person edited goes with the root: git never runs it.
+SERVED_GIT_CONFIG = {
+    "core.repositoryformatversion": {"0"}, "core.bare": {"false"}, "core.logallrefupdates": {"true"},
+    "core.filemode": {"true", "false"}, "core.ignorecase": {"true", "false"}, "core.precomposeunicode": {"true", "false"},
+    "remote.origin.fetch": {"+refs/heads/*:refs/remotes/origin/*"},
+}
+SERVED_GIT_ANY = {"remote.origin.url", "user.name", "user.email"}
+
+
+def _served_git(root: Path, *args: str) -> str:
+    """git run on the served root alone: none of the caller's repository redirections (GIT_DIR and the
+    rest), no walk above it, no prompt and no optional lock. A failure raises OSError naming what git said."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.update(GIT_CEILING_DIRECTORIES=str(root.parent), GIT_TERMINAL_PROMPT="0", GIT_OPTIONAL_LOCKS="0")
+    try:
+        done = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, env=env,
+                              timeout=PROCESS_LOOKUP_TIMEOUT)
+    except subprocess.TimeoutExpired as e:
+        raise OSError(f"git {args[0]} gave no answer") from e
+    if done.returncode != 0:
+        raise OSError((done.stderr or done.stdout).strip() or f"git {args[0]} exited {done.returncode}")
+    return done.stdout
+
+
+def _served_git_holds(root: Path, git: Path) -> str | None:
+    """What the root's .git holds beyond git init's and install's, or None. Raises OSError for what
+    git or the filesystem cannot read."""
+    owner, name = root.parent.name, root.name
+    config: dict[str, list[str]] = {}
+    for line in _served_git(root, "config", "--local", "--list").splitlines():
+        key, _, value = line.partition("=")
+        config.setdefault(key, []).append(value)
+    # Never printed: an origin someone else set may carry a token in its userinfo.
+    if [o.lower() for o in config.get("remote.origin.url", [])] != [f"https://github.com/{owner}/{name}.git".lower()]:
+        return "an origin other than install's"
+    for key, values in config.items():
+        if key in SERVED_GIT_ANY and len(values) == 1:
+            continue
+        if key not in SERVED_GIT_CONFIG or len(values) != 1 or values[0] not in SERVED_GIT_CONFIG[key]:
+            return f"git config {key}"
+    counted = dict(line.split(": ", 1) for line in _served_git(root, "count-objects", "-v").splitlines() if ": " in line)
+    if counted.get("count") != "0" or counted.get("in-pack") != "0":
+        return "objects in git"
+    if _served_git(root, "for-each-ref").strip() or _served_git(root, "ls-files", "--stage").strip():
+        return "refs or staged files in git"
+
+    def files_under(d: Path) -> list[Path]:
+        return [p for p in sorted(d.rglob("*")) if not p.is_dir() or p.is_symlink()]
+
+    for entry in sorted(git.iterdir()):
+        n = entry.name
+        if entry.is_symlink():
+            return f".git/{n}"
+        if n == "HEAD":
+            if not re.fullmatch(r"ref: refs/heads/[^\s]+\n?", entry.read_text(errors="replace")):
+                return ".git/HEAD"
+        elif n == "config" or n == "index":
+            continue  # its keys judged above; an index with no entry, ls-files said
+        elif n == "description":
+            if not entry.read_text(errors="replace").startswith("Unnamed repository;"):
+                return ".git/description"
+        elif n in ("objects", "refs", "branches", "logs"):
+            if files_under(entry):
+                return f".git/{n}/{files_under(entry)[0].relative_to(entry)}"
+        elif n == "hooks":
+            if any(not p.name.endswith(".sample") for p in files_under(entry)):
+                return "a git hook"
+        elif n == "info":
+            for p in files_under(entry):
+                if p.name != "exclude" or p.parent != entry:
+                    return f".git/info/{p.relative_to(entry)}"
+                for line in p.read_text(errors="replace").splitlines():
+                    line = line.strip()
+                    if line and not line.startswith("#") and line.lstrip("/") not in LOCAL_FILES:
+                        return ".git/info/exclude"
+        else:
+            return f".git/{n}"
+    return None
+
+
+def _served_root_holds(root: Path) -> str | None:
+    """What a served root holds that install and the agent did not write, or None when it is as install
+    made it: its own repository, whose origin in its own config is the address served_root gave it
+    for its path, whose .git holds only what git init and install write (_served_git_holds); and
+    beside .git only an .env of blank lines and the agent's key-file record, the hooks' settings left
+    empty, their lock never written and an empty worktrees directory. Whatever cannot be read holds
+    something."""
+    git, claude = root / ".git", root / ".claude"
+    try:
+        if Path(_served_git(root, "rev-parse", "--absolute-git-dir").strip()).resolve() != git:
+            return "a repository other than its own"
+        if (held := _served_git_holds(root, git)) is not None:
+            return held
+    except (OSError, UnicodeDecodeError) as e:
+        return f"what git could not read: {getattr(e, 'strerror', None) or e}"
+
+    def wrote(path: Path) -> bool:
+        if path.is_symlink():
+            return False
+        if path in (git, claude):
+            return path.is_dir()
+        if path == root / ".env":
+            # What _remove_local leaves: the agent's key-file record, kept there so a root that stays is
+            # one 2mw2lt uninstall --machine keeps too (its judge reads that line as not install's).
+            return path.is_file() and all(not line.strip() or assigned(line)[0] == "STEERING_AGENT_KEY_FILE"
+                                          for line in path.read_text(errors="replace").splitlines())
+        if path == claude / "settings.local.json":
+            try:
+                return path.is_file() and not json.loads(path.read_text() or "{}")
+            except (ValueError, UnicodeDecodeError):
+                return False
+        if path == claude / ".settings.local.json.lock":
+            return path.is_file() and path.stat().st_size == 0
+        if path == claude / "worktrees":
+            return path.is_dir() and not any(path.iterdir())
+        return False
+
+    try:
+        for path in (*sorted(root.iterdir()), *(sorted(claude.iterdir()) if claude.is_dir() and not claude.is_symlink() else ())):
+            if not wrote(path):
+                return str(path.relative_to(root))
+    except OSError as e:
+        return f"what could not be read: {e.strerror or e}"
+    return None
 
 
 # A hang guard for `ps` and `pgrep`, never a speed bound: a lookup that times out is a gate run
