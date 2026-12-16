@@ -3872,8 +3872,9 @@ if typing.TYPE_CHECKING:
         "why": "str",
     })
 
-    # StreamCITeardown takes a class off the machine, or every class with none named: its idle runners
-    # stop, its VMs, layers, cache disks and work trees go, and busy runners finish first (design §2.13).
+    # StreamCITeardown takes a class off the machine, or every class with none named: ci-host stops every
+    # runner of it on the host, of every workspace and team, a job running among them, and its VMs, layers,
+    # cache disks and work trees go (design §2.13). It drains nothing.
     StreamCITeardown = typing.TypedDict("StreamCITeardown", {
         "kind": "str",
         "id": "str",
@@ -6499,11 +6500,13 @@ if typing.TYPE_CHECKING:
         "read_at": "str",
     })
 
-    # SandboxHeld is one image the machine keeps until it is disposed of: the launch it belonged to and
-    # the reason in the machine's words.
+    # SandboxHeld is one image the machine keeps until it is disposed of: the launch it belonged to, the
+    # reason in the machine's words, and the session that ran in it, whose the image is. An agent before
+    # the session, or one that never recorded it for the image, says none.
     SandboxHeld = typing.TypedDict("SandboxHeld", {
         "launch": "str",
         "why": "str",
+        "session": "typing.NotRequired[str]",
     })
 
     # SandboxTokenRequest asks for an App token reading a launch's repository on the machine's own

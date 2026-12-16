@@ -45,6 +45,7 @@ gh api "orgs/<owner>/installations" --jq '.installations[]|select(.app_slug=="2m
 | `ci-host-not-fast` | Under a `-fast` pool: the machine holds no speed reading that makes it fast, as the `-fast` row reads it |
 | `ci-layer-fetching` | The machine is fetching the workspace's layer |
 | `ci-not-hosted` | The machine hosts CI no more |
+| `ci-slots-none` | Its owner set `ci.slots` (CI jobs at once) to 0, so no new runner is placed on it. Nothing to fix; setting the count back resumes |
 | `host-unapproved` | A member enrolled it; the team's owner approves it in the console |
 | `kit-missing`, `kit-access-denied`, `kit-unreachable` | Its CI kit; the machine's page in the console names the command |
 | `host-disk-low` | Its disk is near full |
@@ -119,7 +120,15 @@ step before the next:
 Read step 1's last answer again until the machine stands there with no `refused`. It downloads the base
 image first.
 
-**To take it back:** set `ci.kinds` to `none`, let its jobs end, then
+**To pause it** for upkeep, set `ci.slots` to 0. No new runner is placed on it and the running jobs finish. The
+host reads draining, naming the runner it still runs, until the count is set back: no runner named means its jobs
+have ended. Set it back to resume. An idle runner already placed may still take
+a queued job. `ci.kinds` to `none` is not a pause: it ends a running job at once, its VM with it.
+
+**To take it back:** run `~/.local/share/2mw2lt-agent/current/bin/linux-<arch>/2mw2lt hand-back` as `_2mw2lt`, the login the agent runs as. It places no
+new runner, waits for the runners standing to end, and resets `ci.kinds` once the machine has left every workspace.
+A runner already standing idle may still take a queued job meanwhile (documentation/ci/runner-one-click/hand-back.md
+§3). Setting `ci.kinds` to `none` instead ends a running job at once, its VM with it. Then
 `/var/lib/2mw2lt-ci/bin/2mw2lt ci-setup --remove _2mw2lt` as root, `install.py uninstall ~/<owner>-<name>` as `_2mw2lt`
 for each served root, and last the login, the mount with its `fstab` line and the image.
 
