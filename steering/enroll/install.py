@@ -1576,6 +1576,21 @@ def ensure_agent(root: Path, authority: str, door: str) -> int:
     already name `door` in its `.env`: the agent serves a registered workspace only then."""
     port = machine_port()
     if agent_answers(port, root):
+        # A fleet machine already serving this workspace otherwise runs no installer again. Its
+        # tools are the installer's own first step, so when the JDK pin is absent the release's
+        # installer is still the repair: the product, never a hand-placed runtime.
+        # The release's own layout, host/ beside bin/, not this checkout's steering/host.
+        runtime = agentjob.root(Path.home()) / "current" / "host" / "runtime-tools.sh"
+        if _service and machine_jdk_missing(Path.home(), runtime):
+            fetched = release(door)
+            say("agent", "installing the machine's pinned JDK with its tools")
+            run_installer(fetched, root, door, port)
+            # The release's installer waits for its tools step and does not fail on it, so the pin
+            # is read again: a rejoin that left the machine Gradle-incapable says so.
+            if machine_jdk_missing(Path.home(), runtime):
+                raise Stop("the machine's pinned JDK is still absent or does not run after the release's tools "
+                           f"step; its log is under {log_directory()}. Run `install.py --machine-only` again "
+                           "once the download works, or ask the seat.")
         write_agent_port(root, str(port))
         return port
     # The job is written by the installer of the release it runs, not by this plugin's copy.
@@ -1777,6 +1792,25 @@ def machine_only_refusal() -> str | None:
         return (f"HOME is {Path.home()}, and this login's home is {own}; run it with that home "
                 "(`sudo -H -u <service user> …`), so nothing is written in another login's")
     return None
+
+
+def machine_jdk_missing(home: Path, runtime_tools: Path) -> bool:
+    """Whether the pinned JDK the agent's own tools step installs is absent or does not run under
+    `home`, judged by the runtime script of the release whose installer would repair it. A platform
+    the pin does not serve is not a reason to rerun the installer; a probe that cannot run is treated
+    as missing, so the installer is given the repair."""
+    env = {**os.environ,
+           "RUNTIME_TOOLS": str(runtime_tools),
+           "RUNTIME_TOOLS_HOME": str(home / ".local" / "share" / "2mw2lt-agent" / "tools")}
+    probe = ('. "$RUNTIME_TOOLS" || exit 1; '
+             'type jdk_pinned_here >/dev/null 2>&1 || exit 1; jdk_pinned_here || exit 0; '
+             'java="$RUNTIME_TOOLS_HOME/jdk-$JDK_VERSION/Contents/Home/bin/java"; '
+             '[ -x "$java" ] && "$java" -version >/dev/null 2>&1')
+    try:
+        done = subprocess.run(["/bin/bash", "-c", probe], env=env, capture_output=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return True
+    return done.returncode != 0
 
 
 def served_root(repo: str) -> Path:

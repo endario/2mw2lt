@@ -531,8 +531,8 @@ until they restore it, so a launch pinned to it is withdrawn `launch-account-rem
 or confirmed it in so many words: `POST /accounts/halt` or `/accounts/resume` with `words`, their
 words as you received them, and `channel`, where and when they gave them. It is recorded as the
 seat's act on their behalf, never as theirs. `labels` is `[{"member", "label"}]`: each member's own name for the account, the
-member written as `owner` is. `mode` is how the team spends it: `normal`;
-`conservative`, kept a little behind the pace of its longest window, normally the week, by the team's
+member written as `owner` is. `mode` is how the team spends it: `normal`, counted
+underspent up to the team's `placement.underspent_lead` (5% unless set) ahead of its pace; `conservative`, kept a little behind the pace of its longest window, normally the week, by the team's
 `placement.conservative_buffer` (5% unless set): when it falls further behind, placed before the rest of its tier except a burn or
 quota that cannot be spent in time, and held
 `excluded:ahead-of-pace` until the `until` its verdict names once it catches up; or `reserve`, ranked after the non-reserve accounts in its own tier, so it leads only
@@ -2103,7 +2103,7 @@ Who may act below the owner is `access` (`members.write`, `worker_forge`, a host
 which a grant names on its own line and which, at reach `grantor`, also issues and withdraws the
 team's invitations: `--post --json '{"github_id": <id>, "login": "<login>"}'` (or `'{"email": "<address>"}'`)
 to `/api/v1/teams/<team>/invitations`, and `--delete` to `/api/v1/teams/<team>/invitations/<id>`.
-An invitation admits a member and names no role. The rest stays the owner's: `retention.days` is `authority`
+An invitation admits a member and names no role. The rest stays the owner's: every `retention.*` key is `authority`
 and never delegable, and so are removing an owner's account, moving or removing the owner's role,
 and the delegation itself, granted and revoked in the console. A change outside the grant goes to the owner as an ask, naming the key,
 the place and the value.

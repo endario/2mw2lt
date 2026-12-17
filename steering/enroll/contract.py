@@ -755,8 +755,8 @@ if typing.TYPE_CHECKING:
         "group": "typing.NotRequired[str | None]",
     })
 
-    # UsageLinear is a window's linear projection at its reset, read where it is behind its pace (#10605)
-    # or has no projection of its own (#11014).
+    # UsageLinear is a window's linear projection at its reset, read where it is behind its pace (#10605),
+    # ahead of it within a Normal account's lead (#14026), or has no projection of its own (#11014).
     UsageLinear = typing.TypedDict("UsageLinear", {
         "at_reset": "float",
         "behind": "typing.NotRequired[bool]",
@@ -7365,6 +7365,7 @@ if typing.TYPE_CHECKING:
         "trigger": "typing.NotRequired[str]",
         "waste_at_near_peak": "typing.NotRequired[float | None]",
         "unspent": "typing.NotRequired[float | None]",
+        "behind": "typing.NotRequired[float | None]",
     })
 
     # PlacementPeak is a candidate's retained peak evidence as its placement reads answer it (#7503):
