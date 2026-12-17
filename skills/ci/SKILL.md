@@ -116,8 +116,10 @@ step before the next:
    later is a removal and a fresh install.
 6. **Turn it on.** These are the host's settings, set by the team's owner in the console or by the brain
    (the brain skill's host settings): `ci.slots`, `ci.linux.cpus` and `ci.linux.memory` to what the machine holds beside its
-   other work, then `ci.kinds` to `linux`. To keep it for CI alone, set `capacity.max_workers` and
-   `capacity.gate_host_limit` to 0 before that.
+   other work, then `ci.kinds` to `linux`. A host that is to serve CI alone sets `capacity.max_workers` and
+   `capacity.gate_host_limit` to 0 before that: with both at 0 and `ci.kinds` on, the machine is a CI-only
+   host, and the seat and the Fleet raise nothing about a worker's or a judge's missing sign-in there.
+   A host left taking workers or gate runs is no longer CI-only, and says what it cannot do as the machine it is.
 
 Read step 1's last answer again until the machine stands there with no `refused`. It downloads the base
 image first.

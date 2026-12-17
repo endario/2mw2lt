@@ -61,7 +61,7 @@ STALE = ("unknown, detached or stale token", "is not enrolled")
 # the same block every launch's brief carries, so no brief repeats them. Held one text with the
 # platform's copy by steering's onboarding guard.
 STANDING_RULES = """standing rules — every session, however started, works this way:
-- announce on the first branch claim: verb.py announce <session> as <account> on <branch> doing "<work>"
+- claim your branch once, which announces it: taking.py <session> branch, or, when you execute no card, verb.py announce <session> as <account> on <branch> doing "<work>"
 - open the work's pull request as a draft and keep it draft through every gate round
 - mark it ready only after the reviewer's ship it
 - run only the tests your change touches, by name (go test -run 'TestA|TestB' ./pkg/, one test file, one guard), never a whole package, a shard or the suite where you sit; once per passed head, after ship it and never per round, dispatch with ci.py run --shards … --chunks … the named parts that hold the guards your changed paths read, and have that run pass before the pull request is marked ready or merged, keeping on with the work while it runs (a change no guard reads owes none; if the pool cannot take it now, say so and merge on your spot-runs; where the repository has no pool, its CI is its own workflows, and ci.py run --workflow <file> starts one that takes a dispatch; a guard that no workflow runs is run as the repository's instructions say, and one your machine cannot run is asked of the seat with verb.py blocked <session> on access "<the guards and the command that runs them>")

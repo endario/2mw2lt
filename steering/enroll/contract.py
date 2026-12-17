@@ -9987,8 +9987,8 @@ if typing.TYPE_CHECKING:
     })
 
     # BoardDTO is what the card's state means beside every other card's and the forge's, folded at
-    # AsOf: the workspace feed's head in the same read. A source's observation publishes no feed entry
-    # before EL5, so the board can move while AsOf does not.
+    # AsOf: the workspace feed's head in the same read. A source's observation publishes no feed entry,
+    # so the board can move while AsOf does not.
     BoardDTO = typing.TypedDict("BoardDTO", {
         "as_of": "int",
         "deps": "list[DepDTO] | None",

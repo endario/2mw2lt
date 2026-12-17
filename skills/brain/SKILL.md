@@ -301,7 +301,7 @@ hear first — see [Read the blocked-on line, the ledger and escalations](#read-
   and evidence time. A manual burn uses the same kind, with `trigger: manual-burn`, vendor/account,
   start, effective end, current sessions, launches placed in the last hour and its idle places
   (`room`, `idle`): once at its start, and again each `signals.account_unspent.burn_again_minutes`
-  while the account has a place no work holds (#11413). An offer on a model ending within a day, with nothing run on it since it began, uses
+  while placement takes the account and it has a place no work holds (#11413). An offer on a model ending within a day, with nothing run on it since it began, uses
   the kind too, once per account/model/end, with `reason: offer-ending`, the model, its end and since
   when it went unused. An account whose metered windows are exhausted while it still serves free models
   with places left uses the kind too, once per account/exhaustion, with `reason: free-idle`, its free
@@ -444,8 +444,8 @@ is the platform's report, never the owner's word, and it is not news to pass on:
 with a status report to the owner. The next one comes when you have received this one. Active manual
 burns stand in `act_on` and capacity: the account, how long it has burned, its end, current sessions
 and launches placed in this workspace in the last hour. A `considered` answer settles a burn's
-`act_on` line for one period of `burn_again_minutes`; it asks again in the next while the account has
-an idle place. Capacity repeats the live burn throughout;
+`act_on` line for one period of `burn_again_minutes`; it asks again in the next while the account
+takes work and has an idle place. Capacity repeats the live burn throughout;
 stop or expiry removes it from subsequent snapshots.
 
 Answer each snapshot once you have reviewed it, by the `episode` it carries, with the plugin's
