@@ -15,6 +15,15 @@ TRIGGERS = {"manual", "auto"}  # what `PreCompact` says started it
 # candidate and says nothing about what the session is doing.
 WITNESSED = {"Present"}
 HEAD_BYTES = 480
+# The most of a shell command a permission dialog's observation carries (#13855): the seat allows one only
+# by writing it out whole (doc 212 §3), so it has more room than an excerpt. The door keeps a dialog's words
+# in 4000 characters, and this leaves the rest of them theirs.
+ASK_BYTES = 3500
+# A Bash call's arguments besides its command that leave what it runs unchanged: the seat's allow judges
+# the command alone (doc 212 §3), so a call carrying any other is not one the seat can allow.
+SEAT_INERT = frozenset({"command", "description", "timeout"})
+# The one tool whose call the seat may allow (decide.py), and so the one whose ask has ASK_BYTES' room.
+SHELL_TOOL = "Bash"
 _KEEP = ("prompt_id", "tool_use_id", "elicitation_id", "agent_id", "notification_type", "tool_name")
 # Claude's documented StopFailure error types; anything else is text and is not kept.
 ERROR_CLASSES = {"rate_limit", "overloaded", "authentication_failed", "oauth_org_not_allowed", "account_on_hold",
@@ -80,31 +89,59 @@ def _version(v: str) -> tuple[int, ...]:
         return ()
 
 
-def _cut(text: object) -> bool:
-    """Whether `head` leaves any of this behind: text longer than HEAD_BYTES, or text it cannot encode."""
+def _cut(text: object, bound: int = HEAD_BYTES) -> bool:
+    """Whether `head` leaves any of this behind: text longer than bound, or text it cannot encode."""
     if not isinstance(text, str):
         return False
     try:
-        return len(text.encode()) > HEAD_BYTES
+        return len(text.encode()) > bound
     except UnicodeEncodeError:
         return True
 
 
-def head(text: object) -> str | None:
-    """text whole when it fits HEAD_BYTES, else None: withheld, never cut (#12513). The rules that scan
+def head(text: object, bound: int = HEAD_BYTES) -> str | None:
+    """text whole when it fits bound, else None: withheld, never cut (#12513). The rules that scan
     it downstream match a credential whole, and a cut can end inside one, leaving its first characters
     past every rule. Text that cannot be encoded is withheld too, and the observation still stands."""
-    if not isinstance(text, str) or not text or _cut(text):
+    if not isinstance(text, str) or not text or _cut(text, bound):
         return None
     return text
 
 
-def ask(tool_name: object, tool_input: object) -> dict | None:
+def unscanned(o: dict, tool_input: object = None) -> dict:
+    """o as it may be spooled or sent where nothing is known to scan it: an ask past HEAD_BYTES gives way to
+    the call's own description, as one past its bound does, so the room a dialog's command has (ASK_BYTES) is
+    only ever a scanned one's."""
+    if not _cut(o.get("ask_head")):
+        return o
+    said = head(tool_input.get("description")) if isinstance(tool_input, dict) else None
+    return {**{k: v for k, v in o.items() if k != "ask_head"}, **({"ask_head": said} if said else {}), "ask_truncated": True}
+
+
+def _shell_ask(command: str, tool_input: dict) -> dict:
+    """A dialog's shell command (#13855): whole up to ASK_BYTES, with its length, which tells the door a
+    copy an older agent cut from the command itself. Past the bound the ask is the
+    command's own description, under `truncated`: an agent scans the fields it knows, so the description
+    travels in one of them rather than in a field of its own that an older agent would relay unscanned.
+    `beside` says the call sets more than SEAT_INERT, never what: an argument's name is text too."""
+    whole = head(command, ASK_BYTES)
+    out = {"ask": whole} if whole else {"ask": head(tool_input.get("description")), "truncated": True}
+    if not set(tool_input) <= SEAT_INERT:
+        out["beside"] = True
+    try:
+        out["bytes"] = len(command.encode())
+    except UnicodeEncodeError:
+        pass
+    return out
+
+
+def ask(tool_name: object, tool_input: object, dialog: bool = False) -> dict | None:
     """What a person is being asked, from the tool input the hook delivered (#812).
 
     `{ask, options?, truncated?}`, kept apart rather than composed into a line: a console
     drawing this in a narrow column elides the command and keeps the tool, and a question's
     options are a list there and a count elsewhere — neither is recoverable from prose.
+    A `dialog`'s shell command is `_shell_ask`'s.
     """
     if not isinstance(tool_input, dict):
         return None
@@ -126,6 +163,8 @@ def ask(tool_name: object, tool_input: object) -> dict | None:
     for k in ASK_KEYS:
         v = tool_input.get(k)
         if isinstance(v, str) and v:
+            if dialog and tool_name == SHELL_TOOL and k == "command":
+                return _shell_ask(v, tool_input)
             return {"ask": head(v), **({"truncated": True} if _cut(v) else {})}
     return None
 
@@ -180,12 +219,13 @@ def observe(hook: dict, occurrence: str, observed_at: str, source_version: str, 
         if r:
             o["denied_reason"] = r
     if event in ("PermissionRequest", "PermissionDenied") or (event == "PreToolUse" and hook.get("tool_name") == "AskUserQuestion"):
-        a = ask(hook.get("tool_name"), hook.get("tool_input"))
+        a = ask(hook.get("tool_name"), hook.get("tool_input"), event == "PermissionRequest")
         if a:
             # The version is the floor this record needs, not the adapter's own: a rollout
             # parks what a sink cannot read, and an observation carrying no ask is still v4.
             o["v"] = 5
-            for field, k in (("ask_head", "ask"), ("ask_options", "options"), ("ask_truncated", "truncated")):
+            for field, k in (("ask_head", "ask"), ("ask_options", "options"), ("ask_truncated", "truncated"),
+                             ("ask_bytes", "bytes"), ("ask_beside", "beside")):
                 if a.get(k):
                     o[field] = a[k]
     # An ask whose "always allow" the desk may offer: the suggestions' shape is the one a deciding
@@ -195,6 +235,9 @@ def observe(hook: dict, occurrence: str, observed_at: str, source_version: str, 
         # The digest of the call's input, which the agent holds the ask to: a deciding hook that
         # names another call is never handed its decision (#10840). A digest, never the input.
         o["ask_input"] = input_digest(hook)
+    if event == "PermissionRequest" and hook.get("permission_mode") == "bypassPermissions":
+        # The session's own word, which earns it only a deny (doc 212 §3.2), never an allow (§7).
+        o["ask_bypassed"] = True
     if event == "PermissionRequest" and always_rules(hook.get("permission_suggestions")):
         o["ask_always"] = True
     return o

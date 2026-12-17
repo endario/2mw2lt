@@ -72,7 +72,9 @@ step before the next:
    listens on its own loopback hosts no per-job VMs yet (#13767): ci-host's pulls and its VMs' proxy are
    fenced with them.
 2. **The volume the VMs live on**, XFS so that a VM's disk is a clone and not a copy. Each job it runs
-   at once may fill 40 GiB. Allow 50, which leaves room for the base image, layers and the free-disk floor. Give it a disk of its own, or a file where the machine has none to spare:
+   at once is charged 40 GiB, its VM's disk and cache disk at full size, a running job's in full beside
+   what its VM has already written, and placement keeps 5 % of the volume free (`host-disk-low`). Allow
+   60 GiB a job and 40 more for the base image and layers: 100 GiB for one, 160 for two. Give it a disk of its own, or a file where the machine has none to spare:
 
    ```bash
    fallocate -l <size>G /var/lib/2mw2lt-ci.img && mkfs.xfs -m reflink=1 /var/lib/2mw2lt-ci.img

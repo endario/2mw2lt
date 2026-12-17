@@ -1372,6 +1372,7 @@ if typing.TYPE_CHECKING:
         "sandboxed": "typing.NotRequired[bool]",
         "check": "typing.NotRequired[str]",
         "token_paced_until": "typing.NotRequired[str]",
+        "left": "typing.NotRequired[list[str] | None]",
     })
 
     # RehomeEditor is a conversation's hand-over to VS Code: the folder it resumes in, its title and id as
@@ -1428,8 +1429,8 @@ if typing.TYPE_CHECKING:
     })
 
     # AnswerSettlement is a machine's reading of how the dialog a desk answer it delivered settled, as
-    # its harness showed it: who won (the person, the answer's own console user, or undetermined with
-    # Why), when the hook event that settled it was observed, and the process it was read in, as the
+    # its harness showed it: who won (the person, the answer's own console user, expired where the harness's
+    # own wait ran out, or undetermined with Why), when what settled it was observed, and the process it was read in, as the
     # answer's frame pinned it.
     AnswerSettlement = typing.TypedDict("AnswerSettlement", {
         "answer": "str",
@@ -2235,6 +2236,7 @@ if typing.TYPE_CHECKING:
         "interrupt": "typing.NotRequired[bool]",
         "answers": "typing.NotRequired[dict[str, str]]",
         "choose": "typing.NotRequired[list[str] | None]",
+        "hook_only": "typing.NotRequired[bool]",
         "always": "typing.NotRequired[bool]",
         "command": "typing.NotRequired[str]",
     })
@@ -2310,6 +2312,7 @@ if typing.TYPE_CHECKING:
         "interrupt": "typing.NotRequired[bool]",
         "answers": "typing.NotRequired[dict[str, str]]",
         "choose": "typing.NotRequired[list[str] | None]",
+        "hook_only": "typing.NotRequired[bool]",
         "always": "typing.NotRequired[bool]",
         "command": "typing.NotRequired[str]",
     })
@@ -2393,6 +2396,7 @@ if typing.TYPE_CHECKING:
         "interrupt": "typing.NotRequired[bool]",
         "answers": "typing.NotRequired[dict[str, str]]",
         "choose": "typing.NotRequired[list[str] | None]",
+        "hook_only": "typing.NotRequired[bool]",
         "always": "typing.NotRequired[bool]",
         "command": "typing.NotRequired[str]",
     })
@@ -2451,6 +2455,7 @@ if typing.TYPE_CHECKING:
         "interrupt": "typing.NotRequired[bool]",
         "answers": "typing.NotRequired[dict[str, str]]",
         "choose": "typing.NotRequired[list[str] | None]",
+        "hook_only": "typing.NotRequired[bool]",
         "always": "typing.NotRequired[bool]",
         "command": "typing.NotRequired[str]",
     })
@@ -2509,6 +2514,7 @@ if typing.TYPE_CHECKING:
         "interrupt": "typing.NotRequired[bool]",
         "answers": "typing.NotRequired[dict[str, str]]",
         "choose": "typing.NotRequired[list[str] | None]",
+        "hook_only": "typing.NotRequired[bool]",
         "always": "typing.NotRequired[bool]",
         "command": "typing.NotRequired[str]",
     })
@@ -2567,6 +2573,7 @@ if typing.TYPE_CHECKING:
         "interrupt": "typing.NotRequired[bool]",
         "answers": "typing.NotRequired[dict[str, str]]",
         "choose": "typing.NotRequired[list[str] | None]",
+        "hook_only": "typing.NotRequired[bool]",
         "always": "typing.NotRequired[bool]",
         "command": "typing.NotRequired[str]",
     })
@@ -2625,6 +2632,7 @@ if typing.TYPE_CHECKING:
         "interrupt": "typing.NotRequired[bool]",
         "answers": "typing.NotRequired[dict[str, str]]",
         "choose": "typing.NotRequired[list[str] | None]",
+        "hook_only": "typing.NotRequired[bool]",
         "always": "typing.NotRequired[bool]",
         "command": "typing.NotRequired[str]",
     })
@@ -2683,6 +2691,7 @@ if typing.TYPE_CHECKING:
         "interrupt": "typing.NotRequired[bool]",
         "answers": "typing.NotRequired[dict[str, str]]",
         "choose": "typing.NotRequired[list[str] | None]",
+        "hook_only": "typing.NotRequired[bool]",
         "always": "typing.NotRequired[bool]",
         "command": "typing.NotRequired[str]",
     })
@@ -2985,6 +2994,7 @@ if typing.TYPE_CHECKING:
         "return": "typing.NotRequired[NeedReturn | None]",
         "origin": "typing.NotRequired[NeedOrigin | None]",
         "closes": "typing.NotRequired[list[NeedCloseDTO] | None]",
+        "moves": "typing.NotRequired[str]",
     })
 
     NeedOrigin = typing.TypedDict("NeedOrigin", {
@@ -3058,10 +3068,13 @@ if typing.TYPE_CHECKING:
     # RulingMove is what a member did with a ruling after it was made, oldest first: `acknowledge`,
     # `correct` with the words they corrected it with, `reopen` of a row the seat closed, or, of a
     # standing grant, `confirm` or `withdraw` with their reason. Only a member makes any, named by their GitHub login, null until Go holds one.
+    # Channel is where they made it: `desk`, or `app` from the phone or the Mac app; absent from a move
+    # recorded before it was kept.
     RulingMove = typing.TypedDict("RulingMove", {
         "kind": "str",
         "login": "str | None",
         "text": "typing.NotRequired[str]",
+        "channel": "typing.NotRequired[str]",
         "at": "str",
     })
 
@@ -3822,7 +3835,7 @@ if typing.TYPE_CHECKING:
     # StreamCILayers tells the machine the layers it keeps (linux-layer.md §3.4): Layers are the link's own
     # workspace's, the promoted one and the one before it, and Team the same of every other workspace of the
     # team, which the agent keeps where ci-host's bound leaves room, the first named first
-    # (lent-to-the-team.md §3.3). ci-host fetches a promoted layer it
+    # (ci-host-serves-the-team.md §3.3). ci-host fetches a promoted layer it
     # lacks, keeps a previous one it already holds, and deletes any layer the frame does not name once no
     # VM boots from it. Each frame is the whole set, sent when the agent holds and whenever a promotion or
     # the CI the host runs changes it. A host fetching a promoted layer and holding no previous one ready is
@@ -4448,6 +4461,7 @@ if typing.TYPE_CHECKING:
 
     GatePriorRound = typing.TypedDict("GatePriorRound", {
         "round": "int",
+        "sha": "str",
         "verdict": "str",
         "findings": "list[GatePriorFinding] | None",
     })
@@ -5372,6 +5386,20 @@ if typing.TYPE_CHECKING:
         "measures": "InterventionMeasures",
     })
 
+    # JoinBody is the body of POST /sessions/{session}/joins: the code a waiting install printed, which
+    # the person behind the session is asked to approve on their phone.
+    JoinBody = typing.TypedDict("JoinBody", {
+        "code": "str",
+    })
+
+    # JoinAnswer is a join's answer: the prompt, when it lapses, and how many of the person's phones a push
+    # was queued for. None has been delivered yet, and an open prompt also shows in the app when it opens.
+    JoinAnswer = typing.TypedDict("JoinAnswer", {
+        "prompt": "str",
+        "expires_at": "str",
+        "phones": "int",
+    })
+
     # KeepBody is the seat keeping a session idle on purpose, because it expects work in that
     # session's territory soon: why, and until when, as an RFC 3339 time or a duration from now ("45m",
     # "2h"). A keep has no ceiling; a long one is the brain's call, seen with its reason.
@@ -6001,6 +6029,7 @@ if typing.TYPE_CHECKING:
         "checkout": "FleetCheckout | None",
         "offers": "typing.NotRequired[list[FleetOffer] | None]",
         "no_account": "typing.NotRequired[list[FleetNoAccount] | None]",
+        "unused_homes": "typing.NotRequired[list[FleetNoAccount] | None]",
         "unlaunchable": "typing.NotRequired[list[FleetUnlaunchable] | None]",
         "unmet": "typing.NotRequired[list[FleetUnmet] | None]",
         "key_fingerprint": "typing.NotRequired[str | None]",
@@ -6333,6 +6362,7 @@ if typing.TYPE_CHECKING:
         "deadline": "str",
         "report_source_stop": "typing.NotRequired[bool]",
         "report_sandbox": "typing.NotRequired[bool]",
+        "report_left": "typing.NotRequired[bool]",
         "source_branch": "typing.NotRequired[BranchBody | None]",
     })
 
@@ -6344,6 +6374,7 @@ if typing.TYPE_CHECKING:
         "deadline": "str",
         "report_source_stop": "typing.NotRequired[bool]",
         "report_sandbox": "typing.NotRequired[bool]",
+        "report_left": "typing.NotRequired[bool]",
         "source_branch": "typing.NotRequired[BranchBody | None]",
         "blob": "str",
     })
@@ -6357,6 +6388,7 @@ if typing.TYPE_CHECKING:
         "deadline": "str",
         "report_source_stop": "typing.NotRequired[bool]",
         "report_sandbox": "typing.NotRequired[bool]",
+        "report_left": "typing.NotRequired[bool]",
         "source_branch": "typing.NotRequired[BranchBody | None]",
     })
 
@@ -6369,6 +6401,7 @@ if typing.TYPE_CHECKING:
         "deadline": "str",
         "report_source_stop": "typing.NotRequired[bool]",
         "report_sandbox": "typing.NotRequired[bool]",
+        "report_left": "typing.NotRequired[bool]",
         "source_branch": "typing.NotRequired[BranchBody | None]",
         "blob": "str",
     })
@@ -6387,6 +6420,7 @@ if typing.TYPE_CHECKING:
         "check": "typing.NotRequired[str]",
         "standing": "typing.NotRequired[AccountSpend | None]",
         "consents": "typing.NotRequired[list[RehomeConsent] | None]",
+        "left": "typing.NotRequired[list[str] | None]",
     })
 
     # RehomeConsent is one prompt a start answered ahead: Claude Code's account-move dialog, a folder
@@ -6519,7 +6553,9 @@ if typing.TYPE_CHECKING:
     # whose token reads that repository alone, minted on its own installation (#11130, task 7). A rehome
     # (Scope is rehome) is the one scope that writes: Session names the sandboxed session a cross-machine
     # rehome is moving out, and Rehome the action whose export hop this machine holds delivered, so the
-    # agent can push the session's unpublished work as that rehome's rescue branch (#13766).
+    # agent can push the session's unpublished work as that rehome's rescue branch (#13766). A clone naming a
+    # Session and its Rehome in place of a Launch is for the session that rehome brings here: it reads the
+    # session's launch's repository while this machine holds the rehome's preflight or receive hop delivered.
     SandboxTokenRequest = typing.TypedDict("SandboxTokenRequest", {
         "uplink": "str",
         "scope": "str",
@@ -10817,6 +10853,26 @@ if typing.TYPE_CHECKING:
         "team": "PlatformTeamRead",
     })
 
+    # TeamLimitBody sets how many teams may stand before a new team's sign-up waits (#13917).
+    TeamLimitBody = typing.TypedDict("TeamLimitBody", {
+        "limit": "int",
+    })
+
+    # TeamLimitRead is the limit as it stands and the teams that count against it, every team not retired.
+    # By and At are who set the limit and when, null while it is serve's own.
+    TeamLimitRead = typing.TypedDict("TeamLimitRead", {
+        "limit": "int",
+        "teams": "int",
+        "by": "str | None",
+        "at": "str | None",
+    })
+
+    # TeamLimitAnswer answers an operator's change: "set", or "unchanged" when that limit already stood.
+    TeamLimitAnswer = typing.TypedDict("TeamLimitAnswer", {
+        "status": "str",
+        "replayed": "bool",
+    })
+
     # PlatformSeatAnswer answers the platform seat's write of the platform's ladder: "rated" when it applied,
     # "unchanged" when it changed no row, and "held" when it waits for the owner's nod, with the need that
     # asks for it.
@@ -10967,11 +11023,14 @@ if typing.TYPE_CHECKING:
     # which keys nothing and composes with nothing across machines. Vendor names the vendor whose
     # endpoint the cause is, when it is a vendor's probe that withheld the launcher, else it is empty.
     # Login is "expired" when the launcher's home was signed in and its login has run out, else empty.
+    # Slot is the home's label, as the accounts report places its sign-in, where the launcher's status
+    # answered that the home is signed out; an agent that does not say it leaves it empty (#13923).
     LauncherNoAccount = typing.TypedDict("LauncherNoAccount", {
         "launcher": "str",
         "cause": "str",
         "vendor": "typing.NotRequired[str]",
         "login": "typing.NotRequired[str]",
+        "slot": "typing.NotRequired[str]",
     })
 
     # HarnessUnlaunchable is a harness its machine cannot start now, with the first step it lacks
@@ -11013,6 +11072,8 @@ ROUTES = frozenset({
     "GET /api/v1/platform/registry/gold",
     "GET /api/v1/platform/team",
     "POST /api/v1/platform/team",
+    "GET /api/v1/platform/team-limit",
+    "POST /api/v1/platform/team-limit",
     "POST /api/v1/team-authorizations",
     "POST /api/v1/teams",
     "GET /api/v1/teams/{team}/billing",
@@ -11290,6 +11351,7 @@ ROUTES = frozenset({
     "POST /{team}/{workspace}/api/v1/sessions/{session}/files",
     "POST /{team}/{workspace}/api/v1/sessions/{session}/forge-token",
     "GET /{team}/{workspace}/api/v1/sessions/{session}/history",
+    "POST /{team}/{workspace}/api/v1/sessions/{session}/joins",
     "POST /{team}/{workspace}/api/v1/sessions/{session}/keep",
     "GET /{team}/{workspace}/api/v1/sessions/{session}/live",
     "POST /{team}/{workspace}/api/v1/sessions/{session}/peak-overrides",

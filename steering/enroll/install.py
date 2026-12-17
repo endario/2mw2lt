@@ -366,7 +366,10 @@ def sign_in(console: str, scope: str, invite: str | None = None, login: str | No
             named: bool = False) -> str:
     """A console session from a device grant, held in memory for this run only. `scope` is what
     the /device page shows the person this grant does."""
-    status, got = call("POST", f"{console}/api/auth/device/code?handoff=1",
+    # Which account the sign-in is held to, for an approval that never opens the page: an invitation
+    # decides it in the browser alone, so a run carrying one says nothing here.
+    held = "" if invite else f"&login={login}&named=1" if login and named else "&named=0"
+    status, got = call("POST", f"{console}/api/auth/device/code?handoff=1{held}",
                        {"client_id": CLIENT, "scope": scope})
     if status != 200 or "device_code" not in got:
         raise Stop(f"the console would not start a sign-in ({status}): {got}")
@@ -405,6 +408,8 @@ def sign_in(console: str, scope: str, invite: str | None = None, login: str | No
         # Opened by hand, the page still carries the invitation and the login, never the proof.
         say("", f"(nothing opened: {why}; open {page}{'#' + carried[1:] if carried else ''} in your own browser"
                 + (f", signed in to GitHub as {who}" if who else "") + "; waiting…)")
+        if got.get("phone_approval"):
+            say("", "or ask your 2mw2lt session to run `verb.py join` with this code, and approve it on your phone")
     else:
         say("", f"(opened in your browser; sign in to GitHub as {who}; waiting…)" if who else "(opened in your browser; waiting…)")
     start = told = time.monotonic()
@@ -911,7 +916,9 @@ def go_created(console: str, path: str, body: dict, token: str, what: str) -> di
             say("", f"the platform is at its {code.removesuffix('-reached')}; waiting to {what} ({elapsed(time.monotonic() - start)})")
             sleep(POLL * 6)
             continue
-        raise Stop(f"coordination would not {what} ({status}): {code}")
+        # Its sentence says what to do next; the code and the detail are what an operator looks up.
+        said = "".join(f". {str(got[part]).rstrip('.')}" for part in ("title", "detail") if got.get(part))
+        raise Stop(f"coordination would not {what} ({status}): {code}{said}")
 
 
 def create_workspace(console: str, token: str, team: str, repo: str) -> dict:

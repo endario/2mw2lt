@@ -118,8 +118,8 @@ def on_boxes(picked: dict) -> tuple[dict, list[str]]:
     bound (BOX_SLOW_CHUNKS). Every other part goes to the boxes, whose set carries
     ci-box and no host runner does, so none of its jobs takes a runner the release waits for
     (documentation/ci/14 §5), and the release leaves such a run alone. Serve's fence is the hosted
-    runner's and goes as it was asked; the Relay contract's jobs take pool-ci, a runner a release
-    waits for, so it joins the held."""
+    runner's and goes as it was asked; its pair and the Relay contract's jobs take 2mw2lt-4c-8g-own, the
+    rung a release's parts wait for, so they join the held."""
     kept, held = dict(picked), []
     asked = [n for n in picked.get("shards", "").split(",") if n]
     if "mac" in asked:
@@ -133,6 +133,8 @@ def on_boxes(picked: dict) -> tuple[dict, list[str]]:
     if picked.get("conformance") == "true":
         kept["conformance"] = "false"
         held.append("the conformance")
+    if picked.get("systemd") == "true":
+        held.append("serve's pair")  # the workflow leaves it out of a run on the boxes
     if picked.get("relay") == "true":
         kept.pop("relay", None)
         held.append("the Relay contract")
@@ -424,7 +426,7 @@ def parse_run(argv: list[str]) -> dict | str:
     nightly's and a release's, never a dispatch's, whose parts it names (documentation/ci/14).
     `--merge-scope` takes no other part flag: it asks the merge tier's own table what the change
     reads, and the dispatch is whatever that names. `--systemd` runs serve's fence on a real systemd
-    on GitHub's hosted runner, the one guard no runner of ours can run (documentation/ci/29).
+    on GitHub's hosted runner, and its pair on our CI hosts (documentation/ci/29).
     `--workflow` names a workflow file of the repository's own, and each `--input` one of its inputs."""
     SCOPE_ONLY = "--merge-scope names its own parts: give it no other part flag"
     OWN_ONLY = "--workflow runs a workflow of the repository's own: beside it goes only --input <name>=<value>"
@@ -498,7 +500,7 @@ def dispatch_inputs(picked: dict, at: str, session: str, known: tuple[list[str],
     if picked.get("conformance") == "true":
         named.append("conformance")
     if picked.get("systemd") == "true":
-        inputs["systemd"], named = "true", named + ["serve's fence on a real systemd"]
+        inputs["systemd"], named = "true", named + ["serve's fence and pair on a real systemd"]
     if picked.get("checks") == "true":
         inputs["checks"], named = "true", named + ["the checks on its merge with main"]
     if picked.get("relay") == "true":

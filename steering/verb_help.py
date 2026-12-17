@@ -298,6 +298,7 @@ TOOLS = {
         {"topic": "wait-at", "usage": "wait <session> [--card <id>] for at <YYYY-MM-DDTHH:MMZ> [recheck <seconds>] [--retry=<id>], for the card named, the pull request's, or the one card held", "example": "verb wait violet --card 0123456789abcdef01234567 for at 2026-10-17T09:00Z"},
         {"topic": "wait-cancel", "usage": "wait <session> cancel <wait id>, which ends one of its own open waits [--retry=<id>]", "example": "verb wait violet cancel 323d6c8a-2be5-4685-b088-df6e5fdfbe9f"},
         {"topic": "done", "usage": "done <session> [--card <id>] <what> [--retry=<id>]", "example": "verb done violet help"},
+        {"topic": "join", "usage": "join <session> <code> [--retry=<id>], which asks your person's phone to approve the install that printed the code", "example": "verb join violet ABCD-WXYZ"},
         {"topic": "recommend", "usage": "recommend <session> <what> [--retry=<id>]", "example": "verb recommend violet approve"},
         {"topic": "ask", "usage": "ask <session> <question> [--retry=<id>]", "example": "verb ask violet should-we-deploy"},
         {"topic": "ask-json", "usage": "ask <session> json <object> [--retry=<id>]", "example": "verb ask violet json '{\"question\":\"deploy?\"}'"},

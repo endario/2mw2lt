@@ -149,8 +149,8 @@ the branch's worktree:
 After `ship it`, never rebase. To bring the branch up to date, merge `origin/main` into the passed
 head, resolve any conflicts inside that merge commit, push, and carry. Your own commits after the
 pass carry too, on your word, and the carry's status names them as unreviewed: keep them to the
-round's own fixes, and commission a round for anything else. One carry takes them on one side of
-one merge of `main`, so carry after each merge. A head refused `serial-not-served` takes another
+round's own fixes, and commission a round for anything else. One carry takes them on both
+sides of up to eight merges of `main`. A head refused `serial-not-served` takes another
 round. Where a merge adapted the passed change beyond its conflicts,
 `review <pr number> --resolution` commissions that round on the adaptation alone: its reviewer reads
 only what the head changes beyond Git's replay of the pass, and a floor the series asked for steps

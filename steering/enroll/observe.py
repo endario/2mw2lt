@@ -305,6 +305,13 @@ def main() -> int:
             o["runtime_id"] = rid
     except Exception:
         pass  # no runtime: admitted, unattributed
+    seated = brain_route("observe")
+    # What the spool holds leaves on whatever agent this machine runs, so a command past an excerpt's bound
+    # goes in only once that agent says it scans one (#13855). The door itself, and a caged brain's route,
+    # whose agent is not asked, take the narrow one.
+    narrow = supervision.unscanned(o, hook.get("tool_input"))
+    if narrow is not o and (seated is not None or not relay_scans(ws, o, deadline - time.monotonic() - 1.0)):
+        o = narrow
     # A sandboxed launch's cage is denied the spool (#10265): its observation goes to its agent on
     # the launch's bearer, which spools it once it is this launch's own, and never to the door.
     launch = bearer_file.launched()
@@ -320,7 +327,6 @@ def main() -> int:
     if left < 0.2:
         record("observe", f"{'not sent' if launch else 'admitted'}, no time left to send ({left:.2f}s of {BUDGET})", ws)
         return finish()  # admitted, the sweep delivers it; a launch's had no spool to wait in
-    seated = brain_route("observe")
     notice = None
     # This machine's agent relays an enrolled session's observation to the door on its warm
     # pooled connection (#7491): the hook stops paying startup, DNS, TCP and a fresh TLS handshake
@@ -345,7 +351,7 @@ def main() -> int:
     elif launch:
         record("observe", "no agent took a sandboxed launch's observation, which reaches only its agent", ws)
     else:
-        notice = door_send(seated, ws, o, path, deadline - time.monotonic())
+        notice = door_send(seated, ws, narrow, path, deadline - time.monotonic())
     # A turn that runs long reaches no Stop, so its tool calls carry the reading (#1159).
     left = deadline - time.monotonic()
     if source == "claude" and o["event"] == "PostToolUse" and left > 0.3:
@@ -372,6 +378,23 @@ AGENT_HELD = "agent-relay-held"
 # carries reaches the session's next hook of the same event, so a tool call costs no door round
 # trip.
 ANSWERED_IN_TURN = ("UserPromptSubmit",)
+
+
+def relay_scans(ws: Path, o: dict, left: float) -> bool:
+    """Whether this machine's agent says it scans an ask as long as o's before sending it (observeScans). The
+    plugin and the agent update on their own, so one that does not answer, or has no such route, is taken for
+    one that relays the spool as it is."""
+    try:
+        # bound: the hook's budget; a miss withholds the command, which its length and description stand for
+        req = local_workspace.agent_request(ws, "/steering/observe/scans", None, timeout=1.0)
+        if req is None or left <= 0:
+            return False
+        with send(req, timeout=min(1.0, left)) as r:
+            most = json.loads(r.read()).get("ask_bytes")
+        return isinstance(most, int) and len(o["ask_head"].encode()) <= most
+    except Exception as e:
+        record("observe", f"a command past an excerpt's bound is withheld: the agent did not say it scans one: {failure(e)}", ws)
+        return False
 
 
 def agent_send(ws: Path, o: dict, left: float):

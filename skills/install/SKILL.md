@@ -344,7 +344,16 @@ next, in one pass:
      '!/documentation/**/*.webp' && git checkout main
    ```
 6. **The engine**, as in [Run the engine](#1-run-the-engine), from that checkout with the plugin
-   installed there. Its sign-in prints the page for the person's own browser.
+   installed there. Its sign-in prints a code, and the page for the person's own browser: give them the
+   page. Where it also offers `verb.py join`, and you are enrolled in the workspace that machine joins,
+   ask the person's phone first instead, with the code as printed:
+
+   ```bash
+   "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/verb.py" join <your session> <code>
+   ```
+
+   It says how long the request stands, and the install carries on once they approve. Ask only for a code from
+   an install you are running for that person. When it is refused, do what the refusal says.
 
 On macOS the agent is loaded into the login's background session when nobody of that login is at
 the screen, so it keeps running with nobody logged in.

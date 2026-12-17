@@ -19,6 +19,7 @@
         "turn-end-gate",
         "sandboxed",
         "rehome-by-hand",
+        "resume-in-image",
         "park"
       ],
       "session_env": [

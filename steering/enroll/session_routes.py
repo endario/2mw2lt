@@ -1091,6 +1091,12 @@ def cancel_wait(session: str, token: str, key: str, wait: str) -> dict:
     return write(f"/sessions/{session}/waits/{wait}/cancellation", {}, key, SESSION_CARRIER, token)
 
 
+def join(session: str, token: str, key: str, code: str) -> dict:
+    """The session asks its person's phone to approve the install waiting on `code`, under the
+    invocation's occurrence id. Raises `Refused` or `Unsent`."""
+    return write(f"/sessions/{session}/joins", {"code": code}, key, SESSION_CARRIER, token)
+
+
 def raise_need(token: str, key: str, body: dict) -> dict:
     """The session's ask or recommendation on Go's needs route (EL4 decision 7), under the
     invocation's occurrence id. Raises `Refused` or `Unsent`."""

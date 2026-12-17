@@ -22,7 +22,7 @@ from local_workspace import LOCAL_READ_SECONDS, LocalReadTimeout, workspace_root
 
 # `recommend:` and `ask:` share the session-owned status path and door admission. `say:` remains
 # deliberately absent — it is speech routed by `say.py`.
-VERBS = ("announce", "blocked", "wait", "done", "recommend", "ask")
+VERBS = ("announce", "blocked", "wait", "done", "recommend", "ask", "join")
 # `wait: <session> cancel <wait id>`: the session ends one of its own open waits.
 WAIT_CANCEL = re.compile(r"cancel (?P<id>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})")
 # `wait: <session> --card <card> for ...`: the card the wait is for, which a session executing
@@ -107,6 +107,9 @@ def _on_go(ws: Path, verb: str, session: str, text: str, retry_id: str | None) -
     except (OSError, ValueError, KeyError):
         print(f"no stored token for {session}: /2mw2lt:connect first", file=sys.stderr)
         return 1
+
+    if verb == "join":
+        return _join_on_go(session, token, text, retry_id)
 
     def said(run, key: str | None = None):
         """`run`'s answer, with Go's refusal said: a settled one names the verb's remedy, an
@@ -283,6 +286,35 @@ def _wait_on_go(ws: Path, session: str, token: str, text: str, retry_id: str | N
     return 0
 
 
+def _join_on_go(session: str, token: str, code: str, retry_id: str | None) -> int:
+    """The code a waiting install printed, sent to the phones of the person behind this session. The
+    install's own link always stands beside it, so what the reader is told ends there."""
+    import refusal
+    import session_routes
+    link = "give your person the link the install printed"
+    key = retry_id or occurrence()
+    print(f"id {key}", file=sys.stderr)
+    try:
+        answer = session_routes.join(session, token, key, code)
+    except session_routes.Refused as e:
+        if (stale := session_routes.unrepairable(e, session)) is not None:
+            print(display_reply(stale), file=sys.stderr)
+        elif session_routes.settled(e):
+            # The server's sentence says what is next for each reason; one without a sentence has the link.
+            print(display_reply(f"{refusal.PREFIX}{e}" + ("" if refusal.titled(e) else f"; {link}")), file=sys.stderr)
+        else:
+            print(f"{refusal.PREFIX}{display_reply(str(e))}; send it again with --retry={key}, or {link}", file=sys.stderr)
+        return 1
+    except session_routes.Unsent as e:
+        print(f"no answer ({display_reply(str(e))}), so it may have been asked; send it again with --retry={key}, or {link}", file=sys.stderr)
+        return 1
+    phones = answer["phones"]
+    sent = f"sent to {phones} of your person's phones" if phones else "no notification was sent: your person opens the 2mw2lt app to see it"
+    print(f"asked: {sent}; it stands until {answer['expires_at']}\n"
+          f"tell them to check it there; the install carries on by itself once they approve. A code is asked once: if it lapses, {link}")
+    return 0
+
+
 def _need_on_go(verb: str, session: str, token: str, text: str, retry_id: str | None, said) -> int:
     """An ask or a recommendation raised on Go's needs route, about the card the session executes
     when it executes one. A structured ask's fields are the route's own."""
@@ -333,6 +365,8 @@ def main(argv: list[str]) -> int:
     # The grammar is judged before anything is looked up: a malformed invocation crosses no
     # boundary. An announce with no doing, which the status grammar refuses, is Go's to admit.
     unparsed = False
+    if verb == "join" and len(text.split()) != 1:
+        return error("verb", "join takes the one code the install printed")
     if verb in ("announce", "blocked", "wait"):
         import verb_grammar
         # A wait or a blocked names its card the way one always has (doc 200 D8, doc 203 D2):

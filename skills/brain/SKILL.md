@@ -2375,17 +2375,25 @@ seat brief hands the next holder:
   `respond: token @lease <session> <need> allow <command> | deny | esc | answer <option label>[; …] because <why>`: allow, once, a shell
   command the session's card plainly needs and least privilege covers (a read, a git or grep in its own worktree,
   a test run); deny what reaches outside its worktree or machine, or touches credentials, production
-  or another person's work (the session reads your reason and goes on; on a dialog that names no call, deny ends its turn as esc does), esc to end its turn on it, or answer a
-  question with the options it drew (a label carrying `;` or a space `because` touches percent-encodes
+  or another person's work (the session reads your reason and goes on; on a dialog that names no call, deny and esc both only ask for an
+  interrupt, which carries no reason and can be refused with the dialog still up), esc to end its turn on it, or answer a
+  question with the options it drew, a line each in its row (a label carrying `;` or a space `because` touches percent-encodes
   it: `%3B`, `%20`; a `%` is `%25`). An allow is once, never always, and the owner audits each by
   the reason you give. Write the command byte for byte as the dialog shows it, read whole with
   `rest.py --lease '/needs?audience=seat'` (a backlog line folds whitespace and cuts long ones): the
   session's hook allows the call only when it runs exactly that, and a command that differs is refused
-  `answer-allow-differs`; a ` because ` inside the command writes its space `%20`. A dialog the harness
-  cut short cannot be allowed, nor another tool's. Promote, with your recommendation, only what is genuinely the owner's to decide:
+  `answer-allow-differs`; a ` because ` inside the command writes its space `%20`. The row's `moves`, and
+  the act of the signal that told you, name what works for that dialog. One that says it may not be the
+  whole of what it asks cannot be allowed, nor another tool's (`answer-allow-ineligible`, which says why, as the `moves` do), but you can deny it:
+  give the reason and how to ask again, such as a shorter command or one in plain syntax, and the session goes
+  on. Where its hook no longer waits, the deny either ends its turn with the reason unread, so say it to the
+  session, or is refused and the dialog stays up, which is a person's to answer at the session. Never
+  leave one standing because you cannot read it. A permission nobody answers, in a session running with permissions
+  bypassed, the platform denies once `signals.need_blocked.deny_after_minutes` pass (10 unless set), and the session
+  goes on; one you promoted waits for the owner, so promote only what is theirs. Promote, with your recommendation, only what is genuinely the owner's to decide:
   irreversible, security-sensitive or outward-facing. Otherwise wake it, or dispose of it
   citing when its row says the session was last seen, or promote it with the answer you recommend. The daemon closes one itself, naming the rule, when the session's turn ends or it
-  takes a new prompt.
+  takes a new prompt, and as `settled by expired` when its harness stops waiting.
   **A session's ask is yours first**.
   Answer it with `answer-ask: token @lease <id> <words>`, or a `choose <label>` line for each choice
   you take and your words after them. The session reads it as yours on the owner's behalf, and the

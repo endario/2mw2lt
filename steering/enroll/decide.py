@@ -53,9 +53,6 @@ WAIT = 3590.0
 POLL = 60.0  # one request's bound: the agent holds a poll for less and answers `pending`
 PACE = 1.0   # the least time between polls, so an agent that answers `pending` at once is not spun
 REFUSED = 5.0  # telling the agent a decision it handed decides nothing is a local call
-# A Bash call's arguments besides its command that leave what it runs unchanged: the seat's allow
-# judged the command alone (doc 212 §3).
-SEAT_INERT = frozenset({"command", "description", "timeout"})
 
 
 def chosen(tool_input: dict, choose: object) -> tuple[dict | None, str]:
@@ -111,8 +108,8 @@ def decision(hook: dict, answer: object) -> tuple[dict | None, str]:
             return None, f"an allow-exact for {str(hook.get('tool_name'))[:40]!r}, which is not a shell command"
         if not isinstance(command, str) or tool_input.get("command") != command:
             return None, "the call does not run exactly the command the seat allowed"
-        if not set(tool_input) <= SEAT_INERT:
-            return None, f"the call carries {sorted(set(tool_input) - SEAT_INERT)}, which the seat did not see"
+        if not set(tool_input) <= supervision.SEAT_INERT:
+            return None, f"the call carries {sorted(set(tool_input) - supervision.SEAT_INERT)}, which the seat did not see"
         out = {"behavior": "allow", "updatedInput": tool_input}
     elif kind == "deny":
         message = answer.get("message")
