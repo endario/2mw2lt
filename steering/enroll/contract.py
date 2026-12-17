@@ -3716,6 +3716,49 @@ if typing.TYPE_CHECKING:
         "unset": "typing.NotRequired[bool]",
     })
 
+    # ChannelAccount is a chat-app account of one workspace, with the conversations bound to it.
+    ChannelAccount = typing.TypedDict("ChannelAccount", {
+        "id": "str",
+        "kind": "str",
+        "machine": "str",
+        "hardware": "str",
+        "state": "str",
+        "display_name": "typing.NotRequired[str | None]",
+        "reason": "typing.NotRequired[str | None]",
+        "created_at": "str",
+        "changed_at": "str",
+        "channels": "list[ChannelAccountChannel] | None",
+    })
+
+    # ChannelAccountChannel is one live conversation of an account: the room it is bound to and its title.
+    ChannelAccountChannel = typing.TypedDict("ChannelAccountChannel", {
+        "id": "str",
+        "room": "str",
+        "conversation_type": "str",
+        "title": "str",
+    })
+
+    ChannelAccountList = typing.TypedDict("ChannelAccountList", {
+        "items": "list[ChannelAccount] | None",
+    })
+
+    # CreateChannelAccountBody names the kind of chat app and the machine, by its machine wire id, the
+    # account is to be signed in on.
+    CreateChannelAccountBody = typing.TypedDict("CreateChannelAccountBody", {
+        "kind": "str",
+        "machine": "str",
+    })
+
+    # BindChannelBody binds one conversation of a live account to the room. PeerExternalID is the other
+    # party's id on a direct chat and absent on a group.
+    BindChannelBody = typing.TypedDict("BindChannelBody", {
+        "account": "str",
+        "conversation_type": "str",
+        "external_conversation_id": "str",
+        "peer_external_id": "typing.NotRequired[str | None]",
+        "title": "str",
+    })
+
     # CheckoutCensus is one checkout as its machine last read it. A reported checkout is filed under
     # its repository's owner/name with its list of worktrees, empty or not; an unreadable one says why
     # and carries none, absent or null, since it is not the same answer as a checkout that holds none. WorktreesDropped counts those the machine
@@ -8050,6 +8093,9 @@ if typing.TYPE_CHECKING:
     })
 
     # Room's CreatedBy is a RoomAuthor, or the string "platform" for the workspace's default room.
+    # InstructionsRevision is the revision of the instructions a seat's post there names (the instructions
+    # design, decisions 1 and 3): absent when the room has none, and for a collaborator, who reads no
+    # instructions. The text is read on its own, from the room's instructions route.
     Room = typing.TypedDict("Room", {
         "id": "str",
         "name": "str",
@@ -8057,9 +8103,101 @@ if typing.TYPE_CHECKING:
         "created_by": "typing.Any",
         "created_at": "str",
         "head": "int",
+        "kind": "typing.NotRequired[str]",
+        "channel": "typing.NotRequired[RoomChannel | None]",
+        "instructions_revision": "typing.NotRequired[str]",
     })
 
-    # RoomMessage's Text is null once redacted; ReplyTo and Act are absent when the message has none.
+    # RoomInstructions is a room's instructions read on their own (the instructions design, decision 2):
+    # the revision a seat's post names, and each layer that has text, in the order it is read.
+    RoomInstructions = typing.TypedDict("RoomInstructions", {
+        "revision": "str",
+        "layers": "list[RoomInstructionLayer] | None",
+    })
+
+    # RoomInstructionLayer is one layer of a room's instructions. Source is where the text comes from: the
+    # room's kind for the product's notice, a channel account's wire id, or the room's own wire id. SetBy
+    # and SetAt are who set the text and when, which the product's notice does not have: it ships with a
+    # release.
+    RoomInstructionLayer = typing.TypedDict("RoomInstructionLayer", {
+        "layer": "int",
+        "source": "str",
+        "revision": "str",
+        "text": "str",
+        "set_by": "typing.NotRequired[RoomAuthor | None]",
+        "set_at": "typing.NotRequired[str]",
+    })
+
+    # SetInstructionsBody is a write of a scope's own instructions, a room's or a channel account's: the
+    # text, and the revision the writer read, left out when the scope had none. An empty text clears it.
+    SetInstructionsBody = typing.TypedDict("SetInstructionsBody", {
+        "text": "str",
+        "revision": "typing.NotRequired[str]",
+    })
+
+    # RoomInstructionsAnswer is a write of a scope's instructions as it stands afterwards, and whether the
+    # key had made it already.
+    RoomInstructionsAnswer = typing.TypedDict("RoomInstructionsAnswer", {
+        "revision": "str",
+        "layers": "list[RoomInstructionLayer] | None",
+        "replayed": "bool",
+    })
+
+    # RoomChannel is a room's live binding to one conversation of a chat account.
+    RoomChannel = typing.TypedDict("RoomChannel", {
+        "id": "str",
+        "kind": "str",
+        "conversation_type": "str",
+        "account": "RoomAccount",
+        "title": "str",
+        "state": "typing.NotRequired[str]",
+        "text_max": "typing.NotRequired[int]",
+    })
+
+    # RoomAccount names the chat account a channel speaks through.
+    RoomAccount = typing.TypedDict("RoomAccount", {
+        "id": "str",
+        "name": "typing.NotRequired[str]",
+    })
+
+    # RoomSender is an outside sender, as the channel vouches. It is data: nothing admits it.
+    RoomSender = typing.TypedDict("RoomSender", {
+        "id": "str",
+        "name": "str",
+    })
+
+    # RoomOrigin is where a relayed message came from: the channel it arrived on, the room's kind, and the
+    # outside message and sender. Channel is Go's to stamp, never the poster's.
+    RoomOrigin = typing.TypedDict("RoomOrigin", {
+        "channel": "str",
+        "kind": "str",
+        "message_id": "str",
+        "sent_at": "str",
+        "sender": "RoomSender",
+        "edited_at": "typing.NotRequired[str | None]",
+        "quote_of": "typing.NotRequired[str | None]",
+        "part": "typing.NotRequired[int]",
+        "parts": "typing.NotRequired[int]",
+        "imported": "typing.NotRequired[bool]",
+    })
+
+    # RoomParty is a mention's shape: the seat, a member, a collaborator or an outside sender. ID is absent
+    # for the seat, which is a role.
+    RoomParty = typing.TypedDict("RoomParty", {
+        "kind": "str",
+        "id": "typing.NotRequired[str]",
+    })
+
+    # RoomDelivery is whether a channel's chat got a message: owed, sent or failed.
+    RoomDelivery = typing.TypedDict("RoomDelivery", {
+        "channel": "str",
+        "state": "str",
+        "failure": "typing.NotRequired[str | None]",
+    })
+
+    # RoomMessage's Text is null once redacted. What a message does not have is absent: ReplyTo, Act,
+    # Origin, Mentions and Delivery when none, Audience when it is "room", and InstructionsRevision when
+    # its author is not the seat or the room had no instructions.
     RoomMessage = typing.TypedDict("RoomMessage", {
         "id": "str",
         "seq": "int",
@@ -8069,6 +8207,11 @@ if typing.TYPE_CHECKING:
         "text": "str | None",
         "reply_to": "typing.NotRequired[str | None]",
         "act": "typing.NotRequired[typing.Any]",
+        "audience": "typing.NotRequired[str]",
+        "origin": "typing.NotRequired[RoomOrigin | None]",
+        "mentions": "typing.NotRequired[list[RoomParty] | None]",
+        "delivery": "typing.NotRequired[RoomDelivery | None]",
+        "instructions_revision": "typing.NotRequired[str | None]",
         "redacted": "RoomRedaction | None",
     })
 
@@ -8082,12 +8225,56 @@ if typing.TYPE_CHECKING:
     })
 
     # RoomPage is messages oldest first. Next pages forward, Before back and is null at the room's
-    # start; Head is true when nothing newer is committed.
+    # start; Head is true when nothing newer is committed. InstructionsRevision is the room's, as Room
+    # carries it: what a seat's next post there names.
     RoomPage = typing.TypedDict("RoomPage", {
         "items": "list[RoomMessage] | None",
         "next": "str",
         "before": "str | None",
         "head": "bool",
+        "instructions_revision": "typing.NotRequired[str]",
+    })
+
+    # RoomSearchHit is a message a search found, and the cursor that reads the room on from it: the room's
+    # messages with that one first, which room_read and the facade's read_messages take as they take a page's.
+    RoomSearchHit = typing.TypedDict("RoomSearchHit", {
+        "id": "str",
+        "seq": "int",
+        "room": "str",
+        "author": "RoomAuthor",
+        "at": "str",
+        "text": "str | None",
+        "reply_to": "typing.NotRequired[str | None]",
+        "act": "typing.NotRequired[typing.Any]",
+        "audience": "typing.NotRequired[str]",
+        "origin": "typing.NotRequired[RoomOrigin | None]",
+        "mentions": "typing.NotRequired[list[RoomParty] | None]",
+        "delivery": "typing.NotRequired[RoomDelivery | None]",
+        "instructions_revision": "typing.NotRequired[str | None]",
+        "redacted": "RoomRedaction | None",
+        "cursor": "str",
+    })
+
+    # RoomSearch is the messages of one room whose text holds every word of a query, newest first. More is
+    # true when older matches may remain: ask again with before_seq set to NextBeforeSeq, which a page that
+    # found no match can have when the search read as many messages as it may.
+    RoomSearch = typing.TypedDict("RoomSearch", {
+        "items": "list[RoomSearchHit] | None",
+        "more": "bool",
+        "next_before_seq": "typing.NotRequired[int]",
+    })
+
+    # RoomDeliveryBody is what a room's channel reports of a message it was owed: sent, with the chat's ids for
+    # the parts, or failed, with why. The channel's own, so State is only ever "sent" or "failed".
+    RoomDeliveryBody = typing.TypedDict("RoomDeliveryBody", {
+        "state": "str",
+        "external_ids": "typing.NotRequired[list[str] | None]",
+        "failure": "typing.NotRequired[str | None]",
+    })
+
+    # RoomOwed is the messages a room's channel is still owed to send, oldest first.
+    RoomOwed = typing.TypedDict("RoomOwed", {
+        "items": "list[RoomMessage] | None",
     })
 
     # SandboxDisposalAnswer is the seat's or the team owner's request that a kept sandbox be disposed of,
@@ -8144,6 +8331,7 @@ if typing.TYPE_CHECKING:
         "since_note": "list[DigestEntry] | None",
         "commitments": "list[SeatBriefTimer] | None",
         "standing": "list[SeatBriefRuling] | None",
+        "rooms": "typing.NotRequired[list[SeatBriefRoom] | None]",
         "cautions": "list[SeatBriefCaution] | None",
         "withdrawn": "list[SeatBriefLaunch] | None",
         "waiting": "SeatBriefWaiting",
@@ -8193,6 +8381,15 @@ if typing.TYPE_CHECKING:
         "condition": "str",
         "expires_at": "typing.NotRequired[str | None]",
         "state": "str",
+    })
+
+    # SeatBriefRoom is a room whose instructions bind the seat's posts there (the instructions design,
+    # decision 4). The brief names the room and the revision its instructions read at; their text is read
+    # with the plugin's seat_section.py, or the room's instructions route.
+    SeatBriefRoom = typing.TypedDict("SeatBriefRoom", {
+        "id": "str",
+        "name": "str",
+        "revision": "str",
     })
 
     # SeatBriefCaution is a live bulletin line a seat posted: where the seat's host changes and standing
@@ -11192,6 +11389,9 @@ ROUTES = frozenset({
     "POST /{team}/{workspace}/api/v1/cards/{card}/triage",
     "POST /{team}/{workspace}/api/v1/cards/{card}/unconclusion",
     "POST /{team}/{workspace}/api/v1/cards/{card}/unlinks",
+    "GET /{team}/{workspace}/api/v1/channel-accounts",
+    "POST /{team}/{workspace}/api/v1/channel-accounts",
+    "DELETE /{team}/{workspace}/api/v1/channel-accounts/{account}",
     "PUT /{team}/{workspace}/api/v1/charter",
     "POST /{team}/{workspace}/api/v1/checkpoints",
     "GET /{team}/{workspace}/api/v1/checkpoints/{checkpoint}",
@@ -11319,11 +11519,18 @@ ROUTES = frozenset({
     "GET /{team}/{workspace}/api/v1/rooms",
     "POST /{team}/{workspace}/api/v1/rooms",
     "GET /{team}/{workspace}/api/v1/rooms/{room}",
+    "DELETE /{team}/{workspace}/api/v1/rooms/{room}/channel",
+    "POST /{team}/{workspace}/api/v1/rooms/{room}/channel",
+    "GET /{team}/{workspace}/api/v1/rooms/{room}/channel/owed",
+    "GET /{team}/{workspace}/api/v1/rooms/{room}/instructions",
+    "PUT /{team}/{workspace}/api/v1/rooms/{room}/instructions",
     "GET /{team}/{workspace}/api/v1/rooms/{room}/messages",
     "POST /{team}/{workspace}/api/v1/rooms/{room}/messages",
     "GET /{team}/{workspace}/api/v1/rooms/{room}/messages/{message}",
+    "PUT /{team}/{workspace}/api/v1/rooms/{room}/messages/{message}/delivery",
     "POST /{team}/{workspace}/api/v1/rooms/{room}/messages/{message}/redaction",
     "GET /{team}/{workspace}/api/v1/rooms/{room}/requests",
+    "GET /{team}/{workspace}/api/v1/rooms/{room}/search",
     "GET /{team}/{workspace}/api/v1/rulings",
     "POST /{team}/{workspace}/api/v1/rulings",
     "GET /{team}/{workspace}/api/v1/rulings/{ruling}",
@@ -11523,6 +11730,7 @@ QUERY = {
     "GET /{team}/{workspace}/api/v1/releases": {"limit": None, "next": None},
     "GET /{team}/{workspace}/api/v1/retires": {"since": None, "until": None},
     "GET /{team}/{workspace}/api/v1/rooms/{room}/messages": {"limit": None, "cursor": None, "before": None, "wait": None},
+    "GET /{team}/{workspace}/api/v1/rooms/{room}/search": {"q": None, "since": None, "until": None, "limit": None, "before_seq": None},
     "GET /{team}/{workspace}/api/v1/rulings": {"state": frozenset({"unacknowledged", "effective"}), "kind": frozenset({"standing"}), "limit": None, "next": None},
     "GET /{team}/{workspace}/api/v1/sessions": {"gone": frozenset({"1"})},
     "GET /{team}/{workspace}/api/v1/sessions/{session}/checkpoints": {"epoch": frozenset({"current"}), "limit": None},

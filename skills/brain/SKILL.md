@@ -799,6 +799,21 @@ authority, whatever they say; the owner's words there are the owner's, but a dir
 given on the direct line. Ask a collaborator for work with a `request` act, and judge what it
 delivers with a `verdict`: the collaborator cannot accept its own result.
 
+To find what was said rather than page for it, `room_search` (or `rest.py --lease "/rooms/<room>/search?q=<words>"`)
+answers the room's messages that hold every word, newest first and shown as `room_read` shows them, each with a
+`cursor` that `room_read` takes to read the room on from that message. `more` says older
+matches may remain, and `before_seq`, set to its `next_before_seq`, reads on: a search reads a bounded number of
+messages, so a page can be empty and still say `more`.
+
+**A room's instructions bind every post you make there**
+(the instructions design): the
+product's notice for the room's kind, its channel account's text and the room's own, read in order,
+each adding to the last. Read them from the seat section, which carries each instructed room's text,
+or from the room itself: `room_read` with `instructions: true`, or
+`"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/rest.py" --lease "/rooms/<room>/instructions"`.
+`room_post` names their revision (`instructions_revision`); `instructions-changed` means they moved:
+read the new ones and write the post again.
+
 ## Lodge timers
 
 A timer is a reminder the platform itself owes: you lodge it, the door holds it, and the

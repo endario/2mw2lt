@@ -9,8 +9,10 @@ not answer. The plugin's module places the text in the brain's system prompt; an
 it. What the rulings are is the knowledge's: the active decisions the daemon serves at `/knowledge/units`.
 The burns are each account `/accounts` lists with a live manual-burn route, by name and end: the
 section is read again only when the seat changes hands or the session compacts, so it names only
-what holds for a burn's whole life. `--holds` answers only whether this session holds the seat,
-printing nothing, for a caller that keeps the text it has.
+what holds for a burn's whole life. After the rulings come the instructions of the rooms the brain
+posts in (the instructions design, decision 4): `/rooms` names each room carrying a revision, and
+each one's text is read from its instructions route. `--holds` answers only whether this session
+holds the seat, printing nothing, for a caller that keeps the text it has.
 """
 from __future__ import annotations
 
@@ -37,17 +39,90 @@ BURNS_HEADING = (
     "on it, and say when nothing fits; the snapshot says what each has placed.")
 BURNS_UNREAD = "The owner's live manual burns could not be read: the snapshot names them."
 
+INSTRUCTIONS_HEADING = (
+    "## The instructions of the rooms you post in\n"
+    "A room's instructions bind every post you make there, read in order: the product's notice for the room's kind,\n"
+    "then its channel account's text, then the room's own. `room_post` names their revision; `instructions-changed`\n"
+    "means they moved: read them again and write the post again."
+)
+INSTRUCTIONS_UNREAD = "The instructions of the rooms could not be read: read a room with `room_read` before you post in it."
+INSTRUCTIONS_TOO_LONG = (
+    "Their texts together are too long to carry here: read each with `room_read` (`instructions: true`)\n"
+    "before you post in it."
+)
+# INSTRUCTIONS_CAP bounds the texts the part carries, in characters. Past it the part names each room and
+# its revision, and says to read the text with room_read: two texts at the wire's 4,000 bytes fit under it.
+INSTRUCTIONS_CAP = 8_000
 
-def compose(units: list[dict], burns: list[str] | None = ()) -> str:
-    """The section: the knowledge's active decisions, by title and id, in id order; then the live
-    burns, none when there are none, and a line saying so when they were not read."""
+
+def compose(units: list[dict], burns: list[str] | None = (), instructions: str | None = None) -> str:
+    """The section: the knowledge's active decisions, by title and id, in id order; then the instructions
+    of the rooms, where a caller read them (instructions_part); then the live burns, none when there are
+    none, and a line saying so when they were not read."""
     decisions = sorted((u for u in units if u.get("kind") == "decision" and u.get("status") == "active"),
                        key=lambda u: str(u.get("id")))
     lines = [HEADING, "", *(f"- {u.get('title')} ({u.get('id')})" for u in decisions)]
+    if instructions:
+        lines += ["", instructions]
     if burns is None:
         lines += ["", BURNS_UNREAD]
     elif burns:
         lines += ["", BURNS_HEADING, "", *(f"- {b}" for b in burns)]
+    return "\n".join(lines)
+
+
+def instructed(items: list[dict]) -> list[dict]:
+    """The rooms whose instructions bind a post there — those carrying a revision — by name, then id."""
+    return sorted((r for r in items if isinstance(r, dict) and r.get("instructions_revision")),
+                  key=lambda r: (str(r.get("name")), str(r.get("id"))))
+
+
+def instructions_part(rooms: list[dict] | None, reads: dict[str, dict | None] | None) -> str:
+    """The part after the rulings, as the brain reads it: each kind's notice once, each channel account's
+    text once, then each room with its own text, by name and id, with its revision and which notice and
+    account it takes, so a brain in many rooms of one account reads that account's text once. When the
+    texts together would pass INSTRUCTIONS_CAP, the part names each room and revision and says to read
+    the text with room_read. rooms is None when they could not be read, and reads holds each room's
+    instructions by wire id, None for one that could not be."""
+    if rooms is None:
+        return INSTRUCTIONS_UNREAD
+    named = instructed(rooms)
+    if not named:
+        return ""
+    lines = [INSTRUCTIONS_HEADING, ""]
+    notices: dict[str, str] = {}
+    accounts: dict[str, str] = {}
+    own: list[tuple[dict, str]] = []
+    for room in named:
+        read = (reads or {}).get(room["id"])
+        which: list[str] = []
+        if read is None:
+            which.append("its instructions could not be read")
+        else:
+            for layer in read.get("layers") or []:
+                number, source, text = layer.get("layer"), str(layer.get("source")), str(layer.get("text") or "")
+                if number == 1:
+                    notices.setdefault(source, text)
+                    which.append(f"the product's notice for a {source} room")
+                elif number == 2:
+                    accounts.setdefault(source, text)
+                    which.append(f"the text of channel account {source}")
+                elif number == 3:
+                    own.append((room, text))
+                    which.append("its own text")
+        # The revision named is the one the text printed was read at. The list's is a moment older: a
+        # write landing between the two moves the room, and a post naming the list's is refused for it.
+        revision = room["instructions_revision"] if read is None else str(read.get("revision") or "")
+        lines.append(f"- {room.get('name')} ({room['id']}): revision {revision}; takes " + ", ".join(which))
+    carried = [(f"### The product's notice for a {kind} room", text) for kind, text in sorted(notices.items())]
+    carried += [(f"### The instructions of channel account {wire}", text) for wire, text in sorted(accounts.items())]
+    carried += [(f"### {room.get('name')} ({room['id']})", text) for room, text in own]
+    if not any(text for _, text in carried):
+        return "\n".join(lines)
+    if sum(len(text) for _, text in carried) > INSTRUCTIONS_CAP:
+        return "\n".join([*lines, "", INSTRUCTIONS_TOO_LONG])
+    for heading, text in carried:
+        lines += ["", heading, "", text]
     return "\n".join(lines)
 
 
@@ -112,6 +187,20 @@ def units(flags: dict[str, str]) -> list[dict] | None:
     return items if isinstance(items, list) else None
 
 
+def rooms(flags: dict[str, str]) -> list[dict] | None:
+    """The rooms the brain can read, each with its instructions' revision where it has any; None when
+    they did not answer."""
+    got = go_read("/rooms", flags)
+    items = got[1].get("items") if got else None
+    return items if isinstance(items, list) else None
+
+
+def instructions(flags: dict[str, str], room: str) -> dict | None:
+    """One room's instructions, as its route answers them; None when they did not answer."""
+    got = go_read(f"/rooms/{room}/instructions", flags)
+    return got[1] if got else None
+
+
 def burns(flags: dict[str, str]) -> list[str] | None:
     got = go_read("/accounts", flags)
     items = got[1].get("items") if got else None
@@ -158,7 +247,11 @@ def _main(argv: list[str]) -> int:
     if found is None:
         print("seat_section: the knowledge units did not answer", file=sys.stderr)
         return 3
-    print(compose(found, burns(flags)))
+    listed = rooms(flags)
+    named = instructed(listed or [])
+    reads = {room["id"]: instructions(flags, room["id"]) for room in named} if listed is not None else None
+    part = instructions_part(listed, reads)
+    print(compose(found, burns(flags), part or None))
     return 0
 
 

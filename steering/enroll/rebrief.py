@@ -180,8 +180,8 @@ def _brief(token: str | None, rulings: bool = True) -> str | None:
         return None
     if not rulings:
         return text.rstrip()
-    return (f"{text.rstrip()}\n\nThe committed decisions the seat acts under are not in the brief: "
-            f"read them with `{hooks.PYTHON_FORM} {HERE / 'seat_section.py'}`.")
+    return (f"{text.rstrip()}\n\nThe committed decisions and the rooms' instructions the seat acts under are not in "
+            f"the brief: read them with `{hooks.PYTHON_FORM} {HERE / 'seat_section.py'}`.")
 
 
 def _rulings(session: str, token: str | None) -> tuple[str, str]:
