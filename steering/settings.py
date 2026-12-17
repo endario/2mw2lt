@@ -44,7 +44,7 @@ _cache = _Cache()
 def validate(data) -> dict:
     if not isinstance(data, dict):
         raise ValueError("is not a table")
-    extra = set(data) - {"schema", "capacity", "placement", "routing", "machine", "sandbox", "strays"}
+    extra = set(data) - {"schema", "capacity", "placement", "routing", "machine", "sandbox", "strays", "go_cache"}
     if extra:
         raise ValueError(f"has an unknown top-level key ({', '.join(sorted(extra))})")
     if "schema" in data and data["schema"] != 1:
@@ -142,6 +142,16 @@ def validate(data) -> dict:
     if "ignore" in strays and not (isinstance(strays["ignore"], list) and all(
             isinstance(n, str) and 0 < len(n.encode()) <= 64 and "/" not in n and n.isprintable() for n in strays["ignore"])):
         raise ValueError("[strays].ignore is not a list of program names, each 1 to 64 bytes without a slash")
+    # The most a Go build cache the agent trims holds, as the Go agent reads it (machine/internal/settings).
+    go_cache = data.get("go_cache", {})
+    if not isinstance(go_cache, dict):
+        raise ValueError("[go_cache] is not a table")
+    extra = set(go_cache) - {"max_gib"}
+    if extra:
+        raise ValueError(f"[go_cache] has an unknown key ({', '.join(sorted(extra))})")
+    if "max_gib" in go_cache and not (isinstance(go_cache["max_gib"], int) and not isinstance(go_cache["max_gib"], bool)
+                                      and 1 <= go_cache["max_gib"] <= 4096):
+        raise ValueError(f"[go_cache].max_gib={go_cache['max_gib']!r} is not a whole number of GiB from 1 to 4096")
     # Kept beside the limits under keys no `[capacity]` entry can take, so one cache holds them all.
     return {**table, **({"placement": placing} if placing else {}),
             **({"routing": routing} if routing else {}), **({"machine": machine} if machine else {})}
