@@ -3767,6 +3767,14 @@ if typing.TYPE_CHECKING:
         "peer_external_id": "typing.NotRequired[str | None]",
         "bound_at": "str",
         "title": "str",
+        "backfill": "typing.NotRequired[ChannelBackfill | None]",
+    })
+
+    # ChannelBackfill is a binding's window onto its chat's past: the messages sent from From to the bind, the
+    # newest Messages of them at most.
+    ChannelBackfill = typing.TypedDict("ChannelBackfill", {
+        "from": "str",
+        "messages": "int",
     })
 
     # ChannelAccount is a chat-app account of one workspace, with the conversations bound to it.
@@ -3811,6 +3819,13 @@ if typing.TYPE_CHECKING:
         "external_conversation_id": "str",
         "peer_external_id": "typing.NotRequired[str | None]",
         "title": "str",
+        "backfill": "typing.NotRequired[BindBackfill | None]",
+    })
+
+    # BindBackfill is the history a bind asks for: the chat's last Days days, at most Messages of them, newest kept.
+    BindBackfill = typing.TypedDict("BindBackfill", {
+        "days": "int",
+        "messages": "int",
     })
 
     # ChannelConversations is a member asking a channel account's machine about the account's chats. Named by
@@ -8397,6 +8412,16 @@ if typing.TYPE_CHECKING:
         "failure": "typing.NotRequired[str | None]",
     })
 
+    # RoomAttachment is a file a room message carries: its name, the media type its uploader declared, its
+    # size in bytes and the SHA-256 of its bytes in hex. ID names it to the route that reads it.
+    RoomAttachment = typing.TypedDict("RoomAttachment", {
+        "id": "str",
+        "name": "str",
+        "media_type": "str",
+        "size": "int",
+        "sha256": "str",
+    })
+
     # RoomMessage's Text is null once redacted. What a message does not have is absent: ReplyTo, Act,
     # Origin, Mentions and Delivery when none, Audience when it is "room", and InstructionsRevision when
     # its author is not the seat or the room had no instructions.
@@ -8413,6 +8438,7 @@ if typing.TYPE_CHECKING:
         "origin": "typing.NotRequired[RoomOrigin | None]",
         "mentions": "typing.NotRequired[list[RoomParty] | None]",
         "delivery": "typing.NotRequired[RoomDelivery | None]",
+        "attachments": "typing.NotRequired[list[RoomAttachment] | None]",
         "instructions_revision": "typing.NotRequired[str | None]",
         "redacted": "RoomRedaction | None",
     })
@@ -8452,6 +8478,7 @@ if typing.TYPE_CHECKING:
         "origin": "typing.NotRequired[RoomOrigin | None]",
         "mentions": "typing.NotRequired[list[RoomParty] | None]",
         "delivery": "typing.NotRequired[RoomDelivery | None]",
+        "attachments": "typing.NotRequired[list[RoomAttachment] | None]",
         "instructions_revision": "typing.NotRequired[str | None]",
         "redacted": "RoomRedaction | None",
         "cursor": "str",
@@ -8504,6 +8531,7 @@ if typing.TYPE_CHECKING:
         "origin": "typing.NotRequired[RoomOrigin | None]",
         "mentions": "typing.NotRequired[list[RoomParty] | None]",
         "delivery": "typing.NotRequired[RoomDelivery | None]",
+        "attachments": "typing.NotRequired[list[RoomAttachment] | None]",
         "instructions_revision": "typing.NotRequired[str | None]",
         "redacted": "RoomRedaction | None",
         "quote": "typing.NotRequired[str | None]",
@@ -11783,6 +11811,7 @@ ROUTES = frozenset({
     "GET /{team}/{workspace}/api/v1/rooms/{room}",
     "PATCH /{team}/{workspace}/api/v1/rooms/{room}",
     "POST /{team}/{workspace}/api/v1/rooms/{room}/archive",
+    "POST /{team}/{workspace}/api/v1/rooms/{room}/attachments",
     "DELETE /{team}/{workspace}/api/v1/rooms/{room}/channel",
     "POST /{team}/{workspace}/api/v1/rooms/{room}/channel",
     "GET /{team}/{workspace}/api/v1/rooms/{room}/channel/owed",
@@ -11791,6 +11820,7 @@ ROUTES = frozenset({
     "GET /{team}/{workspace}/api/v1/rooms/{room}/messages",
     "POST /{team}/{workspace}/api/v1/rooms/{room}/messages",
     "GET /{team}/{workspace}/api/v1/rooms/{room}/messages/{message}",
+    "GET /{team}/{workspace}/api/v1/rooms/{room}/messages/{message}/attachments/{attachment}",
     "PUT /{team}/{workspace}/api/v1/rooms/{room}/messages/{message}/delivery",
     "POST /{team}/{workspace}/api/v1/rooms/{room}/messages/{message}/redaction",
     "GET /{team}/{workspace}/api/v1/rooms/{room}/requests",
