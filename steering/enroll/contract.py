@@ -8389,7 +8389,8 @@ if typing.TYPE_CHECKING:
         "id": "typing.NotRequired[str]",
     })
 
-    # RoomDelivery is whether a channel's chat got a message: owed, sent or failed.
+    # RoomDelivery is whether a channel's chat got a message: owed, sent or failed, and for a sent message that was
+    # then redacted, recalled or recall-refused.
     RoomDelivery = typing.TypedDict("RoomDelivery", {
         "channel": "str",
         "state": "str",
@@ -8478,7 +8479,8 @@ if typing.TYPE_CHECKING:
     })
 
     # RoomDeliveryBody is what a room's channel reports of a message it was owed: sent, with the chat's ids for
-    # the parts, or failed, with why. The channel's own, so State is only ever "sent" or "failed".
+    # the parts, or failed, with why. Of a sent message the room has since redacted it reports recalled, or
+    # recall-refused with why, each repeating the ids it holds. The channel's own, so State is only ever one of these.
     RoomDeliveryBody = typing.TypedDict("RoomDeliveryBody", {
         "state": "str",
         "external_ids": "typing.NotRequired[list[str] | None]",
@@ -8514,11 +8516,19 @@ if typing.TYPE_CHECKING:
         "quote": "str",
     })
 
-    # RoomOwed is the messages a room's channel is still owed to send, oldest first, and the messages of its
-    # chat the seat has in hand.
+    # RoomRecall is a redacted message the chat still holds: Message is its room wire id, ExternalIDs the chat's ids
+    # of its parts, for the channel to recall.
+    RoomRecall = typing.TypedDict("RoomRecall", {
+        "message": "str",
+        "external_ids": "list[str] | None",
+    })
+
+    # RoomOwed is the messages a room's channel is still owed to send, oldest first, the messages of its chat the
+    # seat has in hand, and the redacted messages it sent that it has not yet recalled.
     RoomOwed = typing.TypedDict("RoomOwed", {
         "items": "list[RoomOwedItem] | None",
         "in_hand": "list[RoomInHand] | None",
+        "recall": "list[RoomRecall] | None",
     })
 
     # SandboxDisposalAnswer is the seat's or the team owner's request that a kept sandbox be disposed of,
