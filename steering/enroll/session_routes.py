@@ -1471,14 +1471,19 @@ def seat_cancel(session: str, token: str, action: str, key: str) -> str:
     return f"cancelled: {answer['kind']} {answer.get('id', action)}"
 
 
-def seat_action(session: str, token: str, body: dict, key: str) -> str:
+def seat_action(session: str, token: str, body: dict, key: str, placed: bool = False) -> str:
     """The holder asks the machine a session runs on to wake, control, retire, rehome, park or interrupt it
     (`POST /actions`), keyed by the line's own key so a rerun after a lost answer is answered from
-    the first. A goal's steward wakes, parks, retires and interrupts the sessions its launches started. Raises
-    `NotSeated`, `Refused` or `Unsent`."""
+    the first. A goal's steward wakes, parks, retires and interrupts the sessions its launches started.
+    `placed` marks a rehome naming its vendor and no account, whose answer names the account placement
+    chose, said after the vendor. Raises `NotSeated`, `Refused` or `Unsent`."""
     answer = seat_or_steward(session, token, lambda _: write("/actions", body, key, SESSION_CARRIER, token))
     doing = {"wake": "waking", "control": "controlling", "retire": "retiring", "rehome": "rehoming", "park": "parking", "interrupt": "interrupting", "answer": "responding"}[body["kind"]]
-    value = f" {body['value']}" if body.get("value") else ""
+    value = body.get("value") or ""
+    if placed and answer.get("account"):
+        words = value.split()
+        value = " ".join([*words[:2], answer["account"], *words[2:]])
+    value = f" {value}" if value else ""
     # A retire whose machine's credential no longer reaches the workspace is ended by the seat's
     # own command (#7227), not offered to a machine: the answer's state says which happened.
     state = {"pending": "offered", "retired": "ended: its machine is gone"}.get(answer["state"], answer["state"])

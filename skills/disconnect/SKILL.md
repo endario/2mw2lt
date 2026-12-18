@@ -17,8 +17,14 @@ With nothing to hand over:
 ```
 
 Keep the reach armed until `detached:` confirms the exit. Removing a worktree or stopping a
-hold does not end the enrollment. Remove your worktree only after `detached:`, and from a shell
-outside it: a shell whose directory was removed cannot run `disconnect.py`. Bare invocation and `--help` show usage rather than leave:
+hold does not end the enrollment. Remove your worktree only after `detached:`, from the
+checkout root and never from inside it: move the shell to the root first, in a command that
+succeeds there, then `git -C <root> worktree remove …`, `<root>` being the checkout root, where
+`.claude/worktrees/` stands. A shell whose directory was removed cannot run `disconnect.py`, and
+a harness that starts the session's commands there cannot start the next one once it is gone:
+ZCode's fails `spawn /bin/zsh ENOENT`. #14183 is the platform's side: a session woken in a
+removed worktree is resumed in it made again, empty. Bare invocation and `--help` show usage
+rather than leave:
 
 ```bash
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/disconnect.py" --help

@@ -115,7 +115,10 @@ _ACTION = {
                           r"\s+because\s+(?P<reason>\S.*?)\s*$", re.S),
     "retire": re.compile(r"^retire:\s*token\s+@lease\s+(?P<to>\S+)(?:\s+to\s+(?P<successor>\S+))?"
                          r"\s+because\s+(?P<reason>\S.*?)\s*$", re.S),
-    "rehome": re.compile(r"^rehome:\s*token\s+@lease\s+(?P<to>\S+)\s+to(?:\s+vendor\s+(?P<vendor>\S+))?\s+(?P<account>\S+)"
+    "rehome": re.compile(r"^rehome:\s*token\s+@lease\s+(?P<to>\S+)\s+to(?:\s+vendor\s+(?P<vendor>\S+))?"
+                         r"(?:\s+(?!(?:vendor|machine|harness|model|effort|carry|compact|by|working|because)\s)(?P<account>\S+))?"
+                         # The account may be left out only after a vendor, for placement to choose.
+                         r"(?(vendor)|(?(account)|(?!)))"
                          r"(?:\s+machine\s+(?P<machine>\"[^\"\n]{1,64}\"|'[^'\n]{1,64}'|[^\s\"']{1,64}))?"
                          r"(?:\s+harness\s+(?P<harness>[a-z][a-z0-9-]{0,31}))?"
                          r"(?:\s+model\s+(?P<model>\S{1,128}))?(?:\s+effort\s+(?P<effort>low|medium|high|xhigh|max))?"
@@ -138,7 +141,7 @@ _ACTION_USAGE = {
     "wake": "wake: token @lease <session> because <reason>",
     "control": "control: token @lease <session> effort <level> | model <model> | compact [without checkpoint] because <reason>",
     "retire": "retire: token @lease <session> [to <successor>] because <reason>",
-    "rehome": "rehome: token @lease <session> to [vendor <vendor>] <account> [machine <name>] [harness <harness>] [model <model>] [effort <level>] [carry transcript|checkpoint] [compact [without checkpoint]] [by hand] [working] because <reason>",
+    "rehome": "rehome: token @lease <session> to (vendor <vendor> [<account>]|<account>) [machine <name>] [harness <harness>] [model <model>] [effort <level>] [carry transcript|checkpoint] [compact [without checkpoint]] [by hand] [working] because <reason>",
     "park": "park: token @lease <session> [until <time or duration>] because <reason>",
 }
 # The seat's keep of a session it leaves idle on purpose, with its plan, and the keep's clearing
@@ -699,7 +702,7 @@ def _go_action(rec: dict, verb: str, line: str, key: str) -> tuple[int, str, boo
     if verb == "rehome":
         if m["machine"] and m["machine"].strip("\"'") == "auto":
             return 2, refusal.use(verb, "phase 0 names a machine, not auto"), False
-        body["value"] = " ".join([*(["vendor", m["vendor"]] if m["vendor"] else []), m["account"],
+        body["value"] = " ".join([*(["vendor", m["vendor"]] if m["vendor"] else []), *([m["account"]] if m["account"] else []),
                                   *(["machine", m["machine"]] if m["machine"] else []),
                                   *(["harness", m["harness"]] if m["harness"] else []),
                                   *(["model", m["model"]] if m["model"] else []),
@@ -711,7 +714,7 @@ def _go_action(rec: dict, verb: str, line: str, key: str) -> tuple[int, str, boo
     if verb == "retire" and m["successor"]:
         body["value"] = m["successor"]
     try:
-        said = session_routes.seat_action(rec["session"], rec["token"], body, key)
+        said = session_routes.seat_action(rec["session"], rec["token"], body, key, placed=verb == "rehome" and not m["account"])
     except session_routes.NotSeated as why:
         return 1, GO_NOT_SEATED.format(why=why), False
     except session_routes.Unsent as e:

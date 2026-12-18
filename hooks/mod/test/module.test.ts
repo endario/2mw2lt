@@ -2536,7 +2536,7 @@ test('seatCall: a rehome names the account, and compacts first only when asked',
     { client: 'say', stdin: 'rehome: token @lease teal to 3 compact without checkpoint because account 2 is spent' })
   expect(line({ compact: false, without_checkpoint: true })).toEqual({ refused: 'without_checkpoint is only with compact' })
   expect(line({ account: 'acct 3' })).toEqual({ refused: 'account is one word' })
-  expect(seatCall('rehome', { session: 'teal', reason: 'r' })).toEqual({ refused: 'account is required' })
+  expect(seatCall('rehome', { session: 'teal', reason: 'r' })).toEqual({ refused: 'account is required without vendor' })
 })
 
 test('seatCall: a rehome into another vendor names it, and the model and effort the session resumes on', async () => {

@@ -1226,12 +1226,15 @@ if typing.TYPE_CHECKING:
         "command": "typing.NotRequired[str]",
     })
 
-    # ActionAnswer is the action recorded, and its state when answered.
+    # ActionAnswer is the action recorded, and its state when answered. Account is, for a rehome, the
+    # vendor's id of the account it moves the session to: the one named, or the one placement chose when
+    # the rehome named only its vendor.
     ActionAnswer = typing.TypedDict("ActionAnswer", {
         "id": "str",
         "kind": "str",
         "state": "str",
         "replayed": "bool",
+        "account": "typing.NotRequired[str]",
     })
 
     # ActionRead is one action as whoever posted it, or the seat, reads it (`GET …/actions/{action}`):
@@ -3808,6 +3811,84 @@ if typing.TYPE_CHECKING:
         "external_conversation_id": "str",
         "peer_external_id": "typing.NotRequired[str | None]",
         "title": "str",
+    })
+
+    # ChannelConversations is a member asking a channel account's machine about the account's chats. Named by
+    # nothing it lists the conversations; Keyword searches the account's people; Peer and Conversation together ask
+    # whether that person and that listed conversation are one direct chat.
+    ChannelConversations = typing.TypedDict("ChannelConversations", {
+        "keyword": "typing.NotRequired[str | None]",
+        "peer": "typing.NotRequired[str | None]",
+        "conversation": "typing.NotRequired[str | None]",
+    })
+
+    # ChannelConversationsStarted is the request the ask opened: its id, the account and the time it stands to.
+    ChannelConversationsStarted = typing.TypedDict("ChannelConversationsStarted", {
+        "request": "str",
+        "account": "str",
+        "deadline": "str",
+    })
+
+    # ChannelConversation is one conversation the account is in. A direct one names no peer: the sheet finds the
+    # person and the machine proves the pair.
+    ChannelConversation = typing.TypedDict("ChannelConversation", {
+        "external_id": "str",
+        "type": "str",
+        "title": "str",
+    })
+
+    # ChannelPerson is someone the account's directory answers for a keyword, by the open id a direct chat is
+    # addressed by.
+    ChannelPerson = typing.TypedDict("ChannelPerson", {
+        "name": "str",
+        "open_id": "str",
+    })
+
+    # ChannelConversationsItem is one request as its requester reads it. State is "requested" until the machine
+    # answers, "answered" once it has, "failed" when it refused (Cause names the check) and "expired" past the
+    # deadline. Conversations, People and Truncated answer a list or a search; Proven answers a pair
+    # and is present, true or false, whenever a pair was answered.
+    ChannelConversationsItem = typing.TypedDict("ChannelConversationsItem", {
+        "request": "str",
+        "account": "str",
+        "state": "str",
+        "mode": "str",
+        "conversations": "typing.NotRequired[list[ChannelConversation] | None]",
+        "people": "typing.NotRequired[list[ChannelPerson] | None]",
+        "truncated": "typing.NotRequired[bool]",
+        "proven": "typing.NotRequired[bool | None]",
+        "cause": "typing.NotRequired[str]",
+        "deadline": "str",
+    })
+
+    # MachineChannelConversationsBody is what the door offers the machine: the request, the account, the time it
+    # stands to, and the ask's mode with the fields that mode names.
+    MachineChannelConversationsBody = typing.TypedDict("MachineChannelConversationsBody", {
+        "request": "str",
+        "account": "str",
+        "deadline": "str",
+        "mode": "str",
+        "keyword": "typing.NotRequired[str | None]",
+        "peer": "typing.NotRequired[str | None]",
+        "conversation": "typing.NotRequired[str | None]",
+    })
+
+    # MachineChannelConversationsAnswer is the machine's answer: Status "answered" with what it read, or a refusal
+    # code with its non-secret Cause.
+    MachineChannelConversationsAnswer = typing.TypedDict("MachineChannelConversationsAnswer", {
+        "status": "str",
+        "cause": "typing.NotRequired[str]",
+        "conversations": "typing.NotRequired[list[ChannelConversation] | None]",
+        "people": "typing.NotRequired[list[ChannelPerson] | None]",
+        "truncated": "typing.NotRequired[bool]",
+        "proven": "typing.NotRequired[bool | None]",
+    })
+
+    # MachineChannelConversationsReceipt is the machine's answer to its channel conversations action, as the answer route takes it.
+    MachineChannelConversationsReceipt = typing.TypedDict("MachineChannelConversationsReceipt", {
+        "uplink": "str",
+        "id": "str",
+        "result": "MachineChannelConversationsAnswer",
     })
 
     # ChannelSignin is a member asking a channel account's machine to sign it in: the international edition
@@ -8302,7 +8383,7 @@ if typing.TYPE_CHECKING:
     })
 
     # RoomParty is a mention's shape: the seat, a member, a collaborator or an outside sender. ID is absent
-    # for the seat, which is a role.
+    # for the seat, which is a role; for a sender it is the id the chat gave the person.
     RoomParty = typing.TypedDict("RoomParty", {
         "kind": "str",
         "id": "typing.NotRequired[str]",
@@ -8404,9 +8485,40 @@ if typing.TYPE_CHECKING:
         "failure": "typing.NotRequired[str | None]",
     })
 
-    # RoomOwed is the messages a room's channel is still owed to send, oldest first.
+    # RoomOwedItem is a message the channel is owed to send. Quote is the chat's own id of the message this one
+    # replies to, in this channel's chat, for the channel to quote: the parent's origin id when the chat said
+    # it, else the first id of the parent's delivery there. It is absent when the message replies to none, or
+    # to one this chat never held. A reply to a message owed in the same read has none yet.
+    RoomOwedItem = typing.TypedDict("RoomOwedItem", {
+        "id": "str",
+        "seq": "int",
+        "room": "str",
+        "author": "RoomAuthor",
+        "at": "str",
+        "text": "str | None",
+        "reply_to": "typing.NotRequired[str | None]",
+        "act": "typing.NotRequired[typing.Any]",
+        "audience": "typing.NotRequired[str]",
+        "origin": "typing.NotRequired[RoomOrigin | None]",
+        "mentions": "typing.NotRequired[list[RoomParty] | None]",
+        "delivery": "typing.NotRequired[RoomDelivery | None]",
+        "instructions_revision": "typing.NotRequired[str | None]",
+        "redacted": "RoomRedaction | None",
+        "quote": "typing.NotRequired[str | None]",
+    })
+
+    # RoomInHand is a chat message the seat has been told of and has not yet answered: Message is its room
+    # wire id, Quote the chat's own id of it, which the channel marks while the seat has it.
+    RoomInHand = typing.TypedDict("RoomInHand", {
+        "message": "str",
+        "quote": "str",
+    })
+
+    # RoomOwed is the messages a room's channel is still owed to send, oldest first, and the messages of its
+    # chat the seat has in hand.
     RoomOwed = typing.TypedDict("RoomOwed", {
-        "items": "list[RoomMessage] | None",
+        "items": "list[RoomOwedItem] | None",
+        "in_hand": "list[RoomInHand] | None",
     })
 
     # SandboxDisposalAnswer is the seat's or the team owner's request that a kept sandbox be disposed of,
@@ -11526,6 +11638,8 @@ ROUTES = frozenset({
     "POST /{team}/{workspace}/api/v1/channel-accounts",
     "GET /{team}/{workspace}/api/v1/channel-accounts/self",
     "DELETE /{team}/{workspace}/api/v1/channel-accounts/{account}",
+    "POST /{team}/{workspace}/api/v1/channel-accounts/{account}/conversations",
+    "GET /{team}/{workspace}/api/v1/channel-accounts/{account}/conversations/{request}",
     "PUT /{team}/{workspace}/api/v1/channel-accounts/{account}/instructions",
     "POST /{team}/{workspace}/api/v1/channel-accounts/{account}/report",
     "POST /{team}/{workspace}/api/v1/channel-accounts/{account}/signin",
@@ -11759,6 +11873,7 @@ ROUTES = frozenset({
     "POST /{team}/{workspace}/steering/agent/answer",
     "POST /{team}/{workspace}/steering/agent/attachment",
     "POST /{team}/{workspace}/steering/agent/census",
+    "POST /{team}/{workspace}/steering/agent/channel-conversations",
     "POST /{team}/{workspace}/steering/agent/channel-signin",
     "GET /{team}/{workspace}/steering/agent/checkpoint/{session}",
     "POST /{team}/{workspace}/steering/agent/ci/layer",

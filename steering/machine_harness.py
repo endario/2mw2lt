@@ -583,9 +583,13 @@ def _hook_session() -> str | None:
 
 
 def _devin_rows() -> Path:
-    """Devin's session locks, under its data root in the account's XDG data home — the root a
-    launch moves per account (#9781 design §4.4), which is a base the variable names rather than
-    the whole directory, so it is resolved here and not read off `config_dir`."""
+    """Devin's session locks: under the sessions directory DEVIN_SESSIONS_DIR names, the machine's
+    one store a launch sets (rehome-design.md), else under its data root in the account's XDG data
+    home — the root a launch moves per account (#9781 design §4.4), which is a base the variable
+    names rather than the whole directory, so it is resolved here and not read off `config_dir`."""
+    sessions = os.environ.get("DEVIN_SESSIONS_DIR", "").strip()
+    if sessions:
+        return Path(sessions) / "cli" / "session_locks"
     base = os.environ.get("XDG_DATA_HOME", "").strip()
     root = Path(base) if base else Path.home() / ".local" / "share"
     return root / "devin" / "cli" / "session_locks"

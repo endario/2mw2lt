@@ -540,5 +540,12 @@ With nothing to hand over, leave explicitly:
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/disconnect.py" <session>
 ```
 
+A landed branch's worktree is removed from the checkout root, never from inside it: move the
+shell to the root first, in a command that succeeds there, then `git -C <root> worktree remove
+…`, `<root>` being the checkout root, where `.claude/worktrees/` stands. A harness that starts the
+session's commands in that worktree cannot start the next one once it is gone: ZCode's fails
+`spawn /bin/zsh ENOENT`. #14183 is the platform's side: a session woken in a removed worktree is
+resumed in it made again, empty.
+
 Leaving ends the enrollment; removing a worktree does not. Keep your hold armed until you
 leave. `/2mw2lt:disconnect` is the full exit recipe.

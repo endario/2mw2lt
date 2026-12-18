@@ -1471,12 +1471,14 @@ A Claude Code session that stopped on its limit, or is about to, can continue on
 on the same machine, or an explicitly named machine, with its conversation, name and card:
 
 ```bash
-say "rehome: token @lease <session> to [vendor <vendor>] <account> [machine <name>] [harness <harness>] [model <model>] [effort <level>] [carry transcript|checkpoint] [compact [without checkpoint]] [by hand] [working] because <why>"
+say "rehome: token @lease <session> to (vendor <vendor> [<account>]|<account>) [machine <name>] [harness <harness>] [model <model>] [effort <level>] [carry transcript|checkpoint] [compact [without checkpoint]] [by hand] [working] because <why>"
 ```
 
 For `rehome:`, name the account by its stable team number under its vendor, or by the team owner's
 alias for it (`to anthropic ccr1`) — the same alias `account <number-or-alias>` takes on a launch,
-resolved within the team, refused when it names none or more than one account. A move into another
+resolved within the team, refused when it names none or more than one account. After a vendor the
+account may be left out (`to vendor zai`): placement takes the first of that vendor's accounts on the
+machine that would take the session, and the answer names it. A move into another
 vendor's home (`vendor zai`, or a proxied launcher's) is named as one, and names the model it
 resumes on in that vendor's own ids (`glm-5.3`, `glm-5.3-flash`); without `model` it carries the session's own model evidence when that evidence is known; a cross-vendor move whose evidence is unserved must name `model` (and `effort` where the target harness needs it).
 

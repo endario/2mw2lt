@@ -685,7 +685,7 @@ export const TOOLS: ToolTable = {
       }
     },
     "rehome": {
-      "description": "Seat only: move a stopped Claude Code session to another account on the same machine, keeping its conversation. Name the account as for a launch, by its number under its vendor (Anthropic when vendor is not given), and the model and effort it resumes on, in that vendor's own ids; without them it resumes on the launcher's defaults. compact runs /compact on the account it leaves first; without_checkpoint, only with compact, skips the checkpoint that compact otherwise requires.",
+      "description": "Seat only: move a stopped Claude Code session to another account on the same machine, keeping its conversation. Name the account as for a launch, by its number under its vendor (Anthropic when vendor is not given), or name only the vendor and leave the account to placement, which takes the first of the vendor's accounts on the machine that takes the session; and the model and effort it resumes on, in that vendor's own ids; without them it resumes on the launcher's defaults. compact runs /compact on the account it leaves first; without_checkpoint, only with compact, skips the checkpoint that compact otherwise requires.",
       "fields": {
         "session": {
           "type": "string",
@@ -699,7 +699,7 @@ export const TOOLS: ToolTable = {
         },
         "account": {
           "type": "string",
-          "description": "The account to move it to: the team's number for it, or its id.",
+          "description": "The account to move it to: the team's number for it, or its id. Only with vendor may it be left out, for placement to choose.",
           "word": true
         },
         "model": {
@@ -733,10 +733,18 @@ export const TOOLS: ToolTable = {
       },
       "required": [
         "session",
-        "account",
         "reason"
       ],
       "rules": [
+        {
+          "need": {
+            "any": [
+              "vendor",
+              "account"
+            ]
+          },
+          "refused": "account is required without vendor"
+        },
         {
           "when": {
             "without_checkpoint": true
@@ -764,9 +772,14 @@ export const TOOLS: ToolTable = {
               }
             ]
           },
-          " ",
           {
-            "$field": "account"
+            "$if": "account",
+            "then": [
+              " ",
+              {
+                "$field": "account"
+              }
+            ]
           },
           {
             "$if": "model",
