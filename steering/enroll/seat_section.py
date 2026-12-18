@@ -17,6 +17,7 @@ holds the seat, printing nothing, for a caller that keeps the text it has.
 from __future__ import annotations
 
 import sys
+import urllib.parse
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -188,11 +189,20 @@ def units(flags: dict[str, str]) -> list[dict] | None:
 
 
 def rooms(flags: dict[str, str]) -> list[dict] | None:
-    """The rooms the brain can read, each with its instructions' revision where it has any; None when
-    they did not answer."""
-    got = go_read("/rooms", flags)
-    items = got[1].get("items") if got else None
-    return items if isinstance(items, list) else None
+    """The rooms the brain can read, every page of them, each with its instructions' revision where it
+    has any; None when they did not answer."""
+    listed: list[dict] = []
+    cursor = ""
+    while True:
+        path = "/rooms" + (f"?{urllib.parse.urlencode({'cursor': cursor})}" if cursor else "")
+        got = go_read(path, flags)
+        page = got[1] if got else None
+        if not isinstance(page, dict) or not isinstance(page.get("items"), list):
+            return None
+        listed.extend(page["items"])
+        cursor = page.get("next") or ""
+        if not cursor:
+            return listed
 
 
 def instructions(flags: dict[str, str], room: str) -> dict | None:

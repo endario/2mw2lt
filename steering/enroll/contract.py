@@ -3716,6 +3716,56 @@ if typing.TYPE_CHECKING:
         "unset": "typing.NotRequired[bool]",
     })
 
+    # ChannelReportBody is what a machine says of its channel account's sign-in: where it stands and,
+    # once it is signed in, who it is. State is signing-in, live, signed-out or failed; retired is Go's.
+    # The identity fields stand until a report names others, and a report that names none leaves them.
+    # Reason and RefreshExpiresAt belong to the state reported, so a report that names none clears them.
+    ChannelReportBody = typing.TypedDict("ChannelReportBody", {
+        "state": "str",
+        "external_org_id": "typing.NotRequired[str | None]",
+        "external_account_id": "typing.NotRequired[str | None]",
+        "display_name": "typing.NotRequired[str | None]",
+        "reason": "typing.NotRequired[str | None]",
+        "refresh_expires_at": "typing.NotRequired[str | None]",
+        "request": "typing.NotRequired[str | None]",
+    })
+
+    # ChannelReportAnswer is the state the account stands in once the report is taken.
+    ChannelReportAnswer = typing.TypedDict("ChannelReportAnswer", {
+        "state": "str",
+    })
+
+    # ChannelAccountsSelf is the channel accounts that name a machine as their own, with the channels
+    # each speaks for now: what its connector reads to learn a channel Go made, ended or retired.
+    ChannelAccountsSelf = typing.TypedDict("ChannelAccountsSelf", {
+        "items": "list[ChannelAccountOfMachine] | None",
+    })
+
+    # ChannelAccountOfMachine is one account of the machine that reads it, never a retired one.
+    ChannelAccountOfMachine = typing.TypedDict("ChannelAccountOfMachine", {
+        "id": "str",
+        "kind": "str",
+        "state": "str",
+        "external_org_id": "typing.NotRequired[str | None]",
+        "external_account_id": "typing.NotRequired[str | None]",
+        "display_name": "typing.NotRequired[str | None]",
+        "reason": "typing.NotRequired[str | None]",
+        "refresh_expires_at": "typing.NotRequired[str | None]",
+        "channels": "list[ChannelOfMachine] | None",
+    })
+
+    # ChannelOfMachine is one live conversation bound to a room, named as the connector speaks for it:
+    # the channel's wire id is what it presents as X-Channel.
+    ChannelOfMachine = typing.TypedDict("ChannelOfMachine", {
+        "id": "str",
+        "room": "str",
+        "conversation_type": "str",
+        "external_conversation_id": "str",
+        "peer_external_id": "typing.NotRequired[str | None]",
+        "bound_at": "str",
+        "title": "str",
+    })
+
     # ChannelAccount is a chat-app account of one workspace, with the conversations bound to it.
     ChannelAccount = typing.TypedDict("ChannelAccount", {
         "id": "str",
@@ -3728,6 +3778,7 @@ if typing.TYPE_CHECKING:
         "created_at": "str",
         "changed_at": "str",
         "channels": "list[ChannelAccountChannel] | None",
+        "instructions": "typing.NotRequired[RoomInstructionLayer | None]",
     })
 
     # ChannelAccountChannel is one live conversation of an account: the room it is bound to and its title.
@@ -3757,6 +3808,57 @@ if typing.TYPE_CHECKING:
         "external_conversation_id": "str",
         "peer_external_id": "typing.NotRequired[str | None]",
         "title": "str",
+    })
+
+    # ChannelSignin is a member asking a channel account's machine to sign it in: the international edition
+    # of the chat app where the person's account is on it.
+    ChannelSignin = typing.TypedDict("ChannelSignin", {
+        "international": "typing.NotRequired[bool]",
+    })
+
+    # ChannelSigninStarted is the request the ask opened: its id, the account and the time it stands to.
+    ChannelSigninStarted = typing.TypedDict("ChannelSigninStarted", {
+        "request": "str",
+        "account": "str",
+        "deadline": "str",
+    })
+
+    # ChannelSigninItem is one sign-in request as its requester reads it. State is "requested" until the
+    # machine answers, "linked" once it answers the link and code the person approves in the chat app,
+    # "failed" when the machine refused (Cause names the check) and "expired" past the deadline. What
+    # follows a link is the account's own state, which the machine reports.
+    ChannelSigninItem = typing.TypedDict("ChannelSigninItem", {
+        "request": "str",
+        "account": "str",
+        "state": "str",
+        "verification_uri": "typing.NotRequired[str]",
+        "user_code": "typing.NotRequired[str]",
+        "cause": "typing.NotRequired[str]",
+        "deadline": "str",
+    })
+
+    # MachineChannelSigninBody is what the door offers the machine to start a channel account's sign-in.
+    MachineChannelSigninBody = typing.TypedDict("MachineChannelSigninBody", {
+        "request": "str",
+        "account": "str",
+        "deadline": "str",
+        "international": "typing.NotRequired[bool]",
+    })
+
+    # MachineChannelSigninAnswer is the machine's answer to the start: Status "linked" with the verification
+    # link and user code the person approves with, or a refusal code with its non-secret Cause.
+    MachineChannelSigninAnswer = typing.TypedDict("MachineChannelSigninAnswer", {
+        "status": "str",
+        "verification_uri": "typing.NotRequired[str]",
+        "user_code": "typing.NotRequired[str]",
+        "cause": "typing.NotRequired[str]",
+    })
+
+    # MachineChannelSigninReceipt is the machine's answer to its channel sign-in action, as the answer route takes it.
+    MachineChannelSigninReceipt = typing.TypedDict("MachineChannelSigninReceipt", {
+        "uplink": "str",
+        "id": "str",
+        "result": "MachineChannelSigninAnswer",
     })
 
     # CheckoutCensus is one checkout as its machine last read it. A reported checkout is filed under
@@ -8095,11 +8197,13 @@ if typing.TYPE_CHECKING:
     # Room's CreatedBy is a RoomAuthor, or the string "platform" for the workspace's default room.
     # InstructionsRevision is the revision of the instructions a seat's post there names (the instructions
     # design, decisions 1 and 3): absent when the room has none, and for a collaborator, who reads no
-    # instructions. The text is read on its own, from the room's instructions route.
+    # instructions. The text is read on its own, from the room's instructions route. Archived is present
+    # once a member archives the room: it takes no post from then on and stays readable.
     Room = typing.TypedDict("Room", {
         "id": "str",
         "name": "str",
         "default": "bool",
+        "archived": "typing.NotRequired[bool]",
         "created_by": "typing.Any",
         "created_at": "str",
         "head": "int",
@@ -8113,6 +8217,20 @@ if typing.TYPE_CHECKING:
     RoomInstructions = typing.TypedDict("RoomInstructions", {
         "revision": "str",
         "layers": "list[RoomInstructionLayer] | None",
+        "wake": "RoomWake",
+    })
+
+    # RoomWake is what wakes the seat in a room (the instructions design, decision 6): the room's own setting,
+    # `mention` or `always`, null when it takes its kind's default, and that default. The wake a room runs
+    # under is its own when it has one, else the default.
+    RoomWake = typing.TypedDict("RoomWake", {
+        "wake": "str | None",
+        "default": "str",
+    })
+
+    # SetWakeBody is a write of a room's own wake: `mention`, `always`, or null for its kind's default.
+    SetWakeBody = typing.TypedDict("SetWakeBody", {
+        "wake": "str | None",
     })
 
     # RoomInstructionLayer is one layer of a room's instructions. Source is where the text comes from: the
@@ -8140,6 +8258,7 @@ if typing.TYPE_CHECKING:
     RoomInstructionsAnswer = typing.TypedDict("RoomInstructionsAnswer", {
         "revision": "str",
         "layers": "list[RoomInstructionLayer] | None",
+        "wake": "RoomWake",
         "replayed": "bool",
     })
 
@@ -8151,6 +8270,7 @@ if typing.TYPE_CHECKING:
         "account": "RoomAccount",
         "title": "str",
         "state": "typing.NotRequired[str]",
+        "read": "typing.NotRequired[str]",
         "text_max": "typing.NotRequired[int]",
     })
 
@@ -8262,6 +8382,18 @@ if typing.TYPE_CHECKING:
         "items": "list[RoomSearchHit] | None",
         "more": "bool",
         "next_before_seq": "typing.NotRequired[int]",
+    })
+
+    # RenameRoomBody is a room's new name.
+    RenameRoomBody = typing.TypedDict("RenameRoomBody", {
+        "name": "str",
+    })
+
+    # RoomList is a page of the rooms a principal may read, the default first. Next continues it from
+    # the page's last room and is absent on the last page.
+    RoomList = typing.TypedDict("RoomList", {
+        "items": "list[Room] | None",
+        "next": "typing.NotRequired[str]",
     })
 
     # RoomDeliveryBody is what a room's channel reports of a message it was owed: sent, with the chat's ids for
@@ -11187,6 +11319,7 @@ if typing.TYPE_CHECKING:
         "nested": "typing.NotRequired[list[str] | None]",
         "nested_omitted": "typing.NotRequired[int]",
         "registry": "typing.NotRequired[MachineRegistry]",
+        "channel_reads": "typing.NotRequired[dict[str, str]]",
     })
 
     # HarnessSpend is the account an account-free launch of one harness would spend on this machine
@@ -11391,7 +11524,12 @@ ROUTES = frozenset({
     "POST /{team}/{workspace}/api/v1/cards/{card}/unlinks",
     "GET /{team}/{workspace}/api/v1/channel-accounts",
     "POST /{team}/{workspace}/api/v1/channel-accounts",
+    "GET /{team}/{workspace}/api/v1/channel-accounts/self",
     "DELETE /{team}/{workspace}/api/v1/channel-accounts/{account}",
+    "PUT /{team}/{workspace}/api/v1/channel-accounts/{account}/instructions",
+    "POST /{team}/{workspace}/api/v1/channel-accounts/{account}/report",
+    "POST /{team}/{workspace}/api/v1/channel-accounts/{account}/signin",
+    "GET /{team}/{workspace}/api/v1/channel-accounts/{account}/signin/{request}",
     "PUT /{team}/{workspace}/api/v1/charter",
     "POST /{team}/{workspace}/api/v1/checkpoints",
     "GET /{team}/{workspace}/api/v1/checkpoints/{checkpoint}",
@@ -11519,6 +11657,8 @@ ROUTES = frozenset({
     "GET /{team}/{workspace}/api/v1/rooms",
     "POST /{team}/{workspace}/api/v1/rooms",
     "GET /{team}/{workspace}/api/v1/rooms/{room}",
+    "PATCH /{team}/{workspace}/api/v1/rooms/{room}",
+    "POST /{team}/{workspace}/api/v1/rooms/{room}/archive",
     "DELETE /{team}/{workspace}/api/v1/rooms/{room}/channel",
     "POST /{team}/{workspace}/api/v1/rooms/{room}/channel",
     "GET /{team}/{workspace}/api/v1/rooms/{room}/channel/owed",
@@ -11531,6 +11671,7 @@ ROUTES = frozenset({
     "POST /{team}/{workspace}/api/v1/rooms/{room}/messages/{message}/redaction",
     "GET /{team}/{workspace}/api/v1/rooms/{room}/requests",
     "GET /{team}/{workspace}/api/v1/rooms/{room}/search",
+    "PUT /{team}/{workspace}/api/v1/rooms/{room}/wake",
     "GET /{team}/{workspace}/api/v1/rulings",
     "POST /{team}/{workspace}/api/v1/rulings",
     "GET /{team}/{workspace}/api/v1/rulings/{ruling}",
@@ -11618,6 +11759,7 @@ ROUTES = frozenset({
     "POST /{team}/{workspace}/steering/agent/answer",
     "POST /{team}/{workspace}/steering/agent/attachment",
     "POST /{team}/{workspace}/steering/agent/census",
+    "POST /{team}/{workspace}/steering/agent/channel-signin",
     "GET /{team}/{workspace}/steering/agent/checkpoint/{session}",
     "POST /{team}/{workspace}/steering/agent/ci/layer",
     "POST /{team}/{workspace}/steering/agent/ci/runner",
@@ -11692,6 +11834,7 @@ PAGINATION = {
     "GET /{team}/{workspace}/api/v1/launches/ended": {"parameter":"before","collection":"items"},
     "GET /{team}/{workspace}/api/v1/machines": {"parameter":"cursor","collection":"items"},
     "GET /{team}/{workspace}/api/v1/releases": {"parameter":"next","collection":"releases","first":["tails","open","runs"]},
+    "GET /{team}/{workspace}/api/v1/rooms": {"parameter":"cursor","collection":"items"},
     "GET /{team}/{workspace}/api/v1/rooms/{room}/messages": {"parameter":"cursor","collection":"items","stop":"head","drop_query":["before"]},
     "GET /{team}/{workspace}/api/v1/rulings": {"parameter":"next","collection":"rulings"},
     "GET /{team}/{workspace}/api/v1/sessions/{session}/history": {"parameter":"before","collection":"events"},
@@ -11729,6 +11872,7 @@ QUERY = {
     "GET /{team}/{workspace}/api/v1/placements": {"launch": None, "gate": None, "session": None},
     "GET /{team}/{workspace}/api/v1/releases": {"limit": None, "next": None},
     "GET /{team}/{workspace}/api/v1/retires": {"since": None, "until": None},
+    "GET /{team}/{workspace}/api/v1/rooms": {"limit": None, "cursor": None, "archived": frozenset({"true"})},
     "GET /{team}/{workspace}/api/v1/rooms/{room}/messages": {"limit": None, "cursor": None, "before": None, "wait": None},
     "GET /{team}/{workspace}/api/v1/rooms/{room}/search": {"q": None, "since": None, "until": None, "limit": None, "before_seq": None},
     "GET /{team}/{workspace}/api/v1/rulings": {"state": frozenset({"unacknowledged", "effective"}), "kind": frozenset({"standing"}), "limit": None, "next": None},
