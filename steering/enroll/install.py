@@ -2164,6 +2164,11 @@ def install(root: Path | None, codex: bool = False, team: str | None = None,
             say("machine", f"{alias}: its credential kept, as no registration of this machine's shows it is this checkout's")
     reinstalled = False
     if view is None:
+        # A new admission needs the fingerprint. Check before asking anyone to approve (#14302).
+        try:
+            credential.hardware_identity()
+        except credential.NoCredential as e:
+            raise Stop(str(e)) from None
         # The workspace's GitHub login is the account the person most likely signs in as (#3954). With no
         # invitation to decide it, the account that signs in decides the team the workspace lands in, so
         # the approval page refuses any other: a team of another account's is chosen with --login.

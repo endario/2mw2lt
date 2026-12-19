@@ -88,6 +88,8 @@ def readable_accounts(repo: str) -> tuple[list[str], dict[str, str]]:
                              capture_output=True, text=True, timeout=30,
                              env={k: v for k, v in os.environ.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN")})
         if got.returncode:
+            if "unknown flag: --json" in got.stderr:
+                raise NoIdentity("this GitHub CLI lacks `gh auth status --json hosts`. Upgrade gh, then run install again")
             raise NoIdentity(f"gh could not list its accounts ({_said(got)}); run `gh auth status`")
         rows = json.loads(got.stdout)["hosts"].get("github.com", [])
         names = list(dict.fromkeys(row["login"] for row in rows if row.get("login")))

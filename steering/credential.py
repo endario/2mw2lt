@@ -398,13 +398,18 @@ def post(console: str, path: str, body: dict, timeout: float = 10.0) -> dict:
     return got
 
 
-def _exchange(d: dict, os_node: str, timeout: float = 10.0) -> dict:
+def hardware_identity() -> str:
+    """Read the same fingerprint before sign-in that approval and exchange will need."""
     import hardware
     try:
-        # Read on this machine, never carried in the file, so a copied file states other hardware.
-        body = {"secret": d["secret"], "os_node": os_node, "hardware": hardware.fingerprint()}
+        return hardware.fingerprint()
     except hardware.Unreadable as e:
         raise NoCredential(f"this machine's hardware identity cannot be read: {e}")
+
+
+def _exchange(d: dict, os_node: str, timeout: float = 10.0) -> dict:
+    # Read on this machine, never carried in the file, so a copied file states other hardware.
+    body = {"secret": d["secret"], "os_node": os_node, "hardware": hardware_identity()}
     if d.get("cluster"):
         # A review host's secret is its team's, so it names the cluster it asks for (doc 136 §3).
         body["cluster"] = d["cluster"]
@@ -571,11 +576,7 @@ def _native_post(origin: str, path: str, body: dict, headers: dict, timeout: flo
 
 
 def _holder() -> dict:
-    import hardware
-    try:
-        return {"hardware": hardware.fingerprint(), "os_node": _own_os_node()}
-    except hardware.Unreadable as e:
-        raise NoCredential(f"this machine's hardware identity cannot be read: {e}")
+    return {"hardware": hardware_identity(), "os_node": _own_os_node()}
 
 
 def routes(door: str) -> str:

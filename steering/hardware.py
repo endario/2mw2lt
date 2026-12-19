@@ -17,8 +17,9 @@ import re
 import subprocess
 
 LINUX_UUID = "/sys/devices/virtual/dmi/id/product_uuid"
-LINUX_FIX = ("it is root's alone until provisioning exposes it: run steering/host/agent-host.sh as root, "
-             "which writes /etc/tmpfiles.d/2mw2lt-product-uuid.conf and applies it")
+LINUX_FIX = ("as root, write and apply /etc/tmpfiles.d/2mw2lt-product-uuid.conf "
+             "as shown in /2mw2lt:ci under ‘A new Linux server’, ‘Packages and machine identity’. "
+             "On a full agent host, steering/host/agent-host.sh does this during provisioning")
 # Values that boards and hypervisors ship when they have none, so shared by unrelated machines.
 PLACEHOLDERS = {"0" * 32, "f" * 32, "03000200040005000006000700080009"}
 

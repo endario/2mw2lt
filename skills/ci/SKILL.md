@@ -64,11 +64,23 @@ one command.
 served root for this repository and `--team <this team's id>`. The kit and the slots are the machine's and are
 shared: the other team's jobs and this one's wait for the same slots.
 
-**A new Linux server:** Ubuntu 24.04 on x86_64 with `/dev/kvm`. As root there, over ssh, checking each
-step before the next:
+**A new Linux server.** These steps use Ubuntu 24.04 on x86_64 with `/dev/kvm`. Run them as root
+over ssh, checking each step before the next.
 
-1. **Packages:** `apt-get install -y qemu-system-x86 qemu-utils xfsprogs nftables git`. nftables loads
-   the kit's firewall, which keeps a job's VM off this server's loopback; a server whose `network.proxy`
+1. **Packages and machine identity.** Add [GitHub CLI's apt repository](https://github.com/cli/cli/blob/trunk/docs/install_linux.md#debian)
+   for a current `gh`. Install needs `gh auth status --json hosts` even with no GitHub login.
+   Give the agent read access to the machine's `product_uuid` now and at each boot, before anyone
+   approves enrolment. The rule makes it readable by every local user.
+
+   ```bash
+   apt-get update
+   apt-get install -y qemu-system-x86 qemu-utils xfsprogs nftables git gh python3
+   echo "z /sys/devices/virtual/dmi/id/product_uuid 0444 root root -" > /etc/tmpfiles.d/2mw2lt-product-uuid.conf
+   systemd-tmpfiles --create /etc/tmpfiles.d/2mw2lt-product-uuid.conf
+   ```
+
+   nftables loads the kit's firewall, which keeps a job's VM off this server's loopback.
+   A server whose `network.proxy`
    listens on its own loopback hosts no per-job VMs yet (#13767): ci-host's pulls and its VMs' proxy are
    fenced with them.
 2. **The volume the VMs live on**, XFS so that a VM's disk is a clone and not a copy. Each job it runs
@@ -123,15 +135,24 @@ step before the next:
    chmod 700 ~_2mw2lt && loginctl enable-linger _2mw2lt &&
    systemctl start user@$(id -u _2mw2lt).service && ls -d /run/user/$(id -u _2mw2lt)
    ```
-4. **Enrol it.** This is the one sign-in: it prints a page and a code. Give both to the team's owner, who
-   approves in their own browser; never open or approve it yourself.
+4. **Enrol it.** Install and its hooks need Python 3.12 or later. Ubuntu 24.04 supplies it.
+   Where `python3` is older (3.10 on Ubuntu 22.04), install a newer Python for `_2mw2lt` first.
+   For example, run `uv python install 3.13` as `_2mw2lt` and replace `/usr/bin/python3` below
+   with the absolute path that `uv python find --managed-python 3.13` prints for that user.
+   Install prints a page and a code. Give both to the team's owner, who approves in their own
+   browser. Never open or approve it yourself.
 
    ```bash
    runuser -l _2mw2lt -c '
+     set -e
      export XDG_RUNTIME_DIR=/run/user/$(id -u)
+     export STEERING_PYTHON=/usr/bin/python3
      [ -d ~/plugin ] || git clone -q https://github.com/endario/2mw2lt ~/plugin
-     git init -q ~/<owner>-<name> && cd ~/<owner>-<name> && git remote add origin https://github.com/<owner/name>
-     python3 ~/plugin/steering/enroll/install.py . --team <team id>'
+     git init -q ~/<owner>-<name>
+     cd ~/<owner>-<name>
+     [ "$(git remote get-url origin 2>/dev/null)" = "https://github.com/<owner/name>" ] ||
+       git remote add origin https://github.com/<owner/name>
+     "$STEERING_PYTHON" ~/plugin/steering/enroll/install.py . --team <team id>'
    ```
 
    It fetches no code of the repository's. A line saying `gh` is signed in to no account is expected here.
