@@ -1,4 +1,4 @@
-import { test, expect } from 'claude-code/testing'
+import { test, expect } from './kit'
 
 // A silent turn draws nothing (the owner, 2026-12-12). Only the drawing changes: this is the render
 // site alone.

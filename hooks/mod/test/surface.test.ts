@@ -1,4 +1,4 @@
-import { test, expect } from 'claude-code/testing'
+import { test, expect } from './kit'
 import { POINTER } from '../frames'
 import { Outbox, Streaming, agentOf, eventOf, interruptNote, ownNote, OWN_NOTE, PLATFORM_FROM } from '../surface'
 import { SLICE } from './rows-slice'

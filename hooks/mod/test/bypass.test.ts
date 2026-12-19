@@ -1,5 +1,5 @@
 import type { On } from 'claude-code'
-import { test, expect } from 'claude-code/testing'
+import { test, expect } from './kit'
 import { unansweredFrames, framesCalls, stampFramesResult, framesResultStamped, bypassTurn, bypassSay, POINTER } from '../frames'
 import { world, line, begin, never, TOOL, CLAIM_PATH, FRAME_PATH } from './world'
 

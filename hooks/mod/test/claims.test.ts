@@ -1,5 +1,5 @@
 import { register } from '../register'
-import { test, expect } from 'claude-code/testing'
+import { test, expect } from './kit'
 import { SEAT_TOOLS, TIMER_TOOLS } from '../frames'
 import { world, begin, never } from './world'
 

@@ -1,4 +1,4 @@
-import { test, expect } from 'claude-code/testing'
+import { test, expect } from './kit'
 import { classified, commandNote, ranResult, RESULT_MAX } from '../surface'
 import { world, begin, never } from './world'
 

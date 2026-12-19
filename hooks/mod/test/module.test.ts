@@ -1,6 +1,6 @@
 import type { On } from 'claude-code'
 import { register, WAITS } from '../register'
-import { test, expect } from 'claude-code/testing'
+import { test, expect } from './kit'
 import { lines, atLeast, pick, lacking, unrecorded, invokes, retryDelay, lifecycle, nextSeat, asksSeat, seatCall, seatSchema, entryRefusal, framesEntry, obsoleteSeatRefusal, resendId, capBulletin, sectionRevision, stampFramesResult, POINTER, CHECKPOINT, SEAT_SECTION, BULLETIN_SECTION } from '../frames'
 import { world, line, begin, never, MESSAGE, TOOL, FRAME_PATH, CLAIM_PATH, ROOT, AGENT } from './world'
 import type { HoldPoll } from './world'

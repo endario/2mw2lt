@@ -179,6 +179,28 @@ Written beside other labels, a size matches nothing and waits. No workspace's la
 (documentation/ci/team-mac-runners/the-ladder.md). Split one that starts many services at once into a matrix. Docker images stay in the cache between jobs; containers, volumes
 and networks do not.
 
+### Jobs that start Supabase
+
+Pin the job's Supabase CLI to v3.3.0 or later for the Kong connection limit fixes
+([supabase/cli#7735](https://github.com/supabase/cli/pull/7735) and
+[supabase/cli#7748](https://github.com/supabase/cli/pull/7748)). A REST health check can get
+`unexpected status 502` from Kong even when PostgREST has started. The 502 alone doesn't tell you why.
+
+Give the Actions step a deadline covering both attempts (for example, `timeout-minutes: 10`).
+Use the same project as the CLI. In the project's `supabase/` directory, `config.json` or
+`config.jsonc` takes precedence over `config.toml`. Below, `id` is the effective `project_id`
+as the CLI sanitizes it for Docker container names.
+
+1. Before running `supabase start`, watch for the project's Kong container in the background.
+   As soon as it starts, save both streams of `docker logs --follow "supabase_kong_${id}"`.
+   Capture them on each attempt because the CLI can remove Kong on failure.
+2. When `supabase start` returns, stop the watcher and log capture. On failure, print the saved
+   Kong logs with secrets redacted. Preserve the start command's exit status even if Kong never started.
+3. Retry once only if the CLI reports `supabase_rest_${id} unexpected status 502` as the sole
+   health check failure. Repeat the same `supabase start` command with the same working directory,
+   environment and arguments, including any `--exclude` flags. Let the CLI wait for readiness
+   on each attempt. Fail the step on any other error or a failed retry.
+
 ## 4. Prove it
 
 1. Move one short job first. Its run shows the runner's name, and `/ci/runners` lists it under the

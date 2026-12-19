@@ -505,11 +505,12 @@ if typing.TYPE_CHECKING:
         "state": "str",
     })
 
-    # MachineAccountSigninBody is what the door offers the machine to start a sign-in (D3): the request, its
-    # deadline, and the account the person picked, by its account and organization uuids, empty for a new one.
+    # MachineAccountSigninBody starts a sign-in with a request and deadline. A named start carries
+    # both UUIDs. Only an explicit NewAccount permits a start without them.
     MachineAccountSigninBody = typing.TypedDict("MachineAccountSigninBody", {
         "request": "str",
         "deadline": "str",
+        "new_account": "typing.NotRequired[bool]",
         "account_uuid": "typing.NotRequired[str]",
         "organization_uuid": "typing.NotRequired[str]",
     })
@@ -537,7 +538,8 @@ if typing.TYPE_CHECKING:
         "sealed": "str",
     })
 
-    # MachineAccountSigninCodeAnswer is the machine's answer to the code: Status "placed" with the home's
+    # MachineAccountSigninCodeAnswer can first ask to "reserve" a new identity with both UUIDs, leaving the
+    # action open. The final answer is "placed" with the home's
     # label and the account signed in to, or a refusal code
     # with its non-secret Cause (D5) and Check, the agent log's own name for what refused it.
     MachineAccountSigninCodeAnswer = typing.TypedDict("MachineAccountSigninCodeAnswer", {
@@ -1916,7 +1918,8 @@ if typing.TYPE_CHECKING:
     # ClosedPart is each slot of the machine's login a person closed in its team, written to an agent whose stream accepts
     # `closed` (documentation/accounts/plans/account-management/slice-2-withdraw.md W8). A slot is named by its harness and
     # label, and the credentials it closes by every name they are read by, a key's hash and an account's id, there now or not.
-    # Version is the hex sha256 of the slots as sent. Slots is empty, never absent, where nothing is closed.
+    # Version is an opaque digest of the slots and placement decisions. Coordination computes it and the agent
+    # must echo it unchanged if acknowledging this part. Slots is empty, never absent, where nothing is closed.
     ClosedPart = typing.TypedDict("ClosedPart", {
         "version": "str",
         "slots": "list[ClosedSlot] | None",
@@ -6854,6 +6857,7 @@ if typing.TYPE_CHECKING:
     # ManagementReading is one whole successful source capture. Missing members are unknown, not
     # retained members of a previous capture. Event times never advance just because capture succeeds.
     ManagementReading = typing.TypedDict("ManagementReading", {
+        "limit_menu_since": "typing.NotRequired[str]",
         "sampled_at": "str",
         "turn": "typing.NotRequired[ManagementTurn | None]",
         "step": "typing.NotRequired[ManagementStep | None]",
@@ -9093,7 +9097,7 @@ if typing.TYPE_CHECKING:
 
     # SessionStanding is a session's standing as Go reads it (doc 189 §1), so the Fleet draws it rather
     # than deriving its own. It is nil for the seat's holder, and for a session never read that is
-    # neither kept nor yet stale. Activity is working, waiting, concluded, idle or dialog — a dialog
+    # neither kept nor yet stale. Activity is working, waiting, limited, concluded, idle or dialog — a dialog
     # somebody must answer holding the turn — signed-out where its
     # account's login lapsed, or offline where its machine's agent is gone and it holds no hold of its
     # own (doc 195 §3), nil when the session has not reported one; Since is when its activity began, or its enrolment where it has none. Stale

@@ -1,5 +1,5 @@
 import type { On } from 'claude-code'
-import { test, expect } from 'claude-code/testing'
+import { test, expect } from './kit'
 import { moduleLine, MODULE_LINE_MAX, POINTER } from '../frames'
 import { world, line, begin, never } from './world'
 

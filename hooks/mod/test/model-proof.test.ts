@@ -1,4 +1,4 @@
-import { test, expect } from 'claude-code/testing'
+import { test, expect } from './kit'
 import { world, begin, never } from './world'
 
 const HELD = { lines: [], code: 0 as const, hold: never }

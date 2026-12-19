@@ -1,4 +1,4 @@
-import { test, expect } from 'claude-code/testing'
+import { test, expect } from './kit'
 import { seatCall, timerCall, SEAT_TOOLS, TIMER_TOOLS } from '../frames'
 import { CASES } from './tool-cases'
 

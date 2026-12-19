@@ -1,4 +1,4 @@
-import { test, expect } from 'claude-code/testing'
+import { test, expect } from './kit'
 import { world, begin, never, HANDOVER } from './world'
 
 // The command that moves a session by its own word (#12348, design addendum 2026-12-15, the owner's ruling of

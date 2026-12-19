@@ -1,5 +1,5 @@
 import type { On } from 'claude-code'
-import { test, expect } from 'claude-code/testing'
+import { test, expect } from './kit'
 import { behind, installs, newer, packTools, packsDiff, staleTurn, toolDiff } from '../frames'
 import type { Install } from '../frames'
 import { world, begin, never } from './world'
