@@ -675,6 +675,7 @@ if typing.TYPE_CHECKING:
         "peak_override": "typing.NotRequired[PeakOverrideRead | None]",
         "resets_by": "str | None",
         "burn_scope": "typing.NotRequired[str | None]",
+        "burn_by_seat": "typing.NotRequired[bool]",
         "mode": "str",
         "base_mode": "str",
         "stopped_by_login": "str | None",
@@ -938,11 +939,14 @@ if typing.TYPE_CHECKING:
     # AccountBurn is the body of POST /accounts/burn: start a targeted manual burn, or stop it. Scope
     # is the reach a start carries; absent it keeps the account's last reach, first defaulting to workspace,
     # the narrowest reach every manager may choose. A stop always ends the reach its start captured.
+    # Only the seat supplies Words and Channel, the owner's exact request and where it was received.
     AccountBurn = typing.TypedDict("AccountBurn", {
         "vendor": "str",
         "account_id": "str",
         "burn": "bool",
         "scope": "typing.NotRequired[str | None]",
+        "words": "typing.NotRequired[str]",
+        "channel": "typing.NotRequired[str]",
     })
 
     # AccountBurnStated answers with the captured end, null when the burn is stopped, and the reach the
@@ -12028,6 +12032,8 @@ QUERY = {
     "GET /{team}/{workspace}/api/v1/releases": {"limit": None, "next": None},
     "GET /{team}/{workspace}/api/v1/retires": {"since": None, "until": None},
     "GET /{team}/{workspace}/api/v1/rooms": {"limit": None, "cursor": None, "archived": frozenset({"true"})},
+    "POST /{team}/{workspace}/api/v1/rooms/{room}/archive": {"expected_channel": None},
+    "DELETE /{team}/{workspace}/api/v1/rooms/{room}/channel": {"expected_channel": None},
     "GET /{team}/{workspace}/api/v1/rooms/{room}/messages": {"limit": None, "cursor": None, "before": None, "wait": None},
     "GET /{team}/{workspace}/api/v1/rooms/{room}/search": {"q": None, "since": None, "until": None, "limit": None, "before_seq": None},
     "GET /{team}/{workspace}/api/v1/rulings": {"state": frozenset({"unacknowledged", "effective"}), "kind": frozenset({"standing"}), "limit": None, "next": None},

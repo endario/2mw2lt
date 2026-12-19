@@ -1514,6 +1514,16 @@ def seat_peak_override(session: str, token: str, verb: str, body: dict, key: str
     return f"peak override: {o['vendor']} {o['work']} until {o['until'][11:16]} UTC: {o['why']}"
 
 
+def seat_burn(session: str, token: str, body: dict, key: str) -> str:
+    """Start or stop on the owner's word. A retry reports the burn as it stands now."""
+    seat_generation(session, token)
+    answer = write("/accounts/burn", body, key, SESSION_CARRIER, token)
+    state = "stopped"
+    if end := answer.get("burn_by"):
+        state = f"until {end[:16].replace('T', ' ')} UTC"
+    return f"burn: {answer['vendor']} {body['account_id']} ({answer['account_id']}) {state}, {answer['scope']}"
+
+
 def seat_spend_mode(session: str, token: str, body: dict, key: str) -> str:
     """The holder sets how an account is spent in the team (`POST /accounts/mode`, doc 230 D2) on the
     owner's ask, keyed by the line's own key so a rerun after a lost answer is answered from the first.

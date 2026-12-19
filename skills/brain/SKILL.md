@@ -538,7 +538,7 @@ quota that cannot be spent in time, and held
 `excluded:ahead-of-pace` until the `until` its verdict names once it catches up; or `reserve`, ranked after the non-reserve accounts in its own tier, so it leads only
 when every other runs short, and its unspent quota is never told. Its
 owner sets it, and you may on their word, as you halt one (below); a live burn over it is the
-`incentive`, and the burn is theirs alone. It is the whole fleet every
+`incentive`. You may start or stop it only on their word (below). It is the whole fleet every
 time, so the last one is the answer. Every held session, you included, is also sent
 `data: {"kind": "usage", "account", "verdict", "tightest", "incentive", "label"}`: its own account's row
 and `label`, its member's name for it or `null`,
@@ -567,9 +567,25 @@ echo "spend-mode: token @lease anthropic 3 reserve via the desk's Direct line, 2
 ```
 
 The base mode is set as the owner's, and the word is kept as the seat's act on their behalf, with
-your session, epoch, their words and the channel. A line without their words, or naming `burn`, is
-refused before it is sent: a burn is the owner's alone, from the console. Under their live burn your
-word sets the mode the burn returns to, and the answer says the burn runs on.
+your session, epoch, their words and the channel. Under a live burn, `spend-mode:` sets the mode
+the burn returns to and leaves it running.
+
+**A manual burn, on the owner's word (#14273).** Use `burn:` only when the owner asks to start
+one and `burn-stop:` only when they ask to stop it. Name the account as above. Give the channel
+and time after `via` and their exact words after the first `: `. Use `printf %s` so you add no newline.
+The seat records both acts on their behalf.
+
+```bash
+printf %s 'burn: token @lease openai 3 workspace via phone, 2026-12-19 06:10Z: burn 3 here' \
+  | "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/lease.py" say
+printf %s 'burn-stop: token @lease openai 3 via phone, 2026-12-19 06:15Z: stop burning 3' \
+  | "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/lease.py" say
+```
+
+Start in `workspace` (the default). Use `team` or `everywhere` only when asked for that reach.
+The team owner may burn across the team. Only the account owner may burn everywhere it is shared.
+A stop takes no reach and ends all copies of that burn. The owner can also stop it on the desk
+by choosing another spend mode.
 
 An `account-rate` notice is a vendor price change, not the owner's incentive or a forced
 exclusion. The `fleet` verdict's `rate` and `next_rate` give the account-wide current price and

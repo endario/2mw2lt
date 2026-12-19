@@ -48,7 +48,7 @@ def held(flags: dict[str, str]) -> dict | None:
 
 GO_NOT_SEATED = "refused: this session does not hold the seat ({why})"
 # Go's refusals of a holder whose seat moved between its read of the seat and its command.
-SEAT_LOST = frozenset({"seat-not-holder", "seat-generation-stale"})
+SEAT_LOST = frozenset({"seat-not-holder", "seat-not-held", "seat-generation-stale"})
 # The daemon's launch-reason-is-a-brief, told with where the work belongs.
 REASON_IS_A_BRIEF = "a launch without a brief takes a reason of at most 300 characters: put the work on the line after the launch, as `brief: <the work>`, and say only why in the reason, since the session the launch starts is never told it"
 _NEED = re.compile(r"^(?P<verb>dispose|promote):\s*token\s+@lease\s+(?P<item>\S+)\s+(?P<reason>.+)$", re.S)
@@ -174,15 +174,21 @@ _PRODUCTION_USAGE = "production: token @lease hold <why>` · `production: token 
 # The seat sets how an account is spent in the team (doc 230 D2, #12595) on the owner's ask, as it
 # halts one: the account as a launch names it within its vendor — the team's number, the team owner's
 # label or its own id — then where and when the owner asked after `via`, and their words after the
-# first ": ", as `out-of-band:` reads them. Burn is the owner's alone, from the console.
+# first ": ", as `out-of-band:` reads them. A manual burn has its own start and stop.
 _SPEND_MODE = re.compile(r"^spend-mode:\s*token\s+@lease\s+(?P<vendor>[a-z0-9][a-z0-9-]{0,31})\s+(?P<account>\S{1,256})"
                          r"\s+(?P<mode>\S+)\s+via\s+(?P<rest>.+)$", re.S)
 _SPEND_MODE_USAGE = "spend-mode: token @lease <vendor> <account> normal|conservative|reserve via <where and when>: <their words>"
 _SPEND_MODES = ("normal", "conservative", "reserve")
+_BURN = re.compile(r"^burn(?:-stop)?:\s*token\s+@lease\s+(?P<vendor>[a-z0-9][a-z0-9-]{0,31})\s+(?P<account>\S{1,256})"
+                   r"(?:\s+(?P<scope>workspace|team|everywhere))?\s+via (?P<rest>.+)$", re.S)
+_BURN_USAGE = {
+    "burn": "burn: token @lease <vendor> <account> [workspace|team|everywhere] via <where and when>: <their words>",
+    "burn-stop": "burn-stop: token @lease <vendor> <account> via <where and when>: <their words>",
+}
 _INTERVENED_CAUSES = ("unheard", "stalled", "dead", "conflict", "queue-red", "ceiling", "stale-card", "release-red", "other")
 # Every lease verb `go_say` sends to Go, so a refusal of another names what this client takes.
 GO_VERBS = tuple(sorted({"answer-ask", "authorship", "backlog", "cancel", "close", "dispose", "floor", "gate-cancel", "hand-back", "intervened", "launch", "lift", "out-of-band", "production", "promote", "propose-close", "relay", "roster", "spend-mode",
-                         "withdraw", "answer", "regroup", *_ACTION, *_KEEP_USAGE, *_PEAK}))
+                         "withdraw", "answer", "regroup", *_BURN_USAGE, *_ACTION, *_KEEP_USAGE, *_PEAK}))
 # The paths `go_post` takes: each is the seat's own command, translated to the route Go serves.
 POST_TARGETS = ("/steering/seat/read", "/steering/brain/reply", "/steering/brain/attach",
                 "/steering/brain/detach", "/steering/push/raise", "/steering/body/speak")
@@ -240,8 +246,8 @@ def go_say(rec: dict, line: str, key: str) -> tuple[int, str, bool]:
         return _go_keep(rec, verb, line, key)
     if verb in _PEAK:
         return _go_peak(rec, verb, line, key)
-    if verb == "spend-mode":
-        return _go_spend_mode(rec, line, key)
+    if verb == "spend-mode" or verb in _BURN_USAGE:
+        return _go_spend_mode(rec, verb, line, key)
     if verb == "answer":
         return _go_answer(rec, line, key)
     if verb == "regroup":
@@ -790,24 +796,33 @@ def _go_peak(rec: dict, verb: str, line: str, key: str) -> tuple[int, str, bool]
     return 0, said, False
 
 
-def _go_spend_mode(rec: dict, line: str, key: str) -> tuple[int, str, bool]:
+def _go_spend_mode(rec: dict, verb: str, line: str, key: str) -> tuple[int, str, bool]:
     """`spend-mode:` on Go: the seat sets how an account is spent in the team on the owner's ask
     (#12595), kept as its act on their behalf with their words and where it heard them. Go admits only
     the holder, never a steward, and only for an account the team's owner owns."""
     import refusal
     import session_routes
-    m = _SPEND_MODE.match(line)
+    burn = verb in _BURN_USAGE
+    m = (_BURN if burn else _SPEND_MODE).match(line)
     channel, sep, words = (m["rest"].partition(": ") if m else ("", "", ""))
-    if not sep or not words.strip() or not channel.strip():
-        return 2, refusal.use("spend-mode", f"malformed spend-mode: on Go it is `{_SPEND_MODE_USAGE}`"), False
-    if m["mode"] == "burn":
-        return 2, refusal.use("spend-mode", "a burn is the owner's alone: they start it on the account in the console"), False
-    if m["mode"] not in _SPEND_MODES:
-        return 2, refusal.use("spend-mode", f"{m['mode'][:40]} is no mode: on Go it is `{_SPEND_MODE_USAGE}`"), False
-    body = {"vendor": m["vendor"], "account_id": m["account"], "mode": m["mode"],
-            "words": words.strip(), "channel": " ".join(channel.split())}
+    if not sep or not words.strip() or not channel.strip() or (verb == "burn-stop" and m["scope"]):
+        usage = _BURN_USAGE.get(verb, _SPEND_MODE_USAGE)
+        return 2, refusal.use(verb, f"malformed {verb}: on Go it is `{usage}`"), False
+    body = {"vendor": m["vendor"], "account_id": m["account"]}
+    if burn:
+        body.update(burn=verb == "burn", words=words, channel=channel)
+        if verb == "burn":
+            body["scope"] = m["scope"] or "workspace"
+        send = session_routes.seat_burn
+    else:
+        if m["mode"] == "burn":
+            return 2, refusal.use(verb, f"start a burn with `{_BURN_USAGE['burn']}`"), False
+        if m["mode"] not in _SPEND_MODES:
+            return 2, refusal.use(verb, f"{m['mode'][:40]} is no mode: on Go it is `{_SPEND_MODE_USAGE}`"), False
+        body.update(mode=m["mode"], words=words.strip(), channel=" ".join(channel.split()))
+        send = session_routes.seat_spend_mode
     try:
-        said = session_routes.seat_spend_mode(rec["session"], rec["token"], body, key)
+        said = send(rec["session"], rec["token"], body, key)
     except session_routes.NotSeated as why:
         return 1, GO_NOT_SEATED.format(why=why), False
     except session_routes.Unsent as e:
@@ -818,7 +833,7 @@ def _go_spend_mode(rec: dict, line: str, key: str) -> tuple[int, str, bool]:
         if e.code in SEAT_LOST:
             return 1, GO_NOT_SEATED.format(why=e), False
         if session_routes.settled(e):
-            return 1, refusal.answered("spend-mode", e), False
+            return 1, refusal.answered(verb, e), False
         return 1, refusal.retry(str(e)), True
     return 0, said, False
 
@@ -1322,9 +1337,9 @@ def main(argv: list[str]) -> int:
         except UnicodeDecodeError:
             print("refused: the line is not UTF-8 text; nothing was sent")
             return 2
-        # A close quotes the owner: its bytes are kept as given, line endings and a final newline among
-        # them, and only the space before the verb goes (#13726). Every other verb is read as text was.
-        line = raw.lstrip() if raw.lstrip().startswith("close:") else raw.replace("\r\n", "\n").replace("\r", "\n").strip()
+        # Close and the two burn verbs quote the owner verbatim, including a final newline (#13726).
+        quoted = raw.lstrip().startswith(("close:", "burn:", "burn-stop:"))
+        line = raw.lstrip() if quoted else raw.replace("\r\n", "\n").replace("\r", "\n").strip()
         code, said, unsure = go_say(rec, line, key)
         print(said)
         if unsure:
