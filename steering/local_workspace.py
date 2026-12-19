@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import sys
 import time
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -351,18 +352,63 @@ class CheckoutReadTimeout(CheckoutUnnamed, LocalReadTimeout):
         LocalReadTimeout.__init__(self, read, waited)
 
 
-def _git(anchor: Path, args: list[str], timeout: float | None) -> subprocess.CompletedProcess:
+def _git(anchor: Path, args: list[str], timeout: float | None, *, local_only: bool = False) -> subprocess.CompletedProcess:
     """One git read in the checkout, its failure to answer or to start raised as `CheckoutUnnamed`,
     and an answer that is not UTF-8 too, said without the bytes, which may be an origin's credential."""
+    # Git 2.39 predates --no-lazy-fetch. Deny every transport as well,
+    # so a missing object in a partial clone never prompts a network read.
+    env = None
+    if local_only:
+        env = {name: value for name, value in os.environ.items() if name not in _REDIRECTIONS}
+        env.update(GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="")
     try:
         return subprocess.run(["git", "-C", str(anchor), *args], capture_output=True, text=True, encoding="utf-8",
-                              errors="strict", timeout=timeout)
+                              errors="strict", timeout=timeout, env=env)
     except UnicodeDecodeError:
         raise CheckoutUnnamed(f"git answered {args[0]} in bytes that are not UTF-8") from None
     except subprocess.TimeoutExpired:
         raise CheckoutReadTimeout(f"git {' '.join(args)} in {anchor}", timeout) from None
     except OSError as e:
         raise CheckoutUnnamed(f"git could not start ({type(e).__name__})") from None
+
+
+def checkout_leftovers(anchor: Path, budget: Budget) -> list[str]:
+    """What the invoking checkout shows locally at done. Remote-tracking refs can lag
+    the server. Only the census judges squash merges or decides what can be removed."""
+    def git(*args: str) -> subprocess.CompletedProcess:
+        return _git(anchor, ["--no-optional-locks", "-c", "core.fsmonitor=false",
+                             *args], budget.left("checkout snapshot"), local_only=True)
+
+    notes = []
+    try:
+        dirty = git("status", "--porcelain=v1", "--untracked-files=normal", "--ignore-submodules=none")
+        if dirty.returncode:
+            notes.append("Could not read the working tree")
+        elif dirty.stdout:
+            notes.append("The working tree has uncommitted changes")
+        tip = git("rev-list", "--max-count=1", "HEAD", "--not", "--remotes")
+        if tip.returncode:
+            notes.append("Could not compare HEAD with local remote-tracking refs")
+        elif tip.stdout.strip():
+            notes.append("HEAD has commits absent from local remote-tracking refs")
+        paths = git("rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir")
+        dirs = paths.stdout.splitlines()
+        if paths.returncode or len(dirs) != 2:
+            notes.append("Could not determine whether this is a linked worktree")
+        elif dirs[0] != dirs[1]:
+            default = git("symbolic-ref", "--quiet", "refs/remotes/origin/HEAD")
+            if default.returncode not in (0, 1):
+                raise CheckoutUnnamed("default branch unknown")
+            ref = "origin/HEAD" if default.returncode == 0 else "origin/main"
+            target = f"refs/remotes/{ref}"
+            merged = git("merge-base", "--is-ancestor", "HEAD", target)
+            if merged.returncode == 0:
+                notes.append(f"This linked worktree remains with HEAD already in local {ref}")
+            elif merged.returncode != 1:
+                notes.append("The linked worktree merge status is unknown")
+    except (CheckoutUnnamed, LocalReadTimeout):
+        notes.append("The checkout check was incomplete")
+    return notes
 
 
 def _git_refused(out: subprocess.CompletedProcess, what: str) -> CheckoutUnnamed:
@@ -683,6 +729,110 @@ def errno_name(why: OSError) -> str:
     """An OS error's symbolic name, which says what failed without the path or text it carries."""
     import errno
     return errno.errorcode.get(why.errno, type(why).__name__) if why.errno else type(why).__name__
+
+
+# Local process reads shared by runtime identification and the advisory done snapshot.
+ENV_ENTRIES = 8192
+ENV_BYTES = 4 << 20
+
+
+def _procargs_split(data: bytes) -> tuple[list[str], list[str] | None] | None:
+    """KERN_PROCARGS2's argv and environment: argc, the executable's path, padding, argv, then the
+    environment up to an empty string, then the kernel's own strings. The environment is None
+    when the buffer ends before that empty string, as it does for a platform binary, whose
+    environment the kernel withholds (`proc.Env` in Go)."""
+    import ctypes
+    if len(data) < ctypes.sizeof(ctypes.c_int):
+        return None
+    count = ctypes.c_int.from_buffer_copy(data[:4]).value
+    if count <= 0:
+        return None
+    start = data.find(b"\0", 4)
+    if start < 0:
+        return None
+    start += 1
+    while start < len(data) and data[start] == 0:
+        start += 1
+    parts = data[start:].split(b"\0", count)
+    if len(parts) <= count:
+        return None
+    argv = [os.fsdecode(part) for part in parts[:count]]
+    env, rest = [], parts[count]
+    while len(env) <= ENV_ENTRIES:
+        word, found, rest = rest.partition(b"\0")
+        if not found:
+            return argv, None
+        if not word:
+            return argv, env
+        env.append(os.fsdecode(word))
+    return argv, None
+
+
+def _procargs(data: bytes) -> list[str] | None:
+    split = _procargs_split(data)
+    return split[0] if split else None
+
+
+def _environ(entries: list[str]) -> dict[str, str] | None:
+    """Entries as a mapping, each name's first winning as getenv(3) reads it; None past the cap,
+    where a truncated environment could name the wrong value."""
+    if len(entries) > ENV_ENTRIES:
+        return None
+    out: dict[str, str] = {}
+    for entry in entries:
+        name, found, value = entry.partition("=")
+        if found and name not in out:
+            out[name] = value
+    return out
+
+
+def _sysctl_procargs(pid: int) -> bytes | None:
+    import ctypes.util
+    lib = ctypes.CDLL(ctypes.util.find_library("c"))
+    lib.sysctl.argtypes = [ctypes.POINTER(ctypes.c_int), ctypes.c_uint, ctypes.c_void_p,
+                          ctypes.POINTER(ctypes.c_size_t), ctypes.c_void_p, ctypes.c_size_t]
+    lib.sysctl.restype = ctypes.c_int
+    mib = (ctypes.c_int * 3)(1, 49, pid)
+    size = ctypes.c_size_t()
+    if lib.sysctl(mib, 3, None, ctypes.byref(size), None, 0) or not size.value:
+        return None
+    buf = ctypes.create_string_buffer(size.value)
+    if lib.sysctl(mib, 3, buf, ctypes.byref(size), None, 0):
+        return None
+    return buf.raw[:size.value]
+
+
+def process_argv(pid: int) -> list[str] | None:
+    """Exact argument boundaries. This module also runs in dependency-free enrollment hooks."""
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
+        return None
+    try:
+        if sys.platform != "darwin":
+            data = Path(f"/proc/{pid}/cmdline").read_bytes()
+            return [os.fsdecode(part) for part in data.split(b"\0")[:-1]] if data.endswith(b"\0") else None
+        data = _sysctl_procargs(pid)
+        return _procargs(data) if data else None
+    except (OSError, AttributeError, ValueError):
+        return None
+
+
+def process_env(pid: int) -> dict[str, str] | None:
+    """The environment pid was started with, or None where it cannot be read: macOS withholds a
+    platform binary's, Linux a process that is not dumpable's (`proc.Env` in Go)."""
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
+        return None
+    try:
+        if sys.platform == "darwin":
+            data = _sysctl_procargs(pid)
+            split = _procargs_split(data) if data else None
+            return _environ(split[1]) if split and split[1] is not None else None
+        with open(f"/proc/{pid}/environ", "rb") as f:
+            data = f.read(ENV_BYTES + 1)
+        if len(data) > ENV_BYTES:
+            return None
+        return _environ([os.fsdecode(w) for w in data.split(b"\0") if w])
+    except (OSError, AttributeError, ValueError):
+        return None
 
 
 class LaunchUnplaced(OSError):

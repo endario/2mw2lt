@@ -18,7 +18,7 @@ sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
 from door import display_reply, occurrence, OCCURRENCE  # noqa: E402
 import ack  # noqa: E402
-from local_workspace import LOCAL_READ_SECONDS, LocalReadTimeout, workspace_root  # noqa: E402
+from local_workspace import Budget, LOCAL_READ_SECONDS, LocalReadTimeout, checkout_leftovers, workspace_root  # noqa: E402
 
 # `recommend:` and `ask:` share the session-owned status path and door admission. `say:` remains
 # deliberately absent — it is speech routed by `say.py`.
@@ -93,6 +93,112 @@ from verb_help import _invocation as help_invocation, error, help_requested, scr
 ANNOUNCE = re.compile(r"(?:--card (?P<card>[0-9a-f]{1,24}))?"
                       r"(?:\s*as (?P<agent>\S+/\S+)(?: on (?P<branch>\S+)(?: in (?P<repo>[^/\s]+/[^/\s]+))?)?)?"
                       r"(?:\s+doing (?P<work>.+))?")
+
+
+def _marked_orphans(budget: Budget) -> list[str]:
+    """A snapshot while the turn is running. A launch marker is required even
+    for a process adopted by init or the login's systemd. No process is signalled."""
+    marker = os.environ.get("STEERING_SESSION_MARKER")
+    if not marker:
+        return ["The process check needs a launch marker"]
+    listing = budget.run(["/bin/ps", "-A", "-o", "pid=,ppid=,uid="], "process snapshot",
+                         capture_output=True, text=True)
+    if listing.returncode or not listing.stdout.strip():
+        return ["The process check was unavailable"]
+
+    # A /proc read can stall in the kernel. As for the workspace lookup,
+    # a daemon reader cannot keep the verb alive past its remaining budget.
+    import threading
+    result = []
+
+    def read():
+        try:
+            result.append(_adopted_pids(listing.stdout, marker, budget))
+        except Exception:
+            # A thread traceback could expose the very evidence we omit.
+            result.append(["The process check was incomplete"])
+
+    reader = threading.Thread(target=read, daemon=True)
+    reader.start()
+    reader.join(budget.left("adopted processes"))
+    return result[0] if result else ["The process check was incomplete"]
+
+
+def _adopted_pids(table: str, marker: str, budget: Budget) -> list[str]:
+    import local_workspace
+    parents = {}
+    own = set()
+    for line in table.splitlines():
+        pid, parent, uid = map(int, line.split())
+        parents[pid] = parent
+        if pid > 1 and uid == os.geteuid():
+            own.add(pid)
+    # The running harness may itself have been adopted.
+    chain = set()
+    pid = os.getpid()
+    while pid > 1 and pid not in chain:
+        chain.add(pid)
+        pid = parents.get(pid, 0)
+    found = []
+    incomplete = False
+    # Mirror machine/internal/agent/strays.go's adopted check. This
+    # classification only selects candidates for the exact marker check.
+    adopters = {1: True}
+    for pid, parent in parents.items():
+        if pid not in own or pid in chain:
+            continue
+        try:
+            if parent not in adopters:
+                if sys.platform != "linux" or parent not in own:
+                    continue
+                budget.left("adopting parent")
+                argv = local_workspace.process_argv(parent)
+                if not argv:
+                    incomplete = True
+                adopters[parent] = bool(argv and os.path.basename(argv[0]) == "systemd")
+            if not adopters[parent]:
+                continue
+            if len(found) >= 12:
+                incomplete = True
+                break
+            budget.left("marked process")
+        except LocalReadTimeout:
+            incomplete = True
+            break
+        env = local_workspace.process_env(pid)
+        if env is None:
+            incomplete = True
+        elif env.get("STEERING_SESSION_MARKER") == marker:
+            found.append(str(pid))
+    notes = []
+    if found:
+        notes.append("Adopted processes still carry this launch marker (pids " + ", ".join(found) + ")")
+    if incomplete:
+        notes.append("The process check was incomplete")
+    return notes
+
+
+def _done_snapshot() -> None:
+    """Advisory and local. A probe failure cannot undo a registered status."""
+    stream = sys.stderr
+    if stream is None:
+        return  # print(file=None) would disclose the snapshot on stdout
+    budget = Budget(min(LOCAL_READ_SECONDS, 2.0), "the local snapshot timed out")
+    try:
+        notes = checkout_leftovers(Path.cwd(), budget)
+    except Exception:
+        # Never echo argv, paths, environment or a probe's error text.
+        notes = ["The local checkout check was unavailable"]
+    try:
+        notes.extend(_marked_orphans(budget))
+    except Exception:
+        notes.append("The process check was unavailable")
+    try:
+        for note in notes:
+            print(f"{note}.", file=stream, flush=True)
+    except (OSError, ValueError):
+        # A full, broken or closed diagnostic stream cannot retract done.
+        return
 
 
 def _on_go(ws: Path, verb: str, session: str, text: str, retry_id: str | None) -> int:
@@ -227,6 +333,8 @@ def _on_go(ws: Path, verb: str, session: str, text: str, retry_id: str | None) -
               "when it lands; nothing was filed for the seat")
         return 0
     print(f"registered: {verb}" + (f" {text}" if text else ""))
+    if verb == "done":
+        _done_snapshot()
     return 0
 
 

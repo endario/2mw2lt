@@ -82,11 +82,45 @@ step before the next:
    echo '/var/lib/2mw2lt-ci.img /var/lib/2mw2lt-ci xfs loop,nofail 0 0' >> /etc/fstab
    mount /var/lib/2mw2lt-ci
    ```
-3. **The agent's login**, with no password and no key. No GitHub or model account goes on it:
+3. **The agent's login**, with no password and no key. No GitHub or model account goes on it.
+   For a new login, choose a free UID and GID as `ci-setup` does for its own service user.
+   A database container can run as 999 without appearing in the host's account records.
+   Keep the chosen IDs clear of other workloads, including containers started later.
 
    ```bash
-   useradd --system --create-home --shell /bin/bash _2mw2lt
-   chmod 700 ~_2mw2lt && loginctl enable-linger _2mw2lt
+   free_id=$(python3 -I - <<'PY'
+   import grp, pwd
+   from pathlib import Path
+
+   used = {g.gr_gid for g in grp.getgrall()}
+   for user in pwd.getpwall():
+       used.update((user.pw_uid, user.pw_gid))
+   seen = False
+   for pid in Path("/proc").iterdir():
+       if not pid.name.isdecimal():
+           continue
+       try:
+           lines = (pid / "status").read_bytes().splitlines()
+       except (FileNotFoundError, ProcessLookupError):
+           continue  # process exited
+       fields = dict(line.split(b":", 1) for line in lines if b":" in line)
+       for key in (b"Uid", b"Gid", b"Groups"):
+           ids = fields.get(key, b"").split()
+           if key not in fields or (key != b"Groups" and len(ids) != 4):
+               raise SystemExit(f"Cannot read {key.decode()} from {pid}/status")
+           used.update(map(int, ids))
+       seen = True
+   free = set(range(400, 500)) - used
+   if not seen:
+       raise SystemExit("No process credentials found under /proc")
+   if not free:
+       raise SystemExit("No free system ID in 400–499")
+   print(min(free))
+   PY
+   ) &&
+   groupadd --system --gid "$free_id" _2mw2lt &&
+   useradd --system --uid "$free_id" --gid _2mw2lt --create-home --shell /bin/bash _2mw2lt &&
+   chmod 700 ~_2mw2lt && loginctl enable-linger _2mw2lt &&
    systemctl start user@$(id -u _2mw2lt).service && ls -d /run/user/$(id -u _2mw2lt)
    ```
 4. **Enrol it.** This is the one sign-in: it prints a page and a code. Give both to the team's owner, who

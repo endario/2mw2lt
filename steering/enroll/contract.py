@@ -6379,8 +6379,17 @@ if typing.TYPE_CHECKING:
     # place of offline or expired while its credential may still renew (doc 220 §3.3). Since is its
     # newest sign where it is not online, nil where it is or has none.
     MachineState = typing.TypedDict("MachineState", {
+        "closed_hold": "typing.NotRequired[ClosedCensusHold | None]",
         "liveness": "str",
         "since": "str | None",
+    })
+
+    # ClosedCensusHold identifies the blocking stream of this registration.
+    # Revision is the agent's validated commit, nil if it supplied none.
+    ClosedCensusHold = typing.TypedDict("ClosedCensusHold", {
+        "generation": "str",
+        "revision": "str | None",
+        "reason": "str",
     })
 
     MachineFleetPage = typing.TypedDict("MachineFleetPage", {
@@ -11452,6 +11461,7 @@ if typing.TYPE_CHECKING:
     # census withdrew — launchers whose login has lapsed, which had been offering them (#6031) — nil
     # when it does not say, an empty list when nothing is withdrawn.
     WorkerCensusBody = typing.TypedDict("WorkerCensusBody", {
+        "closed_version": "typing.NotRequired[str]",
         "uplink": "str",
         "worker_census": "WorkerCensus",
         "interactive": "typing.NotRequired[list[LauncherAccount] | None]",
