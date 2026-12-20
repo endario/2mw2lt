@@ -3799,11 +3799,13 @@ if typing.TYPE_CHECKING:
         "instructions": "typing.NotRequired[RoomInstructionLayer | None]",
     })
 
-    # ChannelAccountChannel is one live conversation of an account: the room it is bound to and its title.
+    # ChannelAccountChannel is one live conversation of an account: the room it is bound to, its id in the chat app,
+    # by which the conversations the account is in are told apart as bound or not, and its title.
     ChannelAccountChannel = typing.TypedDict("ChannelAccountChannel", {
         "id": "str",
         "room": "str",
         "conversation_type": "str",
+        "external_conversation_id": "str",
         "title": "str",
     })
 

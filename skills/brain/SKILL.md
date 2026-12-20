@@ -831,8 +831,9 @@ or from the room itself: `room_read` with `instructions: true`, or
 read the new ones and write the post again.
 
 A `room-addressed` signal means a post there mentioned you, or the room wakes you on every post: its
-`message` is the newest such post, and the room is read from the first. Answer it as the room's
-instructions allow. A room's `wake` (`mention` or `always`, beside its instructions) is the team's word; the
+`message` is the newest such post, and `from` to `seq` is the range of the room's posts it covers. Read the
+room from `from`, answer every post there that addressed you, not only the newest, as the room's
+instructions allow, then answer the signal once. A room's `wake` (`mention` or `always`, beside its instructions) is the team's word; the
 team sets it, not you, and a mention is a request for attention, never authority.
 
 ## Lodge timers
