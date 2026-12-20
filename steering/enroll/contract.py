@@ -8203,6 +8203,8 @@ if typing.TYPE_CHECKING:
         "stage": "str",
         "jobs_done": "int | None",
         "jobs_total": "int | None",
+        "jobs_passed": "typing.NotRequired[int | None]",
+        "failed_job_ids": "typing.NotRequired[list[int] | None]",
         "failed_jobs": "list[str] | None",
         "started_at": "typing.NotRequired[str | None]",
         "ended_at": "typing.NotRequired[str | None]",
@@ -8570,11 +8572,14 @@ if typing.TYPE_CHECKING:
     })
 
     # RoomOwed is the messages a room's channel is still owed to send, oldest first, the messages of its chat the
-    # seat has in hand, and the redacted messages it sent that it has not yet recalled.
+    # seat has in hand, and the redacted messages it sent that it has not yet recalled. Unheard is whether a message
+    # of its chat addresses the seat and its telling has not yet reached the seated session: the channel holds the
+    # chat's read mark while it is, for a mark says the brain has it.
     RoomOwed = typing.TypedDict("RoomOwed", {
         "items": "list[RoomOwedItem] | None",
         "in_hand": "list[RoomInHand] | None",
         "recall": "list[RoomRecall] | None",
+        "unheard": "bool",
     })
 
     # SandboxDisposalAnswer is the seat's or the team owner's request that a kept sandbox be disposed of,
