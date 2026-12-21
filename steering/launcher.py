@@ -129,7 +129,11 @@ def ensure(root: Path, release: Path, run: Run = subprocess.run) -> Path | None:
             return executable(bundle)
         print(f"launcher: not built ({error}); privacy prompts stay attributed to python", file=sys.stderr)
         return None
-    # Every build is a new signature, whatever caused it, so every one says what it costs.
-    print(f'launcher: built {bundle}; grant "2mw2lt agent" (doc 141 §3), and retire the sessions '
-          'launched before it, whose tmux servers keep the signature they started under', file=sys.stderr)
+    # Every build is a new signature, so each one says the step a person takes at the Mac's own screen (doc 141
+    # §3), naming the pane as the app's permissions page names it (Permissions.swift). A tenant cannot read this
+    # repository's documents, so the notice names the setting and never the document.
+    print(f'launcher: built {bundle}; a new signature, so macOS asks for its privacy grants again, at the Mac\'s own screen: '
+          'answer each prompt for "2mw2lt agent" once, or add it, broader, under System Settings › Privacy & Security › '
+          'Full Disk Access (press +, then ⌘⇧G to reach it); and retire the sessions launched before it, whose tmux servers '
+          'keep the signature they started under', file=sys.stderr)
     return executable(bundle)

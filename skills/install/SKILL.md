@@ -85,7 +85,9 @@ A run on a finished install signs nobody in and opens no page, except when the c
 the incumbent's and the platform now serves coordination. Then it prints `platform … moving` and
 signs in once to move the checkout there, and its `sessions` line asks each session on the checkout
 to connect again; tell the person that line. A run stopped after `machine` resumes at
-the grant, with no second sign-in.
+the grant, with no second sign-in. A `github` line saying the engine passed a login over, or kept
+the workspace's account, means `gh` could not read that token in this session; tell the person
+that line: the account stands, and the Mac's screen offers the login.
 
 Its last line is a JSON object: `{workspace, door, port, tracks, tracks_missing, tracks_asked}`.
 `tracks_asked` says whether `--tracks` was passed.
@@ -119,6 +121,12 @@ engine again. These are the stops that need a person:
   machine's `gh` is signed in as more than one login that can read the repository. Ask the
   person which login the workspace's workers act as, then run the engine again with
   `--gh-account <login>`. The choice is recorded, so later runs need no flag.
+- **`gh could not read the token for <login> (…)`**: `gh` is signed in to the login, but cannot
+  read its token in this session, as over SSH on a Mac, whose login keychain is closed to a session
+  away from its screen. The login is signed in and working: never `gh auth logout`, and never
+  `gh auth login`. Tell the person to run the install at the Mac's screen, or to unlock the login
+  keychain in this shell (`security unlock-keychain`), then run again. Where the line opens
+  `GitHub refused <repository> to <login> (…)` and goes on with this, each cause has its remedy.
 
 Other stops, and what to do; one not listed here names its own remedy:
 
@@ -139,7 +147,8 @@ Other stops, and what to do; one not listed here names its own remedy:
 - **`GitHub refused <repository> to <login> (…)`**: no signed-in login reads the repository, and
   GitHub refused the logins the line names, such as for an organization's SAML single sign-on,
   saying why for each. Settle that login's access to the organization, or run `gh auth login` as a
-  login that can read the repository, then run again.
+  login that can read the repository, then run again; a line that goes on to a token `gh` could not
+  read needs a person, as above.
 - **`gh could not check whether <login> reads <repository> (…)`**: GitHub gave no answer about the
   login, such as a rate limit, a server error or no network. Run the `gh api` the line names to see
   it, settle it, then run again.

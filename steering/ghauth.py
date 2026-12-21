@@ -19,6 +19,18 @@ class NoLogin(NoIdentity):
     """gh is signed in to no account at all."""
 
 
+class TokenUnreadable(NoIdentity):
+    """A login gh lists as signed in, whose token could not be read in this session. `why` is what
+    gh said, or why it was not asked to the end. A Mac's login keychain is closed to a session away
+    from its screen, and gh reports the token of a login that is signed in and working as absent
+    (#14437): so this is no verdict on the login, and a caller with another login it can read
+    passes this one over and names it, rather than stopping at it."""
+
+    def __init__(self, name: str, why: str, message: str | None = None):
+        super().__init__(message or f"no token for account {name!r}: {why}")
+        self.name, self.why = name, why
+
+
 # git asks `gh` for a GitHub credential, which answers with `GH_TOKEN` when one is set.
 GIT_HELPER = "!gh auth git-credential"
 
@@ -45,10 +57,12 @@ def pinned_token(name: str, run=subprocess.run) -> str:
         r = run(["gh", "auth", "token", "-h", "github.com", "-u", name],
                 capture_output=True, text=True, timeout=30)
     except (subprocess.TimeoutExpired, OSError) as e:
-        raise NoIdentity(f"gh auth token for {name!r}: {type(e).__name__}") from e
+        raise TokenUnreadable(name, f"gh did not answer, {type(e).__name__}",
+                              f"gh auth token for {name!r}: {type(e).__name__}") from e
     token = r.stdout.strip()
     if r.returncode != 0 or not token:
-        raise NoIdentity(f"no token for account {name!r}: {r.stderr.strip() or 'gh printed nothing'}")
+        said = r.stderr.strip() or "gh printed nothing"
+        raise TokenUnreadable(name, _line(said), f"no token for account {name!r}: {said}")
     return token
 
 
@@ -77,12 +91,15 @@ def pin_into(env: dict, root: Path | None = None) -> str | None:
     return None
 
 
-def readable_accounts(repo: str) -> tuple[list[str], dict[str, str]]:
-    """Signed-in GitHub logins whose own token can read `repo`, without switching gh's login, and
-    the logins GitHub refused it to, each with what gh said. GitHub answers 404 for a repository a
-    login cannot see, and 401 or 403 to a login it refuses (an organization's SAML or OAuth app
-    policy); any other failure, a rate limit's 403 included, is not an answer about the login, so it
-    is raised naming the login and what gh said."""
+def readable_accounts(repo: str) -> tuple[list[str], dict[str, str], dict[str, str]]:
+    """Signed-in GitHub logins whose own token can read `repo`, without switching gh's login; the
+    logins GitHub refused it to, each with what gh said; and the logins whose own token could not be
+    read in this session, each with what gh said. GitHub answers 404 for a repository a login cannot
+    see, and 401 or 403 to a login it refuses (an organization's SAML or OAuth app policy); any
+    other failure, a rate limit's 403 included, is not an answer about the login, so it is raised
+    naming the login and what gh said. A token that cannot be read is no answer about its login
+    either (`TokenUnreadable`, #14437), so its login is passed over and named rather than stopped at:
+    the caller goes on with the logins it can read, and stops only when it can read none."""
     try:
         got = subprocess.run(["gh", "auth", "status", "--hostname", "github.com", "--json", "hosts"],
                              capture_output=True, text=True, timeout=30,
@@ -95,12 +112,13 @@ def readable_accounts(repo: str) -> tuple[list[str], dict[str, str]]:
         names = list(dict.fromkeys(row["login"] for row in rows if row.get("login")))
         if not names:
             raise NoLogin("gh is signed in to no GitHub account; run `gh auth login`, then run install again")
-        readable, refused = [], {}
+        readable, refused, unreadable = [], {}, {}
         for name in names:
             try:
                 token = pinned_token(name)
-            except NoIdentity as e:
-                raise NoIdentity(f"{e}; run `gh auth login` for {name}, or `gh auth logout -u {name}`") from None
+            except TokenUnreadable as e:
+                unreadable[name] = e.why
+                continue
             result = subprocess.run(["gh", "api", "--hostname", "github.com", f"repos/{repo}"], capture_output=True, text=True,
                                     timeout=30, env={**os.environ, "GH_TOKEN": token})
             status = re.search(r"\(HTTP (\d{3})\)", result.stderr)
@@ -111,7 +129,7 @@ def readable_accounts(repo: str) -> tuple[list[str], dict[str, str]]:
             elif not (status and status[1] == "404"):
                 raise NoIdentity(f"gh could not check whether {name} reads {repo} ({_said(result)}); "
                                  f"run `gh api repos/{repo}` as {name} to see why, then run install again")
-        return readable, refused
+        return readable, refused, unreadable
     except FileNotFoundError:
         raise NoIdentity("install the GitHub CLI (gh), then run install again") from None
     except subprocess.TimeoutExpired as e:
@@ -123,5 +141,10 @@ def readable_accounts(repo: str) -> tuple[list[str], dict[str, str]]:
 
 def _said(done: subprocess.CompletedProcess) -> str:
     """gh's own last line of complaint, or its exit status when it printed none."""
-    lines = (done.stderr or "").strip().splitlines()
-    return lines[-1] if lines else f"exit {done.returncode}"
+    return _line(done.stderr or "") or f"exit {done.returncode}"
+
+
+def _line(said: str) -> str:
+    """The last line of what gh said, so a multi-line complaint is one line to name a login with."""
+    lines = said.strip().splitlines()
+    return lines[-1] if lines else ""

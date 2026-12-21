@@ -279,7 +279,13 @@ def join(repo, lima=None):
         raise Refused("writing the boot job failed; what it said is above, and running this again resumes")
     say("joined", f"this Mac serves {repo} as {ACCOUNT}. What is still the person's: a Claude account, as a "
                 f"0600 file {account['home']}/.config/claude-token-<name>.env owned by {ACCOUNT}, holding "
-                "CLAUDE_CODE_OAUTH_TOKEN, CLAUDE_ACCOUNT_UUID and CLAUDE_ORGANIZATION_UUID (doc 209 §4.5)")
+                "CLAUDE_CODE_OAUTH_TOKEN, CLAUDE_ACCOUNT_UUID and CLAUDE_ORGANIZATION_UUID")
+    # Said for the service user, which has no screen of its own (doc 209 §4.2), and a grant belongs to one
+    # login (doc 141 §3): the step the launcher's notice names is not this Mac's to take, and only a Privacy
+    # Preferences profile from an MDM grants it (doc 179 §3). In plain words: a tenant cannot read these.
+    say("privacy", f"{ACCOUNT} has no screen of its own, so nobody answers a macOS privacy prompt it raises. On a Mac an "
+                   "MDM manages, a Privacy Preferences profile for \"2mw2lt agent\" (com.2mw2lt.agent) is the grant; without "
+                   "one, work that touches a folder macOS guards stops there.")
     # The agent is up before the kit adds its user to the socket group, since the kit's release is read on the
     # credential its admission writes; it rejoins the group by its own one restart on kit-access-denied.
     try:

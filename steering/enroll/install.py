@@ -1736,12 +1736,32 @@ def wire(root: Path, door: str, authority: str, codex: bool = False) -> None:
         hooks.hooks_install(root, local=False, workspace_id=authority)
 
 
+# A login gh lists as signed in can have a token this session cannot read: over SSH a Mac's login
+# keychain is closed to the session, and gh reports the token as absent (#14437). That says nothing
+# about the login, so the remedy is where the token can be read. It is never `gh auth logout`, which
+# took the person's own logins off their machine when a session followed the earlier one.
+KEYCHAIN_CLOSED = "a Mac's login keychain is closed to a session away from its screen"
+UNLOCK = "unlock the login keychain in this shell (`security unlock-keychain`)"
+
+
+def _named(said: dict[str, str]) -> str:
+    """Each login with what was said of it: `ren (no oauth token found for github.com)`."""
+    return "; ".join(f"{name} ({why})" for name, why in said.items())
+
+
 def github_account(root: Path, repo: str, chosen: str | None = None, optional: bool = False) -> str | None:
     """The login a workspace pins. `optional` is install's: a machine gh is signed in to no account
     on, with none named, pins none, since a machine that only judges reviews clones with the App's
-    tokens."""
+    tokens.
+
+    A login whose token cannot be read in this session is passed over as one GitHub refuses is, and
+    named (#14437); it stops the install only when no login this session can read reads `repo`, and
+    the stop then says where the token can be read. The pin a workspace already recorded is kept
+    when its own token cannot be read here: whether it reads `repo` was settled when it was
+    recorded, and a login this session can read is no reason to replace it, since the session, not
+    the login, is what cannot read the token."""
     try:
-        names, refused = ghauth.readable_accounts(repo)
+        names, refused, unreadable = ghauth.readable_accounts(repo)
     except ghauth.NoLogin as e:
         if not optional or chosen is not None:
             raise Stop(str(e)) from None
@@ -1750,24 +1770,46 @@ def github_account(root: Path, repo: str, chosen: str | None = None, optional: b
         return None
     except ghauth.NoIdentity as e:
         raise Stop(str(e)) from None
-    if not names and refused:
-        said = "; ".join(f"{name} ({why})" for name, why in refused.items())
-        raise Stop(f"GitHub refused {repo} to {said}, and no other signed-in login reads it; grant that access, "
-                   f"or run `gh auth login` with an account that can, then install again")
+    held = machine_workspaces.at(root) if unreadable else None
+    pinned = held.gh_account if held else None
+    if pinned in unreadable and chosen in (None, pinned):
+        say("github", f"kept the workspace's GitHub account {pinned}: gh could not read its token in this session "
+                      f"({unreadable[pinned]}); {KEYCHAIN_CLOSED}")
+        return pinned
     if not names:
+        if unreadable:
+            reads = "it" if refused else repo
+            head = f"GitHub refused {repo} to {_named(refused)}; " if refused else ""
+            remedy = (f"grant that access, or run the install at the Mac's screen, or {UNLOCK}" if refused
+                      else f"{KEYCHAIN_CLOSED}, so run the install at the Mac's screen, or {UNLOCK}")
+            raise Stop(f"{head}gh could not read the token for {_named(unreadable)} in this session, and no other "
+                       f"signed-in login reads {reads}; {remedy}, then install again")
+        if refused:
+            raise Stop(f"GitHub refused {repo} to {_named(refused)}, and no other signed-in login reads it; grant that "
+                       f"access, or run `gh auth login` with an account that can, then install again")
         raise Stop(f"no gh account can read {repo}; run `gh auth login` with an account that can, then install again")
+    if unreadable and chosen not in unreadable:
+        token = "its token" if len(unreadable) == 1 else "their tokens"
+        say("github", f"passed over {', '.join(unreadable)}: gh could not read {token} in this session "
+                      f"({'; '.join(unreadable.values())}); {KEYCHAIN_CLOSED}")
     if chosen is not None:
+        if chosen in unreadable:
+            raise Stop(f"gh could not read the token for {chosen} in this session ({unreadable[chosen]}), so it cannot be "
+                       f"pinned from here; name one of {', '.join(names)} with --gh-account, or run the install at the "
+                       f"Mac's screen, or {UNLOCK}")
         if chosen not in names:
             why = f" (GitHub refused it: {refused[chosen]})" if chosen in refused else ""
             raise Stop(f"{chosen} cannot read {repo}{why}; name one of {', '.join(names)} with --gh-account")
         return chosen
-    held = machine_workspaces.at(root)
+    held = held or machine_workspaces.at(root)
     if held and held.gh_account in names:
         return held.gh_account
     if len(names) == 1:
         return names[0]
     # The engine runs under an agent's shell, where no prompt can be answered.
-    raise Stop(f"several GitHub logins can read {repo}; name one with --gh-account: {', '.join(names)}")
+    passed = (f"; gh could not read the token for {', '.join(unreadable)} in this session, so "
+              f"{'it was' if len(unreadable) == 1 else 'they were'} not asked") if unreadable else ""
+    raise Stop(f"several GitHub logins can read {repo}; name one with --gh-account: {', '.join(names)}{passed}")
 
 
 # A repository as GitHub names one, `owner/name`, which a machine-only install is given.
@@ -2424,6 +2466,10 @@ def adopt_lanes(root: Path, merge: bool, gh_account: str | None = None) -> int:
     name = github_account(root, repo, gh_account)
     try:
         token = ghauth.pinned_token(name)
+    except ghauth.TokenUnreadable as e:
+        # A pin kept though this session cannot read its token (github_account): the lanes merge as it.
+        raise Stop(f"gh could not read the token for {name} in this session ({e.why}), and the lanes merge as that "
+                   f"login; run this at the Mac's screen, or {UNLOCK}, then run lanes again") from None
     except ghauth.NoIdentity as e:
         raise Stop(str(e)) from None
     plan = lanes_plan(root, repo, token)
