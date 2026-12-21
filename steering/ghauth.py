@@ -21,10 +21,11 @@ class NoLogin(NoIdentity):
 
 class TokenUnreadable(NoIdentity):
     """A login gh lists as signed in, whose token could not be read in this session. `why` is what
-    gh said, or why it was not asked to the end. A Mac's login keychain is closed to a session away
-    from its screen, and gh reports the token of a login that is signed in and working as absent
-    (#14437): so this is no verdict on the login, and a caller with another login it can read
-    passes this one over and names it, rather than stopping at it."""
+    gh said. A Mac's login keychain is closed to a session away from its screen, and gh reports the
+    token of a login that is signed in and working as absent (#14437): so this is no verdict on the
+    login, and a caller with another login it can read passes this one over and names it, rather
+    than stopping at it. A gh that was not asked to the end is not this: it says nothing about the
+    login, and may pass, so it stays a NoIdentity a caller stops on."""
 
     def __init__(self, name: str, why: str, message: str | None = None):
         super().__init__(message or f"no token for account {name!r}: {why}")
@@ -57,8 +58,9 @@ def pinned_token(name: str, run=subprocess.run) -> str:
         r = run(["gh", "auth", "token", "-h", "github.com", "-u", name],
                 capture_output=True, text=True, timeout=30)
     except (subprocess.TimeoutExpired, OSError) as e:
-        raise TokenUnreadable(name, f"gh did not answer, {type(e).__name__}",
-                              f"gh auth token for {name!r}: {type(e).__name__}") from e
+        # Not TokenUnreadable: gh was not asked to the end, which is no verdict on the token and
+        # may pass, so a caller stops here rather than passes the login over.
+        raise NoIdentity(f"gh auth token for {name!r}: {type(e).__name__}") from e
     token = r.stdout.strip()
     if r.returncode != 0 or not token:
         said = r.stderr.strip() or "gh printed nothing"
@@ -99,7 +101,8 @@ def readable_accounts(repo: str) -> tuple[list[str], dict[str, str], dict[str, s
     other failure, a rate limit's 403 included, is not an answer about the login, so it is raised
     naming the login and what gh said. A token that cannot be read is no answer about its login
     either (`TokenUnreadable`, #14437), so its login is passed over and named rather than stopped at:
-    the caller goes on with the logins it can read, and stops only when it can read none."""
+    the caller goes on with the logins it can read, and stops only when it can read none, or when gh
+    was not asked to the end, which says nothing about the login and may pass (#14443)."""
     try:
         got = subprocess.run(["gh", "auth", "status", "--hostname", "github.com", "--json", "hosts"],
                              capture_output=True, text=True, timeout=30,
@@ -119,6 +122,12 @@ def readable_accounts(repo: str) -> tuple[list[str], dict[str, str], dict[str, s
             except TokenUnreadable as e:
                 unreadable[name] = e.why
                 continue
+            except NoIdentity as e:
+                # gh was not asked to the end (TokenUnreadable says why that is no verdict on the
+                # login): a stop, so that a stall cannot have another login pinned for it. The
+                # command named is the one pinned_token runs, host included.
+                raise NoIdentity(f"{e}; run `gh auth token -h github.com -u {name}` to see why, "
+                                 "then run install again") from None
             result = subprocess.run(["gh", "api", "--hostname", "github.com", f"repos/{repo}"], capture_output=True, text=True,
                                     timeout=30, env={**os.environ, "GH_TOKEN": token})
             status = re.search(r"\(HTTP (\d{3})\)", result.stderr)
@@ -128,7 +137,8 @@ def readable_accounts(repo: str) -> tuple[list[str], dict[str, str], dict[str, s
                 refused[name] = _said(result)
             elif not (status and status[1] == "404"):
                 raise NoIdentity(f"gh could not check whether {name} reads {repo} ({_said(result)}); "
-                                 f"run `gh api repos/{repo}` as {name} to see why, then run install again")
+                                 f"run `gh api --hostname github.com repos/{repo}` as {name} to see why, "
+                                 "then run install again")
         return readable, refused, unreadable
     except FileNotFoundError:
         raise NoIdentity("install the GitHub CLI (gh), then run install again") from None

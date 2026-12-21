@@ -1736,11 +1736,13 @@ def wire(root: Path, door: str, authority: str, codex: bool = False) -> None:
         hooks.hooks_install(root, local=False, workspace_id=authority)
 
 
-# A login gh lists as signed in can have a token this session cannot read: over SSH a Mac's login
-# keychain is closed to the session, and gh reports the token as absent (#14437). That says nothing
-# about the login, so the remedy is where the token can be read. It is never `gh auth logout`, which
-# took the person's own logins off their machine when a session followed the earlier one.
-KEYCHAIN_CLOSED = "a Mac's login keychain is closed to a session away from its screen"
+# A login gh lists as signed in can have a token this session cannot read, usually because over SSH
+# a Mac's login keychain is closed to the session, and gh reports the token as absent (#14437). gh's
+# own words are named beside it, since a login really signed out says the same: so the sentence is
+# the usual reason and not the cause, and the remedy is where the token can be read. It is never
+# `gh auth logout`, which took the person's own logins off their machine when a session followed
+# the earlier one.
+KEYCHAIN_CLOSED = "usually because a Mac's login keychain is closed to a session away from its screen"
 UNLOCK = "unlock the login keychain in this shell (`security unlock-keychain`)"
 
 
@@ -1774,16 +1776,17 @@ def github_account(root: Path, repo: str, chosen: str | None = None, optional: b
     pinned = held.gh_account if held else None
     if pinned in unreadable and chosen in (None, pinned):
         say("github", f"kept the workspace's GitHub account {pinned}: gh could not read its token in this session "
-                      f"({unreadable[pinned]}); {KEYCHAIN_CLOSED}")
+                      f"({unreadable[pinned]}), {KEYCHAIN_CLOSED}")
         return pinned
     if not names:
         if unreadable:
-            reads = "it" if refused else repo
-            head = f"GitHub refused {repo} to {_named(refused)}; " if refused else ""
-            remedy = (f"grant that access, or run the install at the Mac's screen, or {UNLOCK}" if refused
-                      else f"{KEYCHAIN_CLOSED}, so run the install at the Mac's screen, or {UNLOCK}")
-            raise Stop(f"{head}gh could not read the token for {_named(unreadable)} in this session, and no other "
-                       f"signed-in login reads {reads}; {remedy}, then install again")
+            if refused:
+                raise Stop(f"GitHub refused {repo} to {_named(refused)}; gh could not read the token for "
+                           f"{_named(unreadable)} in this session, and no other signed-in login reads it; grant that "
+                           f"access, or run the install at the Mac's screen, or {UNLOCK}, then install again")
+            raise Stop(f"gh could not read the token for {_named(unreadable)} in this session, and no other signed-in "
+                       f"login reads {repo}, {KEYCHAIN_CLOSED}; run the install at the Mac's screen, or {UNLOCK}, "
+                       "then install again")
         if refused:
             raise Stop(f"GitHub refused {repo} to {_named(refused)}, and no other signed-in login reads it; grant that "
                        f"access, or run `gh auth login` with an account that can, then install again")
@@ -1791,7 +1794,7 @@ def github_account(root: Path, repo: str, chosen: str | None = None, optional: b
     if unreadable and chosen not in unreadable:
         token = "its token" if len(unreadable) == 1 else "their tokens"
         say("github", f"passed over {', '.join(unreadable)}: gh could not read {token} in this session "
-                      f"({'; '.join(unreadable.values())}); {KEYCHAIN_CLOSED}")
+                      f"({'; '.join(unreadable.values())}), {KEYCHAIN_CLOSED}")
     if chosen is not None:
         if chosen in unreadable:
             raise Stop(f"gh could not read the token for {chosen} in this session ({unreadable[chosen]}), so it cannot be "
