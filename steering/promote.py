@@ -14,7 +14,9 @@ a seat someone took after the app read it.
 """
 from __future__ import annotations
 
+import json
 import sys
+import urllib.error
 from pathlib import Path
 
 sys.path.append(str(Path(__file__).resolve().parent))
@@ -23,8 +25,10 @@ import os  # noqa: E402
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE / "enroll"))
-from bind import records  # noqa: E402
+from bind import incarnation_of, records  # noqa: E402
+import local_workspace  # noqa: E402
 from local_workspace import required_workspace_root  # noqa: E402
+import door  # noqa: E402
 import hooks  # noqa: E402
 import session_routes  # noqa: E402
 import holder as plugin_holder  # noqa: E402
@@ -68,6 +72,48 @@ def enrollment(ws: Path) -> tuple[dict, "machine_harness.Harness"]:
            f"with one that does.")
 
 
+# Seconds the agent's reading may take: its tmux and process reads, then the record's post to the door.
+TERMINAL_WAIT = 15.0
+
+
+def read_terminal(ws: Path, session: str, psession: str, provider: str) -> str:
+    """One line naming the terminal app this machine's agent read showing this session's tmux pane, or
+    why none was read. The door's takeover check admits a pane only where a terminal was read
+    (seat-from-a-pane §2), and the agent posts the reading itself on the machine's credential: this
+    names the session and the harness process its runtime is derived from. Never raises, since the
+    door decides whether the seat moves and a reading not taken is only said."""
+    if door.launch_bearer():
+        # A sandboxed launch's pid sits under the process its start placed, which the agent reads as
+        # another runtime's; its provenance keeps it from the seat whatever is read.
+        return "no terminal read: a sandboxed launch's session is not read"
+    try:
+        psession, rid, pid = incarnation_of(psession, None, provider)
+    except Exception as e:
+        return f"no terminal read: {e}"
+    try:
+        ask = {"session": session, "provider_session": psession, "runtime_id": rid, "pid": pid}
+        # bound: finding this machine's agent; a miss is said and the seat is still asked for
+        req = local_workspace.agent_request(ws, "/steering/surface/terminal", ask, timeout=1.0)
+        if req is None:
+            return "no terminal read: no agent key is held for this workspace"
+        with door.send(req, timeout=TERMINAL_WAIT) as r:
+            return f"terminal read: {json.loads(r.read() or b'{}').get('terminal')}"
+    except urllib.error.HTTPError as e:
+        # An agent older than the route answers its mux's plain-text 404; every answer of its own is JSON.
+        if "json" not in (e.headers.get("Content-Type") or ""):
+            return f"no terminal read: this machine's agent does not read terminals ({e.code})"
+        raw = e.read(500).decode(errors="replace").strip()
+        try:
+            why = json.loads(raw).get("refused") or raw
+        except (ValueError, AttributeError):
+            why = raw
+        return f"no terminal read: {why}" if e.code == 409 else f"no terminal read: refused ({e.code}): {why}"
+    except TimeoutError:  # urllib wraps a connect's timeout in URLError; a bare one is the answer's
+        return f"no terminal read: the agent did not answer within {TERMINAL_WAIT:g}s"
+    except Exception as e:
+        return f"no terminal read: {type(e).__name__}: {e}"
+
+
 def main(argv: list[str]) -> int:
     if sorted(argv) == ["--take-over", "--vacant"]:
         print("refused: --vacant takes only a vacant seat, so it never runs with --take-over", file=sys.stderr)
@@ -99,9 +145,11 @@ def main(argv: list[str]) -> int:
             if not take_over:
                 refuse(f"{holder} holds the seat; the owner hands it on from the "
                        f"console, or {holder} hands it on itself")
+            print(read_terminal(ws, session, rec["provider_session"], harness.provider), file=sys.stderr)
             session_routes.seat_take(session, token, int(seat["generation"]))
             print(f"took the seat over from {holder}", file=sys.stderr)
         if holder is None:
+            print(read_terminal(ws, session, rec["provider_session"], harness.provider), file=sys.stderr)
             session_routes.seat_acquire(session, token, int(seat["vacancy_generation"]))
     except session_routes.Refused as e:
         refuse(f"Go did not seat {session}: {e}")

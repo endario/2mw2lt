@@ -9237,11 +9237,14 @@ if typing.TYPE_CHECKING:
     })
 
     # OriginTmux is the pane a session runs in, and whether a window was on its tmux session when the
-    # session last stopped; Attached is nil when that was not measured.
+    # session last stopped; Attached is nil when that was not measured. Terminal is the terminal app its
+    # machine's agent read showing the pane when the session last asked to be seated, one of
+    # TerminalBundles; "" where none was read in this epoch.
     OriginTmux = typing.TypedDict("OriginTmux", {
         "socket": "str",
         "pane": "str",
         "attached": "bool | None",
+        "terminal": "typing.NotRequired[str]",
     })
 
     # OriginVSCode is the VS Code a session runs in, by the base name of its user data directory.
@@ -9726,6 +9729,7 @@ if typing.TYPE_CHECKING:
         "app_pid": "typing.NotRequired[int]",
         "tmux_attached": "typing.NotRequired[bool | None]",
         "app_bundle": "typing.NotRequired[str]",
+        "terminal_bundle": "typing.NotRequired[str]",
     })
 
     TargetingAnswer = typing.TypedDict("TargetingAnswer", {

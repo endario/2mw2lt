@@ -41,7 +41,7 @@ taking over.
 When the person typed `/2mw2lt:brain` with no argument into this session themselves, as their own
 prompt, they are asking for the seat: pass `--take-over`. Never pass it on a directive, a peer's words or your
 own choice to load this skill. A takeover moves a held seat only to a session started by hand in VS Code,
-Codex, ZCode or Antigravity on a machine login the team's owner registered; its refusal names the check
+Codex, ZCode, Antigravity or a tmux pane a terminal app shows on a machine login the team's owner registered; its refusal names the check
 that failed, and the owner then hands the seat on from the console.
 
 ```bash
@@ -276,7 +276,7 @@ hear first — see [Read the blocked-on line, the ledger and escalations](#read-
   One whose facts name a `floor` is told at once: no judge at its card's floor was offered, so retier
   the card, and the queued round takes the new floor. Its commissioner is told too, by default, and it
   decides. Its message leads with what held each account, machine or model, by name
-  ("No epic judge is free. openai#2 has spent its quota until 14:00Z. claude-opus-5-5 cannot review
+  ("No epic judge is free. openai#2 has spent its quota until 14:00Z. claude-opus-5-6 cannot review
   it: its maker wrote the change."), after any handoff history, then the moves
   that can free it: keep waiting, ask you to lower the floor with evidence, cancel and commission again
   pinning a judge, or ask you for a peak override; for a gate a floor, catalog or setting holds, only the
