@@ -116,12 +116,13 @@ _ACTION = {
     "retire": re.compile(r"^retire:\s*token\s+@lease\s+(?P<to>\S+)(?:\s+to\s+(?P<successor>\S+))?"
                          r"\s+because\s+(?P<reason>\S.*?)\s*$", re.S),
     "rehome": re.compile(r"^rehome:\s*token\s+@lease\s+(?P<to>\S+)\s+to(?:\s+vendor\s+(?P<vendor>\S+))?"
-                         r"(?:\s+(?!(?:vendor|machine|harness|model|effort|carry|compact|by|working|because)\s)(?P<account>\S+))?"
+                         r"(?:\s+(?!(?:vendor|machine|harness|model|floor|effort|carry|compact|by|working|because)\s)(?P<account>\S+))?"
                          # The account may be left out only after a vendor, for placement to choose.
                          r"(?(vendor)|(?(account)|(?!)))"
                          r"(?:\s+machine\s+(?P<machine>\"[^\"\n]{1,64}\"|'[^'\n]{1,64}'|[^\s\"']{1,64}))?"
                          r"(?:\s+harness\s+(?P<harness>[a-z][a-z0-9-]{0,31}))?"
-                         r"(?:\s+model\s+(?P<model>\S{1,128}))?(?:\s+effort\s+(?P<effort>low|medium|high|xhigh|max))?"
+                         r"(?:\s+model\s+(?P<model>\S{1,128})|\s+floor\s+(?P<floor>uncommon|rare|epic|legendary))?"
+                         r"(?:\s+effort\s+(?P<effort>low|medium|high|xhigh|max))?"
                          r"(?:\s+carry\s+(?P<carry>transcript|checkpoint))?"
                          r"(?P<compact>\s+compact(?:\s+without\s+checkpoint)?)?"
                          r"(?P<by_hand>\s+by\s+hand)?"
@@ -141,7 +142,7 @@ _ACTION_USAGE = {
     "wake": "wake: token @lease <session> because <reason>",
     "control": "control: token @lease <session> effort <level> | model <model> | compact [without checkpoint] because <reason>",
     "retire": "retire: token @lease <session> [to <successor>] because <reason>",
-    "rehome": "rehome: token @lease <session> to (vendor <vendor> [<account>]|<account>) [machine <name>] [harness <harness>] [model <model>] [effort <level>] [carry transcript|checkpoint] [compact [without checkpoint]] [by hand] [working] because <reason>",
+    "rehome": "rehome: token @lease <session> to (vendor <vendor> [<account>]|<account>) [machine <name>] [harness <harness>] [model <model>|floor <rung>] [effort <level>] [carry transcript|checkpoint] [compact [without checkpoint]] [by hand] [working] because <reason>",
     "park": "park: token @lease <session> [until <time or duration>] because <reason>",
 }
 # The seat's keep of a session it leaves idle on purpose, with its plan, and the keep's clearing
@@ -712,6 +713,7 @@ def _go_action(rec: dict, verb: str, line: str, key: str) -> tuple[int, str, boo
                                   *(["machine", m["machine"]] if m["machine"] else []),
                                   *(["harness", m["harness"]] if m["harness"] else []),
                                   *(["model", m["model"]] if m["model"] else []),
+                                  *(["floor", m["floor"]] if m["floor"] else []),
                                   *(["effort", m["effort"]] if m["effort"] else []),
                                   *(["carry", m["carry"]] if m["carry"] else []), *(m["compact"] or "").split(),
                                   *(["by", "hand"] if m["by_hand"] else [])])

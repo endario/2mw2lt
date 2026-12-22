@@ -2546,6 +2546,10 @@ test('seatCall: a rehome into another vendor names it, and the model and effort 
   expect(line({ vendor: 'zai', model: 'glm-5.3', compact: true })).toEqual(
     { client: 'say', stdin: 'rehome: token @lease teal to vendor zai 4 model glm-5.3 compact because build on GLM' })
   expect(line({ effort: 'extreme' })).toEqual({ refused: 'effort is one of low, medium, high, xhigh, max' })
+  // A floor in place of the model, which the destination chooses at it.
+  expect(line({ vendor: 'zai', floor: 'rare', effort: 'high' })).toEqual(
+    { client: 'say', stdin: 'rehome: token @lease teal to vendor zai 4 floor rare effort high because build on GLM' })
+  expect(line({ floor: 'mythic' })).toEqual({ refused: 'floor is one of uncommon, rare, epic, legendary' })
 })
 
 test('seatCall: a keep carries its reason, and its until only when given; an unkeep names the session alone', async () => {

@@ -4638,6 +4638,7 @@ if typing.TYPE_CHECKING:
         "provider": "str",
         "model": "str",
         "expected_model": "str",
+        "selector": "typing.NotRequired[str]",
         "effort": "str",
         "deeper": "bool",
         "observation": "str",
@@ -8096,11 +8097,15 @@ if typing.TYPE_CHECKING:
     })
 
     # RegistryView is what every member reads of the registry (#10142 slice 6): the routes a brain is
-    # seated on, and the platform ladder's rung for each model they or the ladder's rows name. It carries no
-    # judge, evidence or held write; those are the platform team's to read.
+    # seated on, and the platform ladder's rung for each model they or the ladder's rows name and for each
+    # model the read asks (`?model=<id>`, as often as it asks), rated on the same ladder. Asked is the
+    # models the read asked, as it asked them, and is absent from a read that asked none: a caller tells a
+    # door that has not heard its ask, an older one, from one that rates an asked model nothing. It carries
+    # no judge, evidence or held write; those are the platform team's to read.
     RegistryView = typing.TypedDict("RegistryView", {
         "routes": "list[BrainRoute] | None",
         "rungs": "dict[str, str] | None",
+        "asked": "typing.NotRequired[list[str] | None]",
     })
 
     # BrainRoute is a model a brain runs on in a harness whose brains are routed, and the levels it is
@@ -12072,6 +12077,7 @@ QUERY = {
     "GET /{team}/{workspace}/api/v1/needs": {"audience": frozenset({"owner", "seat"})},
     "GET /{team}/{workspace}/api/v1/placement": {"harness": None, "vendor": None, "model": None, "floor": frozenset({"uncommon", "rare", "epic", "legendary"}), "effort": None},
     "GET /{team}/{workspace}/api/v1/placements": {"launch": None, "gate": None, "session": None},
+    "GET /{team}/{workspace}/api/v1/registry/view": {"model": None},
     "GET /{team}/{workspace}/api/v1/releases": {"limit": None, "next": None},
     "GET /{team}/{workspace}/api/v1/retires": {"since": None, "until": None},
     "GET /{team}/{workspace}/api/v1/rooms": {"limit": None, "cursor": None, "archived": frozenset({"true"})},

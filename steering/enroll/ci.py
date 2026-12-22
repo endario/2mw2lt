@@ -25,9 +25,12 @@ run's output, cut to one guard's when `--guard` names it. Each goes through
 In the pool a release's jobs go first (documentation/ci/14 §5). A dispatch made while one runs is not refused:
 the parts a CI box can run go to the boxes, which take no runner the release waits for. The mac shard
 and the conformance, which a box cannot run, and the go-1 and go-2 chunks, whose tests overrun their
-bounds on a box, wait for the release to end. The answer says which went and which wait. A run
-dispatched before a release began is never cancelled by it: one that has started finishes where it
-is, and one whose scope had not run takes the boxes when it does, holding the same parts.
+bounds on a box, wait for the release to end. The answer says which went and which wait. The boxes
+are asked for only where the workspace's CI boxes answer to their lane (`unserved_box_lane`): where
+none does, nothing is dispatched, every part waits for the release to end and then goes to the
+hosts, and the answer says so (#14492). A run dispatched before a release began is never cancelled
+by it: one that has started finishes where it is, and one whose scope had not run takes the boxes
+when it does, holding the same parts.
 
 A `run` whose wait registration's answer was lost is sent again under the id it printed, and the
 retry answers from the record: no second dispatch, the wait bound to the run the first send made
@@ -149,6 +152,40 @@ def waits_for_release(held: list[str]) -> str:
     if len(held) == 1:
         return f"{held[0]} is held off the boxes and waits for the release: dispatch it again when it ends"
     return f"{', '.join(held[:-1])} and {held[-1]} are held off the boxes and wait for the release: dispatch them again when it ends"
+
+
+# BOX_LANE is what steering.yml asks of a run on the boxes (documentation/ci/14 §5), as its lanes
+# spell them: a job is offered to a runner carrying every one.
+BOX_LANE = ("self-hosted", "Linux", "ci-box")
+# BOX_LABELS is the setting naming the labels the workspace's CI boxes answer to; empty leaves its
+# CI boxes asleep (coordination/internal/settings).
+BOX_LABELS = "ci.labels.box"
+
+
+def unserved_box_lane(token: str) -> str:
+    """Why no runner set serves the boxes' lane, or "" where one does. The labels the CI boxes answer
+    to are the workspace's BOX_LABELS setting, read on the session's own enrolment; `ci-box` is the
+    box class's own label, which the platform strips from any other set's, so only the box set can
+    take the lane, and only where it holds every label of BOX_LANE, as GitHub matches them, without
+    case (#14492: four dispatches of 2026-12-22 sat 17 to 45 minutes on a label no set served). A set
+    that answers to the lane may still have no box to take a job: that wait is the wait's notice's.
+    Raises `Refused` or `Unsent` as the door's reads do."""
+    import session_routes
+
+    answer = session_routes.get("/settings", token)
+    rows = answer.get("settings") if isinstance(answer, dict) else None
+    held = next((s.get("value") for s in rows or [] if isinstance(s, dict) and s.get("key") == BOX_LABELS), None)
+    if not isinstance(held, list):
+        raise session_routes.Unsent(f"coordination's settings hold no list of labels for {BOX_LABELS}")
+    serve = {str(x).lower() for x in held}
+    missing = [l for l in BOX_LANE if l.lower() not in serve]
+    if not missing:
+        return ""
+    served = ", ".join(str(x) for x in held) or "no label"
+    # Only ci-box is the box class's own: a set lacking Linux or self-hosted is the workspace's
+    # wording, which another set may well carry.
+    alone = ", which no other set may carry" if [m.lower() for m in missing] == ["ci-box"] else ""
+    return f"the workspace's CI boxes answer to {served} ({BOX_LABELS}), which holds no {' or '.join(missing)}{alone}"
 
 
 def known_parts(root: Path) -> tuple[list[str], list[str]]:
@@ -712,13 +749,27 @@ def run(ws: Path, here: Path, repo: str, session: str, flags, picked: dict, retr
             # A release's jobs go first (documentation/ci/14 §5). One running beside this dispatch
             # refuses none of it: what a box can run goes to the boxes, which take no runner the release
             # waits for, and the rest wait for the release to end. A read that fails is no evidence of
-            # one, and the dispatch goes as it was asked.
+            # one, and the dispatch goes as it was asked. The boxes are asked for only where the
+            # workspace's CI boxes answer to their lane: where none does, or the setting cannot be read,
+            # nothing is dispatched and every part waits for the release (#14492).
             release, waiting, note = release_running(repo), [], ""
             if release is not None:
+                where = release.get("html_url") or f"https://github.com/{repo}/actions/runs/{release['id']}"
+                try:
+                    unserved = unserved_box_lane(token)
+                    held = f"no runner set serves the boxes' lane: {unserved}" if unserved else ""
+                except (session_routes.Refused, session_routes.Unsent) as e:
+                    # A read that failed says what it could not learn, and no more.
+                    held = f"whether a runner set serves the boxes' lane could not be read ({e})"
+                if held:
+                    print(f"not dispatched: release {release['id']} is running, a release's jobs go first "
+                          f"(documentation/ci/14 §5), and {held}. "
+                          "Every part is held until the release ends and then goes to the hosts: dispatch again "
+                          f"when it ends: {where}", file=sys.stderr)
+                    return 1
                 picked, waiting = on_boxes(picked)
                 inputs, named = dispatch_inputs(picked, at, session, (shards, chunks), merge_parts)
                 if nothing_to_run(picked):
-                    where = release.get("html_url") or f"https://github.com/{repo}/actions/runs/{release['id']}"
                     print(f"not dispatched: release {release['id']} is running, and a release's jobs go first "
                           f"(documentation/ci/14 §5); {waits_for_release(waiting)}: {where}", file=sys.stderr)
                     return 1
@@ -732,10 +783,6 @@ def run(ws: Path, here: Path, repo: str, session: str, flags, picked: dict, retr
                         "so the verdict takes longer")
                 if waiting:
                     note += f"; {waits_for_release(waiting)}"
-                # A workspace whose boxes carry no ci-box has no runner for the lane, and such a run
-                # would sit queued: the answer names that and the way out, before the wait's own notice.
-                note += ("; if no box takes it in fifteen minutes, the workspace may hold no box labelled "
-                         "ci-box: cancel the run and dispatch again when the release ends")
         fields = ["-f", f"ref={on}", "-F", "return_run_details=true"]
         for k, v in inputs.items():
             fields += ["-f", f"inputs[{k}]={v}"]

@@ -707,6 +707,16 @@ export const TOOLS: ToolTable = {
           "description": "The model it resumes on, in its vendor's own ids, such as glm-5.3.",
           "word": true
         },
+        "floor": {
+          "type": "string",
+          "enum": [
+            "uncommon",
+            "rare",
+            "epic",
+            "legendary"
+          ],
+          "description": "In place of model: the least rung of the model it resumes on, which its destination chooses as a floor launch does."
+        },
         "effort": {
           "type": "string",
           "enum": [
@@ -787,6 +797,15 @@ export const TOOLS: ToolTable = {
               " model ",
               {
                 "$field": "model"
+              }
+            ]
+          },
+          {
+            "$if": "floor",
+            "then": [
+              " floor ",
+              {
+                "$field": "floor"
               }
             ]
           },
