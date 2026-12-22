@@ -1482,6 +1482,21 @@ if typing.TYPE_CHECKING:
         "why": "typing.NotRequired[str]",
     })
 
+    # DrainHoldersRequest asks, on the uplink that carries it, which of the named sessions a draining
+    # agent waits for spend an excluded account (#14456): coordination publishes each account's
+    # verdict, and the agent has none of it.
+    DrainHoldersRequest = typing.TypedDict("DrainHoldersRequest", {
+        "uplink": "str",
+        "sessions": "list[str] | None",
+    })
+
+    # DrainHoldersAnswer names, among the sessions asked of, those enrolled on the asking machine that
+    # spend an excluded account, exhausted for the session's own work among them. A name the door cannot
+    # place on the machine is not named: the agent waits on it as on any worker.
+    DrainHoldersAnswer = typing.TypedDict("DrainHoldersAnswer", {
+        "excluded": "list[str] | None",
+    })
+
     # InterruptReceiptAnswer is the state the interrupt took on that answer.
     InterruptReceiptAnswer = typing.TypedDict("InterruptReceiptAnswer", {
         "interrupt": "str",
@@ -11949,6 +11964,7 @@ ROUTES = frozenset({
     "POST /{team}/{workspace}/steering/agent/command",
     "POST /{team}/{workspace}/steering/agent/commands",
     "POST /{team}/{workspace}/steering/agent/control",
+    "POST /{team}/{workspace}/steering/agent/drain-holders",
     "POST /{team}/{workspace}/steering/agent/ended",
     "POST /{team}/{workspace}/steering/agent/facts",
     "POST /{team}/{workspace}/steering/agent/gate",
