@@ -637,11 +637,14 @@ if typing.TYPE_CHECKING:
 
     # AccountModel is one model a provider offers the team: its id as the accounts' vocabulary holds
     # it, the vendor whose model it is, and the rung the rarity ladder gives it, nil where the ladder
-    # does not rate it (#7375).
+    # does not rate it (#7375). FastRoute is the entry of the workspace's placement.fast_routes that makes
+    # it fast by another name, a family word say, as placement matches one; absent where none does. The
+    # model's own entry is never named here.
     AccountModel = typing.TypedDict("AccountModel", {
         "id": "str",
         "maker": "str",
         "rarity": "str | None",
+        "fast_route": "typing.NotRequired[str]",
     })
 
     # ListedAccountUsage is one account. Harness is the harness its folded reading came from, and
@@ -3397,6 +3400,7 @@ if typing.TYPE_CHECKING:
         "account": "typing.NotRequired[str]",
         "machine_name": "typing.NotRequired[str]",
         "model": "typing.NotRequired[str]",
+        "floor": "typing.NotRequired[str]",
         "effort": "typing.NotRequired[str]",
     })
 

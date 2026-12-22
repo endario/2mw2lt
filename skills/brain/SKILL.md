@@ -1344,13 +1344,14 @@ say "launch: token @lease vendor anthropic model opus effort high because the la
 say "launch: token @lease vendor anthropic account 2 model opus effort medium because pinned: account 2 holds this card's cache"
 # The same pin by the current team owner's alias
 say "launch: token @lease vendor anthropic account ccr1 model opus effort medium because pinned: the owner asked for ccr1"
-# A named GLM model, with its harness placed
-say "launch: token @lease vendor zai model glm-5.3 because the handover plan names glm-5.3"
+# A vendor, at a rung rather than a version
+say "launch: token @lease vendor zai floor rare because the handover plan wants a Z.ai builder"
 ```
 
 with its `brief:` line sent as above.
 
-`model` names the vendor's model (`opus`, `opus[1m]`, `glm-5.3`). A harnessless launch without
+`model` names a family word (`opus`, `opus[1m]`), or the vendor's own id where the ladder gives it
+no word; a version written into a plan goes stale, so prefer `floor`. A harnessless launch without
 `vendor` matches it across the models accounts serve; `vendor <vendor>` restricts placement to
 that vendor's accounts. The daemon picks the best-ranked eligible account with a launchable harness
 serving it, and one whose usage it cannot read only after every ranked one, as unknown.
@@ -1496,8 +1497,8 @@ alias for it (`to anthropic ccr1`) — the same alias `account <number-or-alias>
 resolved within the team, refused when it names none or more than one account. After a vendor the
 account may be left out (`to vendor zai`): placement takes the first of that vendor's accounts on the
 machine that would take the session, and the answer names it. A move into another
-vendor's home (`vendor zai`, or a proxied launcher's) is named as one, and names the model it
-resumes on in that vendor's own ids (`glm-5.3`, `glm-5.3-flash`); without `model` it carries the session's own model evidence when that evidence is known; a cross-vendor move whose evidence is unserved must name `model` or `floor` (and `effort` where the target harness needs it).
+vendor's home (`vendor zai`, or a proxied launcher's) is named as one, and takes a `floor`, or a
+`model` in that vendor's own ids; without either it carries the session's own model evidence when that evidence is known; a cross-vendor move whose evidence is unserved must name `model` or `floor` (and `effort` where the target harness needs it).
 
 `harness <harness>` (after `machine`) moves a Claude Code session onto another harness in its own
 worktree on its own machine: ZCode today, with `model` or `floor` and `effort` named, no `compact`. Its conversation
@@ -1690,7 +1691,7 @@ remain tmux-only, set for that session rather than the account:
 
 ```bash
 say "control: token @lease <session> effort <low|medium|high|xhigh|max> because <why>"
-say "control: token @lease <session> model <model> because <why>"   # sonnet-5, opus-5.5; glm-5.3-flash on a GLM home
+say "control: token @lease <session> model <model> because <why>"   # opus, sonnet: the family's newest row on Claude Code's picker
 say "control: token @lease <session> compact because <why>"
 say "control: token @lease <session> compact without checkpoint because <why>"   # recorded as skipped
 ```

@@ -160,6 +160,9 @@ BOX_LANE = ("self-hosted", "Linux", "ci-box")
 # BOX_LABELS is the setting naming the labels the workspace's CI boxes answer to; empty leaves its
 # CI boxes asleep (coordination/internal/settings).
 BOX_LABELS = "ci.labels.box"
+# BOX_LANE_INPUT is the dispatch input that carries a lane read unserved to the run's scope, which has
+# GitHub's token alone and cannot read the setting (late-boxes.py).
+BOX_LANE_INPUT = "box-lane"
 
 
 def unserved_box_lane(token: str) -> str:
@@ -379,11 +382,17 @@ def merge_scope(here: Path, at: str) -> tuple[bool, str]:
     return steering, " ".join(parts)
 
 
-def takes_checks(here: Path, at: str) -> bool:
-    """Whether the pushed head's workflow, which the run takes, declares the `checks` input."""
+def takes(here: Path, at: str, *names: str) -> bool:
+    """Whether the pushed head's workflow, which the run takes, declares each input named: GitHub
+    refuses a dispatch carrying an input its workflow does not take."""
     p = local_read(["git", "-C", str(here), "show", f"{at}:.github/workflows/{WORKFLOW}"],
                    f"git show {at[:12]}:.github/workflows/{WORKFLOW} in {here}", capture_output=True, text=True)
-    return p.returncode == 0 and re.search(r"^      checks:$", p.stdout, re.M) is not None
+    return p.returncode == 0 and all(re.search(rf"^      {re.escape(n)}:$", p.stdout, re.M) is not None for n in names)
+
+
+def takes_checks(here: Path, at: str) -> bool:
+    """Whether the pushed head's workflow, which the run takes, declares the `checks` input."""
+    return takes(here, at, "checks")
 
 
 def merge_refusal(here: Path, at: str) -> str | None:
@@ -783,6 +792,21 @@ def run(ws: Path, here: Path, repo: str, session: str, flags, picked: dict, retr
                         "so the verdict takes longer")
                 if waiting:
                     note += f"; {waits_for_release(waiting)}"
+            elif takes(here, at, BOX_LANE_INPUT):
+                # No release live, one may begin before this run's scope runs, and the scope cannot read the
+                # lane for itself: a lane read unserved here goes with the dispatch, so a scope that finds a
+                # release begun keeps the run on its lane (#14492). A lane served or unreadable sends nothing,
+                # and the scope yields the slots as it did. A head whose workflow takes no such input is
+                # sent none: GitHub refuses a dispatch carrying one.
+                try:
+                    if unserved_box_lane(token):
+                        inputs[BOX_LANE_INPUT] = "false"
+                        note = (" — no runner set serves the boxes' lane, so a release that begins before this "
+                                "run's scope runs leaves it on the hosts' lane")
+                except (session_routes.Refused, session_routes.Unsent) as e:
+                    # Said, since the dispatch goes without the reading and the scope will not know.
+                    print(f"the boxes' lane could not be read ({e}): a release that begins before this run's scope "
+                          "runs may send it to the boxes' lane", file=sys.stderr)
         fields = ["-f", f"ref={on}", "-F", "return_run_details=true"]
         for k, v in inputs.items():
             fields += ["-f", f"inputs[{k}]={v}"]

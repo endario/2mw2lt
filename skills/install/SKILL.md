@@ -11,6 +11,9 @@ root shown for this loaded skill wherever commands name `${CLAUDE_PLUGIN_ROOT}`.
 use the loaded skill’s “Base directory”: its parent’s parent is the plugin root. Replace
 `${CLAUDE_PLUGIN_ROOT}` in each command with that absolute path; ZCode does not set it in the shell.
 
+When the first argument is `uninstall`, this is not an install: go to [Uninstall](#uninstall) with
+the arguments after it.
+
 ## 1. Run the engine
 
 With no supplied arguments, execute on the current workspace explicitly:
@@ -422,8 +425,10 @@ the foreman keeps answering on the fleet.
 ## Uninstall
 
 ```bash
-"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/install.py" uninstall $ARGUMENTS
+"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/install.py" uninstall
 ```
+
+Add the arguments that followed `uninstall`: a workspace path, or `--machine`.
 
 It removes what the install added on this machine:
 - the hooks;

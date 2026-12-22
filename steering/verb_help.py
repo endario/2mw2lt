@@ -112,7 +112,7 @@ _EXAMPLES = {
     "card": ["card: token <lease token> reclassify 010101010101010101010101 state live"],
     "effort": ["effort: token <lease token> 3384 high"],
     "wake": ["wake: token <lease token> violet because review arrived"],
-    "control": ["control: token <lease token> violet effort high because review", "control: token <lease token> violet model opus-5.5 because review", "control: token <lease token> violet compact without checkpoint because context full"],
+    "control": ["control: token <lease token> violet effort high because review", "control: token <lease token> violet model opus because review", "control: token <lease token> violet compact without checkpoint because context full"],
     "rehome": ["rehome: token <lease token> violet to vendor zai 4 floor rare effort high compact because account 2 is spent"],
     "interrupt": ["interrupt: token <lease token> violet working because the plan changed"],
     "respond": ["respond: token <lease token> violet 07595200-1740-53dd-9fdf-b1ede1b7b027 allow go test ./internal/actions/ because the card's test run needs it", "respond: token <lease token> violet 07595200-1740-53dd-9fdf-b1ede1b7b027 deny because the removal's target is a variable", "respond: token <lease token> violet 07595200-1740-53dd-9fdf-b1ede1b7b027 esc because the session should wait for the owner", "respond: token <lease token> violet 07595200-1740-53dd-9fdf-b1ede1b7b027 answer Latest mover because the plan settled it"],

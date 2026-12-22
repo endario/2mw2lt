@@ -685,7 +685,7 @@ export const TOOLS: ToolTable = {
       }
     },
     "rehome": {
-      "description": "Seat only: move a stopped Claude Code session to another account on the same machine, keeping its conversation. Name the account as for a launch, by its number under its vendor (Anthropic when vendor is not given), or name only the vendor and leave the account to placement, which takes the first of the vendor's accounts on the machine that takes the session; and the model and effort it resumes on, in that vendor's own ids; without them it resumes on the launcher's defaults. compact runs /compact on the account it leaves first; without_checkpoint, only with compact, skips the checkpoint that compact otherwise requires.",
+      "description": "Seat only: move a stopped Claude Code session to another account on the same machine, keeping its conversation. Name the account as for a launch, by its number under its vendor (Anthropic when vendor is not given), or name only the vendor and leave the account to placement, which takes the first of the vendor's accounts on the machine that takes the session; and the floor or model and the effort it resumes on, a model by its family word or the vendor's own id where it has none; without them it resumes on the launcher's defaults. compact runs /compact on the account it leaves first; without_checkpoint, only with compact, skips the checkpoint that compact otherwise requires.",
       "fields": {
         "session": {
           "type": "string",
@@ -704,7 +704,7 @@ export const TOOLS: ToolTable = {
         },
         "model": {
           "type": "string",
-          "description": "The model it resumes on, in its vendor's own ids, such as glm-5.3.",
+          "description": "The model it resumes on: a family word such as opus, or the vendor's own id where it has none. Prefer floor.",
           "word": true
         },
         "floor": {
