@@ -26,7 +26,9 @@ from typing import Callable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-LINE = re.compile(r"delete (/[^\r\n]+)")
+from delete_danger import HOST, named  # noqa: E402
+
+LINE = re.compile(rf"delete (?:({HOST.pattern}):)?(/[^\r\n]+)")
 WAIT_SECONDS = 3.0   # for the answer, inside the hook's registered five
 # The refusals after which the person is asked, or asked again.
 _ASK = {"delete-yes-absent", "delete-yes-spent", "delete-yes-expired", "delete-yes-elsewhere"}
@@ -76,20 +78,20 @@ def types(record: dict) -> bool:
     return record.get("provider") in _PROMPTED
 
 
-def how(path: str, typed: bool) -> str:
+def how(path: str, typed: bool, host: str | None = None) -> str:
     """Where the person answers."""
-    line = f", or by typing `delete {path}` as their whole prompt in this session" if typed else ""
+    line = f", or by typing `delete {named(host, path)}` as their whole prompt in this session" if typed else ""
     return f"The team's owner answers on the desk or the phone{line}."
 
 
-def asking(session: str, path: str) -> str:
+def asking(session: str, path: str, host: str | None = None) -> str:
     """The command that asks a person, whole."""
     from verb_help import _invocation
-    body = json.dumps({"path": path, "why": "<why>"}, ensure_ascii=False)
+    body = json.dumps({**({"host": host} if host else {}), "path": path, "why": "<why>"}, ensure_ascii=False)
     return f"printf %s {shlex.quote(body)} | {_invocation('delete_ask', None)} {shlex.quote(session)} --json-file -"
 
 
-def spend(path: str, payload: dict) -> str | None:
+def spend(path: str, payload: dict, host: str | None = None) -> str | None:
     """None once a person's yes to the path is spent on this call; otherwise what is said after the refusal."""
     import session_routes
     found = enrolled(payload)
@@ -98,16 +100,16 @@ def spend(path: str, payload: dict) -> str | None:
     session, record = found
     call = payload.get("tool_use_id")
     call = call if isinstance(call, str) and call else uuid.uuid4().hex
-    key = hashlib.sha256("\n".join(("delete", session, str(record.get("epoch")), call, path)).encode()).hexdigest()[:32]
+    key = hashlib.sha256("\n".join(("delete", session, str(record.get("epoch")), call, named(host, path))).encode()).hexdigest()[:32]
     try:
-        session_routes.spend_delete(session, record["token"], path, key, WAIT_SECONDS)
+        session_routes.spend_delete(session, record["token"], path, key, WAIT_SECONDS, host)
         return None
     except session_routes.Refused as e:
         if e.code in _ASK:
             return (f"{'' if e.code == 'delete-yes-absent' else _sentence(e) + ' '}A person may allow it. Put your reason in place of <why> and ask: "
-                    f"`{asking(session, path)}` Then run the delete again.")
+                    f"`{asking(session, path, host)}` Then run the delete again.")
         if e.code == "delete-yes-awaited":
-            return f"{_sentence(e)} {how(path, types(record))} Then run the delete again."
+            return f"{_sentence(e)} {how(path, types(record), host)} Then run the delete again."
         if e.code.startswith("delete-"):
             return _sentence(e)
         raise
@@ -124,17 +126,17 @@ def typed(payload: dict) -> str | None:
     prompt = payload.get("prompt")
     line = LINE.fullmatch(prompt.strip()) if isinstance(prompt, str) else None
     # Devin names what sent a prompt; any but its person is none.
-    if line is None or payload.get("source", "user") != "user" or os.path.normpath(line[1]) != line[1]:
+    if line is None or payload.get("source", "user") != "user" or os.path.normpath(line[2]) != line[2]:
         return None
-    path = line[1]
+    host, path = line.groups()
     import session_routes
 
     def say() -> str | None:
         found = enrolled(payload)
         if found is None:
             return None
-        session_routes.allow_delete(found[0], found[1]["token"], path, uuid.uuid4().hex, WAIT_SECONDS)
-        return f"2mw2lt: the person allowed one delete of {path}. Run it again, alone, within the hour."
+        session_routes.allow_delete(found[0], found[1]["token"], path, uuid.uuid4().hex, WAIT_SECONDS, host)
+        return f"2mw2lt: the person allowed one delete of {named(host, path)}. Run it again, alone, within the hour."
 
     try:
         return within(WAIT_SECONDS, say)

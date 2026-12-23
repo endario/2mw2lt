@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """`delete_ask.py <session> --json-file <file | ->`: ask a person to allow one delete the guard refuses.
 
-The body is `{"path", "why"}`. The path is judged with the guard's own code first: one it would pass, and one no person
+The body is `{"path", "why"}`, with `"host"` where ssh reaches the path on another. The path is judged with the guard's own code first: one it would pass, and one no person
 may allow, are refused before anybody is asked (#14547, documentation/steering/236).
 """
 from __future__ import annotations
@@ -17,6 +17,7 @@ import uuid
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ack  # noqa: E402
+import delete_danger  # noqa: E402
 import delete_guard  # noqa: E402
 import delete_yes  # noqa: E402
 from local_workspace import required_workspace_root  # noqa: E402
@@ -25,13 +26,15 @@ from verb_help import error, help_requested, script_help  # noqa: E402
 SAID = 500   # what coordination takes of a why, and of the guard's danger
 
 
-def unaskable(path: str, cwd: Path) -> tuple[str | None, str]:
+def unaskable(path: str, cwd: Path, host: str | None = None) -> tuple[str | None, str]:
     """(why the path is not one to ask a person about, the guard's danger)."""
     if not os.path.isabs(path) or os.path.normpath(path) != path or not path.isprintable():
         return "path is one absolute path, as the refusal names it", ""
-    refusal = delete_guard.judged(path, cwd, os.environ.copy())
+    if host is not None and not delete_danger.HOST.fullmatch(host):
+        return "host is one plain word, as ssh is given it", ""
+    refusal = delete_guard.judged(path, cwd, os.environ.copy(), host)
     if refusal is None:
-        return f"the guard lets a delete of {path} through: run it, with nobody asked", ""
+        return f"the guard lets a delete of {delete_danger.named(host, path)} through: run it, with nobody asked", ""
     if refusal.path is None:
         return f"no person's yes allows this one. {refusal.why}", ""
     if refusal.path != path:
@@ -50,17 +53,17 @@ def main(argv: list[str]) -> int:
         body = json.loads(sys.stdin.read() if argv[2] == "-" else Path(argv[2]).read_text())
     except (OSError, ValueError) as e:
         return error("delete_ask", f"the body is one JSON object: {e}")
-    if not isinstance(body, dict) or set(body) != {"path", "why"} or not all(isinstance(v, str) for v in body.values()):
-        return error("delete_ask", 'the body is {"path": …, "why": …}')
+    if not isinstance(body, dict) or set(body) - {"host"} != {"path", "why"} or not all(isinstance(v, str) for v in body.values()):
+        return error("delete_ask", 'the body is {"path": …, "why": …}, and "host" for a path ssh reaches on another')
     why = " ".join(body["why"].split())
     if not why or why == "<why>" or len(why) > SAID:
         return error("delete_ask", f"why is your reason for the delete, 1 to {SAID} characters")
-    refused, danger = unaskable(body["path"], Path.cwd())
+    path, host = body["path"], body.get("host")
+    refused, danger = unaskable(path, Path.cwd(), host)
     if refused:
         print(f"nobody was asked: {refused}", file=sys.stderr)
         return 1
     import session_routes
-    path = body["path"]
     try:
         ws = required_workspace_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()))
         record = ack.records(ws).get(session)
@@ -68,16 +71,16 @@ def main(argv: list[str]) -> int:
             print(f"nobody was asked: no stored token for {session}: /2mw2lt:connect first", file=sys.stderr)
             return 1
         need = session_routes.raise_need(record["token"], uuid.uuid4().hex, {
-            "kind": "ask", "deletes": {"path": path, "danger": " ".join(danger.split())[:SAID], "why": why}})
+            "kind": "ask", "deletes": {**({"host": host} if host else {}), "path": path, "danger": " ".join(danger.split())[:SAID], "why": why}})
     except session_routes.Refused as e:
         print(session_routes.unrepairable(e, session) or f"refused: {e}", file=sys.stderr)
         if e.code == "delete-asked":
-            print(delete_yes.how(path, delete_yes.types(record)))
+            print(delete_yes.how(path, delete_yes.types(record), host))
         return 1
     except (session_routes.Unsent, OSError, subprocess.SubprocessError) as e:
         print(f"whether a person was asked is not known ({e}): run this again", file=sys.stderr)
         return 1
-    print(f"asked: {need['need']['id']}. {delete_yes.how(path, delete_yes.types(record))} Then run the delete again, alone.")
+    print(f"asked: {need['need']['id']}. {delete_yes.how(path, delete_yes.types(record), host)} Then run the delete again, alone.")
     return 0
 
 

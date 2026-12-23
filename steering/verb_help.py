@@ -323,7 +323,7 @@ TOOLS = {
     "decide": {"bare": False, "forms": [{"topic": None, "usage": "[--help]", "example": "decide --help"}]},
     "delete_guard": {"bare": False, "forms": [{"topic": None, "usage": "[--help]", "example": "delete_guard --help"}]},
     "delete_yes": {"bare": False, "forms": [{"topic": None, "usage": "[--help]", "example": "delete_yes --help"}]},
-    "delete_ask": {"forms": [{"topic": None, "usage": '<session> --json-file <file | ->, a file of {"path", "why"}',
+    "delete_ask": {"forms": [{"topic": None, "usage": '<session> --json-file <file | ->, a file of {"path", "why"} and, for a path ssh reaches on another host, "host"',
                               "example": "delete_ask violet --json-file delete.json"}]},
     "question_guard": {"bare": False, "forms": [{"topic": None, "usage": "[--help]", "example": "question_guard --help"}]},
     "trap_guard": {"bare": False, "forms": [

@@ -38,7 +38,7 @@ from typing import Iterator, NamedTuple
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import app_hook  # noqa: E402
 import delete_danger  # noqa: E402
-from shell_words import (ASSIGNMENT, KEPT, QUOTED, SHELLS, VARIABLE, Unresolvable, assigned as _assigned,  # noqa: E402
+from shell_words import (ASSIGNMENT, KEPT, MARKS, OPAQUE, QUOTED, SHELLS, VARIABLE, Unresolvable, assigned as _assigned,  # noqa: E402
                          command_name as _command_name, expand as _expand, segments as _segments,
                          glob_of, heredoc_scripts, mark_quoted, plain, readings, shell_script as _shell_script, unglobbed)
 
@@ -56,6 +56,18 @@ _unread: list[str] = []   # why the worktree's root was not read, said in the re
 
 # ssh's options that take a value, so the host is the first word that is neither.
 _SSH_VALUED = "BbcDEeFIiJLlmOoPpQRSWw"
+# The options known to leave the destination as the command names it, before one a person may allow a delete on.
+_SSH_PLAIN = re.compile(r"-[46ACnqTtvx]+")
+_SSH_SET = re.compile(r"(BatchMode|ConnectTimeout|ConnectionAttempts|LogLevel|ServerAliveCountMax|ServerAliveInterval)[= ][\w ]+", re.I)
+# What runs the command its words go on to name.
+_WRAPPERS = {"sudo", "doas", "env", "command", "builtin", "exec", "nice", "nohup", "time", "timeout", "xargs", "caffeinate"}
+# What a script the guard cannot read would hold if it deleted: a command that does, or an escape but the plainest.
+_MAY_DELETE = re.compile(r"(?:\b|\\[a-z])(?:rm|find|rsync)\b|\\[^nrt\\'\"]")
+_JOINED = re.compile(r"\\\\(?:\\n)?|\\?['\"]")  # what the shell takes out from between the letters it joins
+_OPTION = re.compile(r"(?:^|\s|\\[nrt]|\$\{?\w+\}?)[-\\]")  # where a word, or one the shell splits from it, starts as an option may
+_VARIABLE = re.compile(r"\$(?:(\w+)|\{(\w+)[^}]*\})")
+_FIND_VALUED = {"-name", "-iname", "-path", "-ipath", "-wholename", "-iwholename", "-regex", "-iregex", "-lname", "-ilname", "-newer", "-anewer",
+                "-cnewer", "-samefile", "-user", "-group", "-perm", "-size", "-type", "-maxdepth", "-mindepth", "-mtime", "-mmin", "-printf"}
 _OPENERS = {"do", "then", "else", "elif", "if", "while", "until", "{", "!"}
 # How long one command's targets are looked through, together, inside the hook's own timeout.
 _LOOK_SECONDS = 1.5
@@ -89,6 +101,7 @@ class Target(NamedTuple):
     flaw: str | None    # why the target is not literal and specific
     pattern: str = ""   # a glob as the shell expands it
     checked: bool = False  # its own host looks for a checkout there first
+    host: str | None = None  # the destination, where the command names it in one plain word
 
 
 def _resolve(target: str, cwd: Path, literal: bool = False) -> tuple[Path, bool]:
@@ -156,6 +169,46 @@ def _ssh_words(args: list[str]) -> list[str]:
     return args[i + 1:]
 
 
+def _ssh_host(args: list[str]) -> str | None:
+    """The destination ssh is given, where nothing on the command could lead elsewhere."""
+    i = 0
+    while i < len(args) and args[i].startswith("-"):
+        if args[i] == "-o":
+            i += 1
+            given = args[i] if i < len(args) else ""
+        elif args[i].startswith("-o"):
+            given = args[i][2:]
+        else:
+            given = None
+        if not (_SSH_SET.fullmatch(given) if given is not None else _SSH_PLAIN.fullmatch(args[i])):
+            return None
+        i += 1
+    after = args[i + 1:i + 2]
+    # ssh reads options after the destination too.
+    if i == len(args) or after and after[0].startswith("-") or not delete_danger.HOST.fullmatch(args[i]):
+        return None
+    return args[i]
+
+
+def _may_delete(script: str) -> bool:
+    """Whether a script held in `$'…'`, as written, may delete once the shell reads it. One with an escape and an
+    expansion may put the command's name together from parts."""
+    return bool(_MAY_DELETE.search(script) or _MAY_DELETE.search(_JOINED.sub("", script))
+                or "\\" in script and re.search(r"[$`]", script))
+
+
+def _undecided(name: str, args: list[str], written: list[str] | None) -> bool:
+    """Whether a `$'…'` among a deleting command's words may be more than a value: an option, or what find runs."""
+    if name == "find":
+        value = False
+        for arg in args:
+            if OPAQUE in arg and not value:
+                return True
+            value = not value and arg in _FIND_VALUED
+        return False
+    return written is None and any(OPAQUE in arg and _OPTION.search(plain(arg)) for arg in args)
+
+
 def _braces(word: str) -> list[str]:
     """The words a brace list gives."""
     match = _BRACES.search(word.replace("${", "\0\0"))
@@ -178,29 +231,39 @@ def _hollow(word: str, env: dict[str, str | None], hollow: set[str]) -> bool:
 class _Reader:
     """One script's recursive deletes, in order, with the directory and variables each would run with."""
 
-    def __init__(self, cwd: Path, env: dict[str, str | None], remote: bool = False, fed: bool = False):
-        self.cwd, self.env, self.remote = cwd, dict(env), remote
+    def __init__(self, cwd: Path, env: dict[str, str | None], remote: bool = False, fed: bool = False,
+                 host: str | None = None):
+        self.cwd, self.env, self.remote, self.host = cwd, dict(env), remote, host
         self.fed = fed  # xargs appends words to its commands
         self.home = delete_danger.REMOTE_HOME if remote else None
         self.hollow: set[str] = set()
+        self.opaque: dict[str, str] = {}  # the variables a `$'…'` is part of, as written
+        self.lost = False  # whether a `$'…'` named the directory the script moved to
         self.loops: dict[str, list[str | None]] = {}
         self.given: _Reader | None = None  # what the command being read is run with, where it is given variables of its own
 
     def _copy(self) -> _Reader:
-        inner = _Reader(self.cwd, self.env, self.remote)
-        inner.hollow, inner.loops = set(self.hollow), dict(self.loops)
+        inner = _Reader(self.cwd, self.env, self.remote, host=self.host)
+        inner.hollow, inner.loops, inner.opaque, inner.lost = set(self.hollow), dict(self.loops), dict(self.opaque), self.lost
         return inner
+
+    def _shown(self, word: str) -> str:
+        """The word with each variable a `$'…'` is part of written out, so the word is read as holding one."""
+        def shown(match: re.Match) -> str:
+            text = self.opaque.get(match[1] or match[2])
+            return text if text is not None else match[0][:2] + self._shown(match[0][2:])
+        return _VARIABLE.sub(shown, word)
 
     def _nested(self, script: str) -> list[Target]:
         inner = (self.given or self)._copy()
         return inner.read(plain(_mark_looked(script) if self.remote else script))
 
-    def _over_ssh(self, script: str, fed: bool = False) -> list[Target]:
+    def _over_ssh(self, script: str, fed: bool = False, host: str | None = None) -> list[Target]:
         """script as this shell hands it on: a `$` it expands itself is still marked, so no check of its own passes
         for the host's."""
         there = delete_danger.REMOTE_HOME
-        inner = _Reader(Path(there), {"HOME": there}, remote=True, fed=fed)
-        return inner.read(_mark_looked(unglobbed(script)).replace(QUOTED, ""))
+        inner = _Reader(Path(there), {"HOME": there}, remote=True, fed=fed, host=host)
+        return inner.read(_mark_looked(unglobbed(script)).replace(QUOTED, "").replace(OPAQUE, ""))
 
     def _assign(self, name: str, value: str) -> None:
         empty = _hollow(value, self.env, self.hollow)
@@ -208,6 +271,9 @@ class _Reader:
             self.env[name] = None
         else:
             self.env[name] = _assigned(value, self.env, self.home)
+        self.opaque.pop(name, None)
+        if OPAQUE in value:
+            self.env[name], self.opaque[name] = None, value
         self.loops.pop(name, None)
         (self.hollow.add if empty else self.hollow.discard)(name)
 
@@ -222,12 +288,16 @@ class _Reader:
             if _hollow(word, self.env, self.hollow) and (made or any(n not in self.env for n in _names_in(word))):
                 made = [None]
             values.extend(made)
+        if any(OPAQUE in word for word in words):
+            self.opaque[name] = " ".join(words)
+        elif values:
+            self.opaque.pop(name, None)
         if values:  # over nothing, the loop leaves the variable as it was
             self.loops[name] = values
 
     def _words(self, word: str, env: dict[str, str | None]) -> list[str]:
         """What the shell makes of a word: its brace list, its variables, and the split of any not in quotes."""
-        if self.remote and any(n not in env for n in _names_in(word)):
+        if OPAQUE in word or self.remote and any(n not in env for n in _names_in(word)):
             raise Unresolvable(plain(word))
         made: list[str] = []
         for one in _braces(word):
@@ -251,6 +321,8 @@ class _Reader:
             if not made and empty:
                 raise Unresolvable(f"{word_}, which is empty or set only as the command runs")
             for path in made:
+                if self.lost and not path.startswith(("/", "~")):
+                    raise Unresolvable(f"{word_}, in a directory named by `$'…'`")
                 if path.startswith("~") and not path.startswith("~/"):
                     raise Unresolvable(word_)
                 flaw = ("a variable in it is empty or unset" if empty else
@@ -258,7 +330,7 @@ class _Reader:
                         "it climbs with `..`" if ".." in path.split("/") else None)
                 if self.remote:
                     yield Target(word_, Path(os.path.normpath(os.path.join(self.cwd, plain(path)))), False, True, flaw,
-                                 checked=checked)
+                                 checked=checked, host=self.host)
                 else:
                     resolved, is_glob = _resolve(path, self.cwd)
                     yield Target(word_, resolved, is_glob, False, flaw,
@@ -272,27 +344,31 @@ class _Reader:
         for script, over_ssh, expanded in scripts:
             script = script.replace("$", QUOTED + "$") if expanded else script
             found.extend(self._over_ssh(script) if over_ssh else self._nested(script))
-        for marked in _segments(mark_quoted(command)):
+        for marked in _segments(mark_quoted(command), marked=True):
+            marked = [self._shown(word) for word in marked]
             words = [plain(word) for word in marked]
             given = self._copy()
-            while words and (words[0] in _OPENERS or ASSIGNMENT.match(words[0])):
-                if match := ASSIGNMENT.match(words[0]):
-                    given._assign(*match.groups())
+            while words and (words[0] in _OPENERS or ASSIGNMENT.match(marked[0])):
+                if ASSIGNMENT.match(marked[0]):
+                    mark = given._shown(marked[0])
+                    given._assign(*ASSIGNMENT.match(mark if OPAQUE in mark else words[0]).groups())
                 words, marked = words[1:], marked[1:]
             if not words:
-                self.env, self.hollow, self.loops = given.env, given.hollow, given.loops
+                self.env, self.hollow, self.loops, self.opaque = given.env, given.hollow, given.loops, given.opaque
                 continue
             # Variables given to one command are its own: this shell has expanded its words without them.
             self.given = given
             if words[0] == "export":
-                for word in words[1:]:
-                    if match := ASSIGNMENT.match(word):
+                for word, mark in zip(words[1:], marked[1:]):
+                    mark = self._shown(mark)
+                    if match := ASSIGNMENT.match(mark if OPAQUE in mark else word):
                         self._assign(*match.groups())
                 continue
             if words[0] == "for" and words[2:3] == ["in"]:
                 self._loop(words[1], marked[3:])
                 continue
             if words[0] == "cd":
+                self.lost = any(OPAQUE in m for m in marked) or self.lost and len(words) > 1 and not words[-1].startswith(("/", "~"))
                 try:
                     to = _expand(words[1] if len(words) > 1 else "~", self.env, self.home)
                     self.cwd = Path(os.path.normpath(self.cwd / to))
@@ -306,9 +382,15 @@ class _Reader:
         # The delete may sit behind a wrapper and its options (`sudo -u x`, `nice -n 5`, `xargs
         # -0`), be named through a variable, or be a script handed to a shell: each word is
         # tried as the command.
+        fed, wrapped = self.fed, _command_name(words[0], self.env) in _WRAPPERS
         for i, word in enumerate(words):
             name = _command_name(word, self.env)
-            fed = self.fed or any(_command_name(w, self.env) == "xargs" for w in words[:i])
+            if OPAQUE in marked[i] and (i == 0 or wrapped and (name in SHELLS or name in _WRAPPERS or _may_delete(word))):
+                raise Unresolvable(f"{word}, where a command is named")
+            if (name in SHELLS or name in ("eval", "ssh")) and any(OPAQUE in w for w in marked[i + 1:]) \
+                    and _may_delete(" ".join(words[i + 1:])):
+                raise Unresolvable("a script in `$'…'`")
+            fed |= name == "xargs"   # from here on: nothing below reads xargs itself
             if name == "eval":
                 return self._nested(" ".join(words[i + 1:]))
             if name == "ssh":
@@ -317,12 +399,15 @@ class _Reader:
                 # whole as well, as it was meant.
                 whole = next((s for j, w in enumerate(sent) if _command_name(plain(w), self.env) in SHELLS
                               and (s := _shell_script(sent[j + 1:])) is not None), None)
-                return self._over_ssh(" ".join(sent), fed) + (self._over_ssh(whole, fed) if whole else [])
+                host = _ssh_host(marked[i + 1:]) if i == 0 and word == "ssh" and not self.remote else None
+                return self._over_ssh(" ".join(sent), fed, host) + (self._over_ssh(whole, fed, host) if whole else [])
             if name in SHELLS:
                 script = _shell_script(words[i + 1:])
                 if script is not None:
                     return self._nested(script)
             written = HANDLERS.get(name, lambda _a: None)(marked[i + 1:])
+            if name in HANDLERS and _undecided(name, marked[i + 1:], written):
+                raise Unresolvable("a `$'…'` that may be an option or a command")
             if written is None:
                 continue
             if fed:
@@ -333,6 +418,8 @@ class _Reader:
 
 def targets(command: str, cwd: Path, env: dict[str, str]) -> list[Target]:
     """Each recursive delete the command runs, here or over ssh."""
+    if MARKS.search(command):
+        raise Unresolvable("a control character in the command")
     found = _Reader(cwd, env).read(command)
     if _WIDENED.search(command) and any(t.is_glob or GLOB.search(t.word) for t in found):
         raise Unresolvable("a glob, where the command changes what one matches")
@@ -411,6 +498,7 @@ class Refusal(NamedTuple):
     why: str                 # the sentence that refuses the delete
     path: str | None = None  # the one path a person may allow, where they may
     danger: str = ""         # what a person is told of it
+    host: str | None = None  # the host ssh reaches it on, where it is not this machine
 
 
 def verdict(payload: dict, env: dict[str, str] | None = None) -> str | None:
@@ -425,12 +513,12 @@ def verdict(payload: dict, env: dict[str, str] | None = None) -> str | None:
     cwd = Path(payload.get("cwd") or os.getcwd())
     env = os.environ.copy() if env is None else env
     _look.clear()
-    refused: dict[str, Refusal] = {}
+    refused: dict[str, Refusal] = {}   # by what a person would type
     for reading in readings(command):
         for refusal in _judge(reading, payload, cwd, env):
             if refusal.path is None:
                 return refusal.why
-            refused.setdefault(refusal.path, refusal)
+            refused.setdefault(delete_danger.named(refusal.host, refusal.path), refusal)
     if not refused:
         return None
     one = next(iter(refused.values()))
@@ -440,10 +528,11 @@ def verdict(payload: dict, env: dict[str, str] | None = None) -> str | None:
     return _allowed(one, payload)
 
 
-def judged(path: str, cwd: Path, env: dict[str, str]) -> Refusal | None:
+def judged(path: str, cwd: Path, env: dict[str, str], host: str | None = None) -> Refusal | None:
     """The refusal of one literal path's delete, wherever the asking session keeps its scratch; None where it passes."""
     _look.clear()
-    return next(_judge(f"rm -rf -- {shlex.quote(path)}", {}, cwd, env, scratch=False), None)
+    delete = f"rm -rf -- {shlex.quote(path)}"
+    return next(_judge(f"ssh {host} {shlex.quote(delete)}" if host else delete, {}, cwd, env, scratch=False), None)
 
 
 def _allowed(refusal: Refusal, payload: dict) -> str | None:
@@ -452,7 +541,7 @@ def _allowed(refusal: Refusal, payload: dict) -> str | None:
     try:
         import delete_yes
         left = _budget.left("the read of a person's yes") if _budget else delete_yes.WAIT_SECONDS
-        said = delete_yes.within(left, lambda: delete_yes.spend(refusal.path, payload))
+        said = delete_yes.within(left, lambda: delete_yes.spend(refusal.path, payload, refusal.host))
     except (Exception, SystemExit) as error:
         said = f"Whether a person allowed it could not be read ({error}): run it again."
     return f"{refusal.why} {said}" if said else None
@@ -475,10 +564,7 @@ def _judge(command: str, payload: dict, cwd: Path, env: dict[str, str], scratch:
         if target.remote:
             if found_there := _danger(target, [], delete_danger.REMOTE_HOME) or _flaw(target) or _loose(target) \
                     or _unlooked(target):
-                asked = (" A person cannot yet allow a delete on another host."
-                         if found_there.standing == delete_danger.PERSON else "")
-                yield Refusal(f"Refused: `{target.word}` is a recursive delete of {_shown(target.path)} on the host ssh "
-                              f"reaches, and {found_there.why}. {_REMEDY}{asked}")
+                yield _refusal_there(target, found_there)
         elif danger := _danger(target, allowed, env.get("HOME") or str(Path.home()), env):
             yield _refusal(target, danger, f"Refused: `{target.word}` is a recursive delete of {target.path}, and "
                                            f"{danger.why}. {_REMEDY}{_why_unread()}")
@@ -501,6 +587,21 @@ def _refusal(target: Target, danger: delete_danger.Danger, why: str) -> Refusal:
     if delete_danger.NEVER in (danger.standing, loose and loose.standing) or target.flaw or target.is_glob or _unread or not path.isprintable():
         return Refusal(why)
     return Refusal(why, path, danger.why)
+
+
+def _refusal_there(target: Target, danger: delete_danger.Danger) -> Refusal:
+    """The refusal of a target on the host ssh reaches, naming its path where a person may allow it: the host in one
+    plain word, and the path whole and exactly as that host is given it."""
+    path, look = str(target.path), "" if target.checked or danger.why != _UNSEEN else _look_there(target.path)
+    why = (f"Refused: `{target.word}` is a recursive delete of {_shown(target.path)} on {target.host or 'the host ssh reaches'}, "
+           f"and {danger.why}. {look}{_REMEDY}")
+    loose = _loose(target)
+    if delete_danger.NEVER in (danger.standing, loose and loose.standing) or target.flaw or not path.isprintable():
+        return Refusal(why)
+    if target.host is None or target.word != path:
+        return Refusal(f"{why} A person may allow it as `ssh <host> 'rm -rf <path>'`: the host in one plain word, with no "
+                       f"option that could lead elsewhere, and the path whole.")
+    return Refusal(why, path, danger.why, target.host)
 
 
 def _flaw(target: Target) -> delete_danger.Danger | None:
@@ -563,16 +664,22 @@ def _matched(target: Target, allowed: list[Path], env: dict[str, str]) -> str | 
 _MADE = re.compile(r"/(Library/Caches|\.cache)/[^/]|\.app(/|$)|/(node_modules|__pycache__|\.venv|DerivedData|build|dist|target)$")
 
 
+_UNSEEN = "it may be a repository's checkout, which only that host can say"
+
+
 def _unlooked(target: Target) -> delete_danger.Danger | None:
-    """Whether a checkout stands on the other host is that host's to say, so its own look is asked for."""
+    """Whether a checkout stands on the other host is that host's to say."""
     if target.checked or _MADE.search(str(target.path)):
         return None
-    path = _shown(target.path)
+    return delete_danger.Danger(_UNSEEN, delete_danger.PERSON)
+
+
+def _look_there(path_: Path) -> str:
+    """The look that host can make itself, which needs nobody."""
+    path = _shown(path_)
     if not re.fullmatch(r"[\w@%+=:,./~-]+", path):
         path = "~/" + shlex.quote(path[2:]) if path.startswith("~/") else shlex.quote(path)
-    return delete_danger.Danger(
-        "it may be a repository's checkout, which only that host can say. Have it look first: "
-        f'`[ -z "$(find {path} -name .git -print -quit)" ] && rm -rf {path}`', delete_danger.NEVER)  # that look opens it, not a person
+    return f'Have it look first: `[ -z "$(find {path} -name .git -print -quit)" ] && rm -rf {path}`. '
 
 
 def _shown(path: Path) -> str:

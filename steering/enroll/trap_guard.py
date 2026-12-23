@@ -34,7 +34,7 @@ from urllib.parse import urlsplit
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import app_hook  # noqa: E402
 from shell_words import (ASSIGNMENT, SHELLS, Unresolvable, assigned, command_name, expand, heredocs,  # noqa: E402
-                         readings, segments, shell_script)
+                         mark_quoted, plain, readings, segments, shell_script)
 
 # This process's start, from which a hook's reads share the budget the hook is registered with (local_workspace.Budget):
 # python_floor's, taken before this module's own imports, so they count against the hook's timeout.
@@ -229,11 +229,12 @@ def refusal(command: str, env: Known, ground: list[str], depth: int = 0) -> str 
         if why:
             return why
     env = Known(env)
-    for words in segments(command):
-        while words and ASSIGNMENT.match(words[0]):
+    for marked in segments(mark_quoted(command), marked=True):
+        words = [plain(word) for word in marked]
+        while words and ASSIGNMENT.match(marked[0]):
             name, value = ASSIGNMENT.match(words[0]).groups()
             env[name] = assigned(value, env)
-            words = words[1:]
+            words, marked = words[1:], marked[1:]
         at = _command(words, env)
         if at is None:
             continue

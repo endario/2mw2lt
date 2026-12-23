@@ -2949,8 +2949,10 @@ if typing.TYPE_CHECKING:
         "deletes": "typing.NotRequired[NeedDeleteDTO | None]",
     })
 
-    # NeedDeleteDTO is the canonical path, what the guard said of it and the session's why, each on one line.
+    # NeedDeleteDTO is the canonical path, what the guard said of it and the session's why, each on one line, and
+    # the host ssh reaches it on, where it is not the session's own.
     NeedDeleteDTO = typing.TypedDict("NeedDeleteDTO", {
+        "host": "typing.NotRequired[str]",
         "path": "str",
         "danger": "str",
         "why": "str",
@@ -2959,6 +2961,7 @@ if typing.TYPE_CHECKING:
     # DeletePathBody names the path whose standing ask a person has said yes to in the session, or whose yes
     # the session's guard is about to spend.
     DeletePathBody = typing.TypedDict("DeletePathBody", {
+        "host": "typing.NotRequired[str]",
         "path": "str",
     })
 

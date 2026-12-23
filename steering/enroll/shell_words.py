@@ -33,20 +33,40 @@ _MARKED = re.compile(f"{QUOTED}?{VARIABLE.pattern}")
 _LITERAL = {"*": "\x04", "?": "\x05", "[": "\x06"}  # what mark_quoted writes for a glob's mark the shell reads as itself
 
 
+# A string with its escapes, `$'…'`, or in the reader's language, `$"…"`: what it says is not read here.
+_DOLLARED = re.compile(r"\$(?:'((?:[^'\\]|\\.)*)'|\"((?:[^\"\\]|\\.)*)\")", re.S)
+OPAQUE = "\x07"  # what mark_quoted puts before one
+MARKS = re.compile("[\x01-\x07]")
+
+
 def mark_quoted(command: str) -> str:
-    """The command with each `$` it expands inside double quotes marked, since the shell splits what the others give,
-    and each glob mark that is quoted or escaped written as its literal."""
-    out, quote, i = [], "", 0
+    """The command on one line, its comments taken out, each `$` it expands inside double quotes marked, since the shell splits
+    what the others give, each glob mark that is quoted or escaped written as its literal, and each `$'…'` marked."""
+    out, quote, i, starts = [], "", 0, True
     while i < len(command):
         c = command[i]
+        if not quote and c == "#" and starts:
+            end = command.find("\n", i)
+            i = end if end >= 0 else len(command)
+            continue
+        if not quote and c == "$" and (match := _DOLLARED.match(command, i)):
+            body = shlex.quote(match[1] if match[1] is not None else match[2])
+            out.append(OPAQUE + "".join(_LITERAL.get(b, b) for b in body))
+            i, starts = match.end(), False
+            continue
         if c == "\\" and quote != "'":
             after = command[i + 1:i + 2]
+            if after == "\n":   # the line goes on
+                i += 2
+                continue
+            starts = False
             out.append(_LITERAL[after] if after in _LITERAL and not quote else c + _LITERAL.get(after, after))
             i += 2
             continue
+        starts = not quote and c in " \t\n;&|()"
         if c in "'\"" and quote in ("", c):
             quote = "" if quote else c
-        out.append(QUOTED + c if c == "$" and quote == '"' else _LITERAL.get(c, c) if quote else c)
+        out.append(QUOTED + c if c == "$" and quote == '"' else _LITERAL.get(c, c) if quote else " ; " if c == "\n" else c)
         i += 1
     return "".join(out)
 
@@ -60,7 +80,7 @@ def unglobbed(text: str) -> str:
 
 def plain(text: str) -> str:
     """The text with nothing marked."""
-    return unglobbed(text).replace(QUOTED, "")
+    return unglobbed(text).replace(QUOTED, "").replace(OPAQUE, "")
 
 
 def glob_of(text: str) -> str:
@@ -70,8 +90,11 @@ def glob_of(text: str) -> str:
     return text
 
 
-def segments(command: str) -> list[list[str]]:
-    lexer = shlex.shlex(command.replace("\n", " ; "), posix=True, punctuation_chars=True)
+def segments(command: str, marked: bool = False) -> list[list[str]]:
+    """Its commands, each a list of words. What mark_quoted wrote holds no comment, and no line's end but a quoted one."""
+    lexer = shlex.shlex(command if marked else command.replace("\n", " ; "), posix=True, punctuation_chars=True)
+    if marked:
+        lexer.commenters = ""
     lexer.whitespace_split = True
     segments, current, redirected = [], [], False
     for token in lexer:

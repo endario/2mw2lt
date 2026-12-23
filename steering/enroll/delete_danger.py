@@ -10,6 +10,9 @@ from typing import NamedTuple
 # The home directory a command on another host starts in: its name there is not known here.
 REMOTE_HOME = os.path.join("/home", "~")
 
+# A destination as ssh is given it, in one plain word.
+HOST = re.compile(r"(?:[A-Za-z0-9_][A-Za-z0-9._-]*@)?[A-Za-z0-9][A-Za-z0-9._-]*", re.A)
+
 # Each holds more than one thing, at the depth named: `*` is any one name.
 _ROOTS = [tuple(p.split("/")) for p in (
     "*", "usr/local", "usr/local/*", "opt/homebrew", "opt/homebrew/*", "Library/*", "Applications/Utilities",
@@ -45,6 +48,11 @@ class Danger(NamedTuple):
     why: str
     standing: str              # NEVER or PERSON, said of every danger: one added without it does not construct
     owner: str | None = None   # the directory that makes it another's: a session working inside it owns it
+
+
+def named(host: str | None, path: str) -> str:
+    """A path as a person names it: with its host, where that is not this machine."""
+    return f"{host}:{path}" if host else path
 
 
 def parts(path: str) -> tuple[str, ...]:
