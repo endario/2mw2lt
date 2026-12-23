@@ -2122,8 +2122,8 @@ if typing.TYPE_CHECKING:
 
     # StreamBulletin tells a hold what the workspace's bulletin says: a fresh snapshot when the session
     # reads as an audience it was not shown for, or the lines added, replaced or retracted since the
-    # revision it was last shown (the bulletin design, §4). Information, never direction: the frame
-    # wakes nobody, and Revision is the head the text was rendered at. ID is the telling's own, which
+    # revision it was last shown (the bulletin design, §4). Information, never direction, save the seat's
+    # standing word on how checks and merging are done: the frame wakes nobody, and Revision is the head the text was rendered at. ID is the telling's own, which
     # names it in an undelivered report: a frame the machine dropped after accepting is told again to
     # the session's next hold (#6590).
     StreamBulletin = typing.TypedDict("StreamBulletin", {
@@ -2946,6 +2946,27 @@ if typing.TYPE_CHECKING:
         "multi": "typing.NotRequired[bool]",
         "allow_other": "typing.NotRequired[bool]",
         "closes": "typing.NotRequired[list[NeedCloseDTO] | None]",
+        "deletes": "typing.NotRequired[NeedDeleteDTO | None]",
+    })
+
+    # NeedDeleteDTO is the canonical path, what the guard said of it and the session's why, each on one line.
+    NeedDeleteDTO = typing.TypedDict("NeedDeleteDTO", {
+        "path": "str",
+        "danger": "str",
+        "why": "str",
+    })
+
+    # DeletePathBody names the path whose standing ask a person has said yes to in the session, or whose yes
+    # the session's guard is about to spend.
+    DeletePathBody = typing.TypedDict("DeletePathBody", {
+        "path": "str",
+    })
+
+    # DeleteYesAnswer is the ask a yes closed, status typed, or was spent from, status spent.
+    DeleteYesAnswer = typing.TypedDict("DeleteYesAnswer", {
+        "need": "str",
+        "status": "str",
+        "replayed": "bool",
     })
 
     # NeedCloseDTO is one of the owner's rows the seat proposes to close, and why, on one line.
@@ -9694,7 +9715,8 @@ if typing.TYPE_CHECKING:
     })
 
     # StampsFrame is a frame of the workspace's stamps (`GET …/stamps`): a stamp per projection the
-    # desk reads, named as its loaders name them, which moves when the projection may have.
+    # desk reads, named as its loaders name them, which moves when the projection may have. Hosts is the stamp of every host's settings,
+    # followed by ` <host>=<count>` for each host whose own moved.
     StampsFrame = typing.TypedDict("StampsFrame", {
         "pending": "str",
         "work": "str",
@@ -9713,6 +9735,7 @@ if typing.TYPE_CHECKING:
         "foreman": "str",
         "ci-runners": "str",
         "settings": "str",
+        "hosts": "str",
         "readings": "str",
     })
 
@@ -11902,6 +11925,8 @@ ROUTES = frozenset({
     "POST /{team}/{workspace}/api/v1/sessions/{session}/body/speaks",
     "GET /{team}/{workspace}/api/v1/sessions/{session}/checkpoints",
     "GET /{team}/{workspace}/api/v1/sessions/{session}/commands",
+    "POST /{team}/{workspace}/api/v1/sessions/{session}/deletes/spend",
+    "POST /{team}/{workspace}/api/v1/sessions/{session}/deletes/yes",
     "POST /{team}/{workspace}/api/v1/sessions/{session}/detachment",
     "POST /{team}/{workspace}/api/v1/sessions/{session}/directives",
     "POST /{team}/{workspace}/api/v1/sessions/{session}/directives/{directive}/acknowledgement",

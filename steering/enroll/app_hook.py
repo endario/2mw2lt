@@ -31,6 +31,7 @@ def claude(payload: dict) -> dict:
     call = payload.get("toolCall")
     if isinstance(call, dict):
         args = call.get("args") if isinstance(call.get("args"), dict) else {}
+        out["tool_use_id"] = call.get("id")
         out["tool_name"] = TOOLS.get(call.get("name"), call.get("name"))
         if isinstance(args.get("CommandLine"), str):
             out["tool_input"] = {"command": args["CommandLine"]}

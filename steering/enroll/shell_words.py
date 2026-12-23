@@ -27,6 +27,49 @@ def readings(command: str) -> list[str]:
     return [command] if bare == command else [command, bare]
 
 
+QUOTED = "\x02"  # what mark_quoted puts before a `$` the shell expands inside double quotes
+KEPT = "\x01"  # whitespace the shell does not split at, in the value of a marked variable
+_MARKED = re.compile(f"{QUOTED}?{VARIABLE.pattern}")
+_LITERAL = {"*": "\x04", "?": "\x05", "[": "\x06"}  # what mark_quoted writes for a glob's mark the shell reads as itself
+
+
+def mark_quoted(command: str) -> str:
+    """The command with each `$` it expands inside double quotes marked, since the shell splits what the others give,
+    and each glob mark that is quoted or escaped written as its literal."""
+    out, quote, i = [], "", 0
+    while i < len(command):
+        c = command[i]
+        if c == "\\" and quote != "'":
+            after = command[i + 1:i + 2]
+            out.append(_LITERAL[after] if after in _LITERAL and not quote else c + _LITERAL.get(after, after))
+            i += 2
+            continue
+        if c in "'\"" and quote in ("", c):
+            quote = "" if quote else c
+        out.append(QUOTED + c if c == "$" and quote == '"' else _LITERAL.get(c, c) if quote else c)
+        i += 1
+    return "".join(out)
+
+
+def unglobbed(text: str) -> str:
+    """The text with each literal glob mark as it was written."""
+    for mark, literal in _LITERAL.items():
+        text = text.replace(literal, mark)
+    return text
+
+
+def plain(text: str) -> str:
+    """The text with nothing marked."""
+    return unglobbed(text).replace(QUOTED, "")
+
+
+def glob_of(text: str) -> str:
+    """The pattern the shell expands, its literal marks escaped."""
+    for mark, literal in _LITERAL.items():
+        text = text.replace(literal, f"[{mark}]")
+    return text
+
+
 def segments(command: str) -> list[list[str]]:
     lexer = shlex.shlex(command.replace("\n", " ; "), posix=True, punctuation_chars=True)
     lexer.whitespace_split = True
@@ -50,7 +93,7 @@ def segments(command: str) -> list[list[str]]:
     return segments
 
 
-def expand(word: str, env: dict[str, str | None]) -> str:
+def expand(word: str, env: dict[str, str | None], home: str | None = None) -> str:
     if "$(" in word or "`" in word or "$((" in word:
         raise Unresolvable(word)
 
@@ -60,22 +103,24 @@ def expand(word: str, env: dict[str, str | None]) -> str:
         if got is None:
             raise Unresolvable(word)
         if not got and match.group(2) is not None:
-            return match.group(2)
-        return got
+            got = match.group(2)
+        return re.sub(r"\s", KEPT, got) if match.group(0).startswith(QUOTED) else got
 
-    expanded = VARIABLE.sub(value, word)
+    expanded = _MARKED.sub(value, word)
     if "$" in expanded.replace("$$", ""):
         raise Unresolvable(word)
     if expanded == "~" or expanded.startswith("~/"):
-        expanded = str(Path.home()) + expanded[1:]
+        if "HOME" in env and not env["HOME"]:
+            raise Unresolvable(word)
+        expanded = (env.get("HOME") or home or str(Path.home())) + expanded[1:]
     return expanded
 
 
-def assigned(value: str, env: dict[str, str | None]) -> str | None:
+def assigned(value: str, env: dict[str, str | None], home: str | None = None) -> str | None:
     """A variable's new value, or None when only running the shell would tell: a delete that
     later names it is unresolvable, and nothing else is judged by it."""
     try:
-        return expand(value, env)
+        return expand(value, env, home)
     except Unresolvable:
         return None
 
@@ -88,29 +133,40 @@ def command_name(word: str, env: dict[str, str | None]) -> str:
 
 
 def shell_script(args: list[str]) -> str | None:
-    """The script of `sh -c script`, or None."""
-    for i, arg in enumerate(args):
-        if not arg.startswith("-") or arg.startswith("--"):
-            return None
-        if "c" in arg[1:]:
-            return args[i + 1] if i + 1 < len(args) else None
-    return None
+    """The script of `sh -c script`, or None. Each `o` or `O` among the options takes a word after them."""
+    i, script = 0, False
+    while i < len(args) and args[i][:1] in ("-", "+") and args[i] not in ("-", "--"):
+        arg, i = args[i], i + 1
+        if arg.startswith("--"):
+            i += arg in ("--rcfile", "--init-file")
+            continue
+        script |= arg[0] == "-" and "c" in arg
+        i += arg.lower().count("o")
+    i += args[i:i + 1] == ["--"]
+    return args[i] if script and i < len(args) else None
 
 
 HEREDOC = re.compile(r"<<(-?)\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")
 
 
 def heredocs(command: str) -> tuple[str, list[str]]:
-    """The command with each here-document's body taken out, and the bodies a shell or ssh reads as
-    its script. A body handed to `git commit -F -` or a pull request's `--body-file -` is words, and a
-    guard that read them as commands would refuse a message that describes it."""
+    """The command with each here-document's body taken out, and the bodies a shell or ssh reads as its script."""
+    out, scripts = heredoc_scripts(command)
+    return out, [script for script, _, _ in scripts]
+
+
+def heredoc_scripts(command: str) -> tuple[str, list[tuple[str, bool, bool]]]:
+    """heredocs, each script beside whether ssh carries it to another host, and whether this shell expands it
+    first, as it does where the delimiter is not quoted. A body handed to `git commit -F -` or a
+    pull request's `--body-file -` is words, and a guard that read them as commands would refuse a message that
+    describes it."""
     lines, out, scripts, i = command.split("\n"), [], [], 0
     while i < len(lines):
         line = lines[i]
         out.append(line)
         i += 1
         for m in HEREDOC.finditer(line):
-            dash, _, word = m.groups()
+            dash, quote, word = m.groups()
             body = []
             while i < len(lines):
                 text = lines[i]
@@ -119,6 +175,19 @@ def heredocs(command: str) -> tuple[str, list[str]]:
                     break
                 body.append(text)
             # Whatever reads the body on this line, piped or not: a shell or ssh anywhere on it runs it.
-            if any(os.path.basename(w) in SHELLS | {"ssh", "eval"} for w in re.findall(r"[^\s;&|()<>]+", line)):
-                scripts.append("\n".join(body))
+            if _readers(line):
+                scripts.append(("\n".join(body), _ssh_reads(line, m.start()), not quote))
     return "\n".join(out), scripts
+
+
+def _readers(text: str) -> set[str]:
+    return {os.path.basename(w) for w in re.findall(r"[^\s;&|()<>]+", text)} & (SHELLS | {"ssh", "eval"})
+
+
+def _ssh_reads(line: str, at: int) -> bool:
+    """Whether the here-document at that place goes to ssh: the first command of its own pipeline, from the one it
+    is written on, that could run it."""
+    begin = max((m.end() for m in re.finditer(r";|&&|\|", line[:at])), default=0)
+    end = re.search(r";|&&|\|\|", line[at:])
+    pipeline = line[begin: at + end.start() if end else len(line)]
+    return next(("ssh" in readers for part in pipeline.split("|") if (readers := _readers(part))), False)

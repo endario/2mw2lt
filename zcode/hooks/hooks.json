@@ -4,7 +4,8 @@
       { "hooks": [ { "type": "command", "command": "\"${STEERING_PYTHON:-python3}\" ${ZCODE_PLUGIN_ROOT}/zcode/hook_glue.py SessionStart", "timeout": 30 } ] }
     ],
     "UserPromptSubmit": [
-      { "hooks": [ { "type": "command", "command": "\"${STEERING_PYTHON:-python3}\" ${ZCODE_PLUGIN_ROOT}/zcode/hook_glue.py", "timeout": 8 } ] }
+      { "hooks": [ { "type": "command", "command": "\"${STEERING_PYTHON:-python3}\" ${ZCODE_PLUGIN_ROOT}/zcode/hook_glue.py", "timeout": 8 },
+        { "type": "command", "command": "\"${STEERING_PYTHON:-python3}\" ${ZCODE_PLUGIN_ROOT}/steering/enroll/delete_yes.py --provider zcode", "timeout": 5 } ] }
     ],
     "PostToolUse": [
       { "hooks": [ { "type": "command", "command": "\"${STEERING_PYTHON:-python3}\" ${ZCODE_PLUGIN_ROOT}/zcode/hook_glue.py", "timeout": 8 } ] }

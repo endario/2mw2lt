@@ -196,7 +196,7 @@ ended and was published (#1986):
 
 Opening your card's draft pull request, and editing or commenting on your own, is the owner's
 standing authorization: no one is asked (connect's "Gate your work" has its scope). Keep the pull
-request a draft through every round. Before each round and before merging, spot-run
+request a draft through every round. Where a workspace's standing bulletin line from the seat says how checks or merging are done, it overrides these steps. Before each round and before merging, spot-run
 the tests your change touches, by name, chosen with judgment. When a change is too wide to
 spot-run, dispatch the parts that read it on the CI pool with
 [connect's `ci.py`](../connect/SKILL.md#gate-your-work) — a dispatch names its parts and never the

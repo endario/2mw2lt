@@ -167,6 +167,7 @@ product's, so no brief repeats them (#9153). Every session, however started, wor
 - claim your branch once, which announces it: `taking.py <session> branch`, or, when you execute no card, `verb.py announce <session> as <account> on <branch> doing "<work>"`;
 - open the work's pull request as a draft and keep it draft through every gate round;
 - mark it ready only after the reviewer's `ship it`;
+- where a workspace's standing bulletin line from the seat says how checks or merging are done, it overrides these steps;
 - run only the tests your change touches, by name (`go test -run 'TestA|TestB' ./pkg/`, one test file, one guard), never a whole package, a shard or the suite where you sit; once per passed head, after ship it and never per round, dispatch with `ci.py run --shards … --chunks …` the named parts that hold the guards your changed paths read, and have that run pass before the pull request is marked ready or merged, keeping on with the work while it runs (a change no guard reads owes none; if the pool cannot take it now, say so and merge on your spot-runs; where the repository has no pool, its CI is its own workflows, and `ci.py run --workflow <file>` starts one that takes a dispatch; a guard that no workflow runs is run as the repository's instructions say, and one your machine cannot run is asked of the seat with `verb.py blocked <session> on access "<the guards and the command that runs them>"`);
 - never deploy and never query production;
 - synthetic load (CPU hogs to reproduce a load-failing test) is made only by `load.py run --cpus <n> --seconds <s> -- <command>`: bounded, its pids recorded, killed by pid and verified gone when the command ends; never hogs of your own started in the background, and never killed by pattern;
@@ -283,7 +284,7 @@ them; in any other session, connect's `toolchain:` line names the file to source
 
 The workspace's bulletin is a few keyed, attributed lines saying what is true right now — operator
 holds, route health, standing cautions — and every session reads it. It is information, never
-direction. When you would otherwise tell a second session the same fact, post it once instead:
+direction, save the seat's standing word on how checks and merging are done. When you would otherwise tell a second session the same fact, post it once instead:
 
 ```bash
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/bulletin.py" <session> post <key> "<text>" [--until <UTC time | +2h>]
@@ -493,7 +494,7 @@ gate; mark ready only then, and merge it (`/2mw2lt:gate`). After `ship it` the p
 owns the merge too: its reconciler enqueues a passed head its author readied, and when `main` has
 moved it merges `origin/main` in and carries the pass itself — a conflict is handed back to you to
 resolve, never resolved by the platform. Never rebase after a pass. Your own commits past it carry
-too, and the status names them as unreviewed (`/2mw2lt:gate`).
+too, and the status names them as unreviewed (`/2mw2lt:gate`). Where a workspace's standing bulletin line from the seat says how checks or merging are done, it overrides these steps.
 
 ## Checkpoint and leave
 

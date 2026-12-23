@@ -1103,6 +1103,17 @@ def raise_need(token: str, key: str, body: dict) -> dict:
     return write("/needs", body, key, SESSION_CARRIER, token)
 
 
+def allow_delete(session: str, token: str, path: str, key: str, timeout: float) -> dict:
+    """The yes a person typed to a delete (doc 236): sent once, since a hook has no time for a resend. Raises `Refused`
+    or `Unsent`."""
+    return post(f"/sessions/{session}/deletes/yes", {"path": path}, key, SESSION_CARRIER, token, timeout, resend=False, utf8=True)
+
+
+def spend_delete(session: str, token: str, path: str, key: str, timeout: float) -> dict:
+    """The guard's spend of a person's yes to a delete, sent once as `allow_delete` is."""
+    return post(f"/sessions/{session}/deletes/spend", {"path": path}, key, SESSION_CARRIER, token, timeout, resend=False, utf8=True)
+
+
 def announce_branch(session: str, token: str, branch: str, ws: Path, key: str,
                     harness: str = "", account: str = "", card: dict | None = None,
                     resolved: dict | None = None, repo: str = "", doing: str = "") -> str:

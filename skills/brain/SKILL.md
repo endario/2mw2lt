@@ -1972,6 +1972,12 @@ machine, a sweep of open issues, a scan for leftovers: launch it. By hand, only 
 seat can do: rulings, placements, deploys, approvals and answers to the owner (the owner's
 ruling, 2026-10-25).
 
+While you are seated, run a command you expect to take more than several seconds (tests, installs,
+pushes that run hooks, timed readings, release watches) in your harness's background and read it on
+its notification: a blocked turn answers neither the owner nor the fleet. Where your harness has no
+background run, give that work to a worker, or to a subagent that does not block your turn (the owner's
+ruling, 2026-12-23).
+
 ## Put throughput first
 
 The owner's ruling, 2026-10-07
