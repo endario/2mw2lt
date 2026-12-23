@@ -3,6 +3,7 @@ import { lines, atLeast, pick, lacking, unrecorded, invokes, retryDelay, lifecyc
 import type { Install, Line, SeatCall } from './frames'
 import * as surface from './surface'
 import { registerSilent } from './silent'
+import { ARRIVES_MS, MARKER, isWake, registerWakeRow } from './wake'
 import type { CommandReceipt } from './types'
 
 // The plugin's hooks module (#3872): it holds a connected Claude session's steering stream, wakes
@@ -283,7 +284,67 @@ async function point($: EngineInterface) {
   const appended = () => locked($, async () => {
     if ((await $.state.get(POINTED)).value) await $.state.set(APPENDED, true)
   })
+  if (await quietly($)) return
   await $.state.set(APPENDED, await tell($, POINTER, appended))
+}
+
+// Whether a wake may start a turn without asking the engine, which refuses a prompt after the
+// person's Stop but not a wake. True once the engine has taken a prompt, theirs or this module's;
+// false after any aborted turn, and in a session just started, resumed or reloaded, which cannot know.
+let mayWake = false
+
+// The wake sent and not yet arrived, if any.
+let sent: { timer: Timer } | undefined
+
+// Called with the chain held. The pointer sent as a wake that draws no row, on an idle session that
+// may be woken; whether it was. One that is refused or does not arrive is submitted as a prompt.
+async function quietly($: EngineInterface): Promise<boolean> {
+  if ((await $.state.get(BUSY)).value) return false       // appended to the running turn, which draws no prompt
+  const why = fenced ? FENCED : !mayWake ? 'no prompt has been taken since the session started or was stopped' : await proofRefusal($)
+  if (why) {
+    debug($, `2mw2lt: no quiet wake: ${why}`)
+    return false
+  }
+  const wake = { timer: $.clock.after(ARRIVES_MS, () => { void loudly($, wake, 'it did not arrive') }) }
+  sent = wake
+  void $.tool.call({ tool: 'Read', file_path: `${$.plugin.root}/${MARKER}` })
+    .then(r => { if (r.deny !== undefined || r.isError) return loudly($, wake, 'its read was refused') })
+    .catch(err => loudly($, wake, String(err)))
+  return true
+}
+
+// A wake that will not start the turn: its pointer goes as a prompt, unless it was answered meanwhile
+// or a turn is running, whose end offers it again.
+async function loudly($: EngineInterface, wake: { timer: Timer }, why: string): Promise<void> {
+  if (sent !== wake) return
+  arrived()
+  debug($, `2mw2lt: a quiet wake gave way to a prompt: ${why}`)
+  await locked($, async () => {
+    if (sent || !(await $.state.get(POINTED)).value) return
+    if ((await $.state.get(BUSY)).value) return $.state.set(APPENDED, true).then(() => undefined)
+    await $.state.set(APPENDED, await tell($, POINTER, () => locked($, async () => {
+      if ((await $.state.get(POINTED)).value) await $.state.set(APPENDED, true)
+    })))
+  }).catch(err => debug($, `2mw2lt: the pointer could not be submitted: ${String(err)}`))
+}
+
+function arrived() {
+  sent?.timer.cancel()
+  sent = undefined
+}
+
+// This module's own wake as it reaches the session, judged again: a move, a Stop or an answer may
+// have come since the read. Why it is dropped, or nothing where it goes on.
+async function wakeRefusal($: EngineInterface, turnId: string | undefined): Promise<string | undefined> {
+  const wake = sent
+  if (fenced || !mayWake) {
+    if (wake) void loudly($, wake, 'the session may no longer be woken')
+    return fenced ? FENCED : 'the session was stopped'
+  }
+  arrived()
+  // In a running turn the row costs nothing, and that turn's end offers the pointer again if it went unread.
+  if (turnId !== undefined) { if (wake) await $.state.set(APPENDED, true); return undefined }
+  return wake ? undefined : 'nothing is waiting'
 }
 
 // A pointer appended into a running turn is read only if that turn makes another request, and a
@@ -379,7 +440,7 @@ async function submit($: EngineInterface, text: string, act?: string): Promise<s
   if (waiting) submitted.push(waiting)
   try {
     const r = await $.prompt.submit(act === undefined ? { text } : { text, asUser: true })
-    if (!(r && 'drop' in r)) return { landed: 'new-turn' }
+    if (!(r && 'drop' in r)) { mayWake = true; return { landed: 'new-turn' } }
     why = String(r.drop)
   } catch (err) {
     why = String(err)
@@ -1912,9 +1973,12 @@ async function tellStale($: EngineInterface, turn: string) {
 
 export const register: Register = on => {
   registerSilent(on)
+  registerWakeRow(on)
 
   on('session.start', async ($, e, next) => {
     const started = await next(e)
+    mayWake = false
+    arrived()
     if (!atLeast((await $.session.version()).version)) return started
     root = await $.session.root()
     version = await moduleVersion($)
@@ -2271,6 +2335,7 @@ export const register: Register = on => {
       turnsShown++
       show($, { kind: 'turn', turn: { state: 'completed', reason: surface.turnReason(e.reason) } })
       busyNow = false
+      if (e.reason === 'aborted') mayWake = false
       await $.state.set(BUSY, false)
       await $.state.set(TURN, '')
       // The command's receipt goes first: the turn's end is told after it, and a lost tell leaves
@@ -2365,7 +2430,7 @@ export const register: Register = on => {
       const at = line === undefined ? -1 : echoing.findIndex(c => `/${c.name}` === line.split(' ')[0])
       if (at >= 0) stamping = echoing.splice(at, 1)[0]!
       // A person's own prompt, typed while the turn runs, is theirs: never the desk speaker's.
-      if (act === undefined && e.origin.kind !== 'composer' && e.origin.kind !== 'bridge' && e.origin.kind !== 'sdk') act = stamping?.act
+      if (act === undefined && !surface.person(e.origin)) act = stamping?.act
     }
     const payload = watching ? surface.eventOf(e, stored, act) : undefined
     if (payload?.kind === 'row' && replaces) payload.row.replaces = replaces
@@ -2378,6 +2443,11 @@ export const register: Register = on => {
   on('prompt.submit', async ($, e, next) => {
     const refused = await proofRefusal($)
     if (refused) return { drop: refused }
+    if (surface.person(e.origin)) mayWake = true
+    if (isWake(e.origin, e.text)) {
+      const why = await wakeRefusal($, e.turnId)
+      return why === undefined ? next(e) : { drop: why }
+    }
     const run = e.command && surface.ours(e.origin) ? runs.find(r => !r.fired && r.name === e.command!.name) : undefined
     if (run) {
       run.fired = true

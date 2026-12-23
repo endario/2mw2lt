@@ -584,6 +584,7 @@ test('a stale seat frame is retired without discarding the ordinary frame beside
   w.leaseOut.push('refused: this session does not hold the seat (refused (409): seat-generation-stale)')
   await begin($)
   await w.clock.settle()
+  await $.turn.start({ text: 'woken', turnId: 't-1' } as never)   // the model reads its frames in a turn
   const first = await $.tool.call({ tool: TOOL } as never)
   expect((first as { deny?: string }).deny).toContain('seat-generation-stale')
   expect(w.state.get('pending')).toEqual([ordinary])
@@ -709,6 +710,7 @@ async function arrivalDuringRefusal($: any, on: On, kind: 'say' | 'envelope') {
   w.wireStarted = started
   await begin($)
   await w.clock.settle()
+  await $.turn.start({ text: 'woken', turnId: 't-1' } as never)   // the model reads its frames in a turn
   const reading = $.tool.call({ tool: TOOL } as never)
   await clientStarted
   arrive()

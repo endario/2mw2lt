@@ -1,4 +1,6 @@
 import type { Args, ResultOf } from 'claude-code'
+import { POINTER } from './frames'
+import { isWake } from './wake'
 
 // The live view's events (#4823, design §5): the main conversation's rows, turns and compactions,
 // numbered for the machine agent. Pure: register.ts owns every call on `$` (the engine allows `$`
@@ -134,10 +136,15 @@ export function eventOf(e: Pick<Append, 'door' | 'origin' | 'agentId'>, stored: 
       row.role = 'user'
       row.origin = originOf(e.origin, m.isMeta === true)
       said(row, ours(e.origin))
+      // The module's own wake is drawn as the pointer it carries (history.go's isWake).
+      if (isWake(e.origin, textOf(m.content))) { row.origin = 'plugin'; row.blocks = [{ type: 'text', text: POINTER }] }
     }
   }
   return drawn(row) ? { kind, row } : undefined
 }
+
+// Whether a prompt is a person's: typed at the session, or sent through Remote Control or an SDK host.
+export const person = (o?: { kind: string }) => o?.kind === 'composer' || o?.kind === 'bridge' || o?.kind === 'sdk'
 
 // Whether a row's origin is this plugin's.
 export const ours = (o: { kind: string }) => o.kind === 'plugin' && 'name' in o && o.name === OWN

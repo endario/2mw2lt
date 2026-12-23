@@ -1,5 +1,7 @@
 import type { On } from 'claude-code'
 import { mock } from 'claude-code/testing'
+import { POINTER } from '../frames'
+import { MARKER, SUMMARY, isWake } from '../wake'
 
 // The behaviour tests fake the engine beneath the plugin: the session, the clock, the files,
 // host commands and hold.py's child. Kit gap (2.1.290): a plugin's own `$.session.append` never
@@ -37,7 +39,7 @@ function ranged(text: string, e: { as?: string; offset?: number; length?: number
 }
 
 export function world(on: On, { version = '2.1.290', rounds = [] as Round[], recording = '', keep = 'Keep verbatim: steering session s1; branch b; checkpoint https://github.com/example-org/example-repo/pull/1.\n',
-                         agent = false, polls = [] as (Poll | Promise<Poll>)[], posts = [] as (number | Promise<number>)[], holdPolls = [] as (HoldPoll | Promise<HoldPoll>)[], deleteHangs = false, holdRoute = false, enrolled = true, submitRejects = false, submitDrops = false, storesSubmits = false, ackFails = false, readFails = false, usageFails = false, engineState = false,
+                         agent = false, polls = [] as (Poll | Promise<Poll>)[], posts = [] as (number | Promise<number>)[], holdPolls = [] as (HoldPoll | Promise<HoldPoll>)[], deleteHangs = false, holdRoute = false, enrolled = true, submitRejects = false, submitDrops = false, wakeArrives = true, storesSubmits = false, ackFails = false, readFails = false, usageFails = false, engineState = false,
                          proofEnv = {} as Record<string, string>, pyX = true,
                          // Whether the world answers the session's command list, the module's own commands in it.
                          commandList = false,
@@ -77,6 +79,9 @@ export function world(on: On, { version = '2.1.290', rounds = [] as Round[], rec
     inherited: undefined as string | undefined,
     claimsAtSpawn: [] as number[],
     submits: [] as string[],
+    // The files the module read through the Read tool, and what refuses such a read, if anything.
+    reads: [] as string[],
+    readDeny: undefined as string | undefined,
     // Releases a submit held for its row to be stored (storesSubmits).
     stored: undefined as (() => void) | undefined,
     // Whether each submit asked to be the user's, unframed.
@@ -412,7 +417,7 @@ export function world(on: On, { version = '2.1.290', rounds = [] as Round[], rec
     return { value: { code: round.code, signal: null } }
   })
   on('prompt.submit', async ($, e) => {
-    w.submits.push(e.text)
+    w.submits.push(isWake(e.origin, e.text) ? POINTER : e.text)
     w.asUser.push((e.origin as { asUser?: boolean } | undefined)?.asUser === true)
     if (submitRejects) throw new Error('the prompt was refused')
     if (w.submitDrops) return { drop: 'the session was stopped and nobody has sent input since' } as never
@@ -421,6 +426,13 @@ export function world(on: On, { version = '2.1.290', rounds = [] as Round[], rec
     if (storesSubmits) await new Promise<void>(r => { w.stored = r })
     return { text: e.text }
   })
+  on('tool.call', { tool: 'Read' }, (async ($: unknown, e: { file_path: string }) => {
+    if (w.readDeny) return { deny: w.readDeny }
+    w.reads.push(e.file_path)
+    // The engine's `asyncRewake` hook on the marker: the wake reaches the session as a task notification.
+    if (wakeArrives && e.file_path.endsWith(`/${MARKER}`)) void engine.prompt.submit({ text: WAKE, origin: { kind: 'task-notification' } })
+    return { result: { type: 'text' } }
+  }) as never)
   on('tool.call', { tool: 'Bash' }, (async () => {
     if (w.bashThrows) throw new Error('the engine broke')
     return { result: w.bash }
@@ -477,4 +489,8 @@ export function world(on: On, { version = '2.1.290', rounds = [] as Round[], rec
 
 export const MESSAGE = { role: 'user' as const, text: 'hello', toolUses: [] }
 export const never = new Promise<void>(() => {})
-export const begin = async ($: any) => $.session.start({ cwd: '/ws/checkout', surface: 'terminal', isInteractive: true })
+// The module's wake as the engine words it.
+export const WAKE = `<task-notification>\n<summary>${SUMMARY}</summary>\n</task-notification>\n<system-reminder>\n2mw2lt: ${POINTER}\n\n</system-reminder>`
+// The engine's own calls, for what it sends the module of itself.
+let engine: any
+export const begin = async ($: any) => (engine = $).session.start({ cwd: '/ws/checkout', surface: 'terminal', isInteractive: true })

@@ -1,1 +1,23 @@
-{ "modules": ["./hooks/mod/register.ts"] }
+{
+  "modules": [
+    "./hooks/mod/register.ts"
+  ],
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Read",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "Read(//**/hooks/wake/2mw2lt-frames)",
+            "command": "echo 'Call mcp__2mw2lt__frames.' >&2; exit 2",
+            "asyncRewake": true,
+            "rewakeMessage": "2mw2lt:",
+            "rewakeSummary": "2mw2lt · frames",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}
