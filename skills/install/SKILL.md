@@ -1,11 +1,12 @@
 ---
 name: install
-description: Install 2mw2lt in this repository - sign in, create its workspace, admit this machine, give the App the repository, start the agent and wire the hooks. Run it in the repository; run it again to resume or check. With --tracks it also drafts the workspace's lanes.
+description: Install 2mw2lt in this repository, or on a folder of repositories as one workspace - sign in, create its workspace, admit this machine, give the App the repositories, start the agent and wire the hooks. Run it in the repository or the folder; run it again to resume, to check, or to add what is new in the folder. With --tracks it also drafts the workspace's lanes.
 ---
 
 Supplied arguments: `$ARGUMENTS`.
 
-The workspace is the supplied repository path, or `.` when none was supplied. Add `--codex`
+The workspace is the supplied path, or `.` when none was supplied: a repository's checkout, or
+[a folder that holds several](#a-folder-of-repositories), which become one workspace. Add `--codex`
 when the workspace's sessions are Codex's (no hooks are written). In Codex, use the plugin
 root shown for this loaded skill wherever commands name `${CLAUDE_PLUGIN_ROOT}`. In ZCode,
 use the loaded skill’s “Base directory”: its parent’s parent is the plugin root. Replace
@@ -109,7 +110,8 @@ the workspace's account, means `gh` could not read that token in this session; t
 that line: the account stands, and the Mac's screen offers the login.
 
 Its last line is a JSON object: `{workspace, door, port, tracks, tracks_missing, tracks_asked}`.
-`tracks_asked` says whether `--tracks` was passed.
+`tracks_asked` says whether `--tracks` was passed. A folder's also has `root`, `repositories`, `waiting`
+(those the App does not read yet) and `charter`, the checkout its lanes are read from.
 
 When it stops, its last line names the step and the remedy. Do what that line says, then run the
 engine again. These are the stops that need a person:
@@ -196,6 +198,28 @@ Other stops, and what to do; one not listed here names its own remedy:
 
 If the `/device` page says `Invalid user code`, run the engine again for a fresh code. If it says
 `Too many requests`, wait a minute.
+
+### A folder of repositories
+
+Run on a parent folder, the engine makes one workspace of the GitHub checkouts up to three levels below
+it. The person does nothing by hand in any of them. It takes no `--codex`: a folder's brain is Claude's.
+
+- **Before the sign-in** it prints each repository it takes, by GitHub account, and each it leaves out
+  with why. Tell the person both. `--with <owner/name>` takes in a fork or an archived one, and
+  `--skip <owner/name>` leaves one out; each may be given several times. A login other than the one its
+  `github` line names is chosen with `--gh-account <login>`.
+- **At `sign in`** the page lists the same repositories. After the person approves, the page
+  goes on to GitHub an account at a time, and says what to press for each.
+- **`lanes`** says which repository's lanes the workspace uses and why. `--charter <owner/name>` chooses
+  another on the first run; later it is changed in Workspace settings.
+- **At the end** its `github` lines name each repository the App does not read yet and whose act is
+  next. Where an organization's owner must approve, give the person the link the line carries, to send.
+  The install is finished all the same: a later grant needs no second run.
+
+Run it again after cloning another repository into the folder: it asks for that one alone. Where the App is
+on its account already, the page links the App's settings on GitHub, and the person ticks it there. A second
+run with nothing new signs nobody in. In the steps below, the repository is `charter`'s: draft and commit
+there, and run `install.py lanes <charter>`. A null `charter` has no checkout in this folder: draft none.
 
 ## 2. Draft the lanes, only when `tracks_asked` is true
 
@@ -478,6 +502,9 @@ It removes what the install added on this machine:
 - the workspace's id file and its launcher;
 - its entry in the machine agent's registry;
 - this workspace's credential.
+
+On a folder it does this for the folder and takes its hooks out of each checkout in it. Inside one of them it
+says to use the folder.
 
 That is the whole of leaving: removing this machine from a workspace is a plain `uninstall`, with
 no flag, and the workspace keeps serving its other machines.

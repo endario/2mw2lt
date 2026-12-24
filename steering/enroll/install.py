@@ -19,6 +19,12 @@
                                         sessions live in the one it serves now, which the move
                                         strands; --door admits only to the workspace that door
                                         names, never another or a new one
+    install.py <folder> [--with <owner>/<repo>]... [--skip <owner>/<repo>]... [--name <name>] [--charter <owner>/<repo>]
+                                        a folder of repositories becomes one workspace of them
+                                        (install_folder.py): --with takes in a fork, an archived
+                                        repository or one left out before; --skip leaves one out;
+                                        --name names the workspace, the folder's name otherwise;
+                                        --charter names the repository its lanes are read from
     install.py --machine-only <owner>/<repo> [invite-code] [--team <id>] [--login <login>] [--door <door>]
                                         install this login as a fleet machine's service user
                                         (doc 209): no GitHub login and no checkout are read; an
@@ -108,7 +114,8 @@ import ghauth  # noqa: E402
 import selfupdate  # noqa: E402
 import verb_help  # noqa: E402
 from local_workspace import (DEFAULT_AGENT_PORT, LOCAL_READ_SECONDS, LocalReadTimeout, common_root,  # noqa: E402
-                             github_slug, local_read, origin_slug, origin_url, write_agent_port)
+                             folder_root, github_slug, local_read, origin_slug, origin_url, placed_served, UntrustedFolder,
+                             write_agent_port)
 
 CLIENT = "2mw2lt-install"
 DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
@@ -688,6 +695,13 @@ def door_refused(door: str, check: str, why: str) -> Stop:
     return Stop(f"--door {door} refused by its {check} check: {why}")
 
 
+def same_platform(door: str | None, console: str) -> None:
+    """Refuse a `--door` on another platform than this run signs in to."""
+    if door is not None and door_mod.split(door)[0].lower() != console.lower():
+        raise door_refused(door, "console", f"its platform is {door_mod.split(door)[0]}, and this run's "
+                           f"console is {console} (STEERING_PLATFORM)")
+
+
 def held_door(value: str) -> str:
     """The door `--door` names, judged before anything is asked of anyone: door.py's own rule, and a
     workspace's address, the one thing an install holds itself to."""
@@ -726,7 +740,7 @@ def door_workspace(door: str, teams: list[dict], repo: str, bound: str | None) -
     t, w = found[0]
     if (w.get("repo") or "").lower() != repo.lower():
         raise door_refused(door, "repository", f"it opens {w.get('workspace_id')}, whose repo is "
-                           f"{w.get('repo') or 'none'}, and this install's repository is {repo}")
+                           f"{w.get('repo') or 'none'}, and this install's repository is {repo or 'none: it is a folder of them'}")
     if is_uuid(bound) and bound != w.get("workspace_id"):
         raise door_refused(door, "binding", f"it opens {w.get('workspace_id')}, and this checkout is bound to "
                            f"{bound}; run `install.py uninstall` here first to install it elsewhere")
@@ -1035,14 +1049,7 @@ def admit_on_go(console: str, token: str, access: dict, repo: str, team: str | N
 
     With `door`, the workspace that door names is the only one admitted to, nothing is created, and a
     checkout bound to another workspace is refused, all before the approval (#11847)."""
-    # A team without an id is passed over, as a malformed workspace is; one without a name is named by its id.
-    teams = [{**t, "name": t.get("name") or t["id"]} for t in access["teams"]
-             if isinstance(t, dict) and isinstance(t.get("id"), str) and (team is None or t["id"] == team)]
-    # An operator's team of one's own does not exist yet; --team names it by the id it will take.
-    intents = [i for i in access.get("invitations") or [] if isinstance(i, dict) and i.get("kind") == "team"
-               and (team is None or i.get("team_id") == team)]
-    if team is not None and not teams and not intents:
-        raise Stop(f"you are not a member of team {team}; name one of yours with --team, or leave it out")
+    teams, intents = selectable(access, team)
     serving = [(t, w) for t in teams for w in t.get("workspaces") or []
                # GitHub reads a repository's name in any case, as coordination compares it.
                if isinstance(w, dict) and isinstance(w.get("repo"), str) and w["repo"].lower() == repo.lower()
@@ -1050,7 +1057,6 @@ def admit_on_go(console: str, token: str, access: dict, repo: str, team: str | N
     if door is None and len(serving) > 1:
         raise Stop(f"several of your teams serve {repo}; name one with --team: "
                    + ", ".join(f"{t['name']} ({t['id']})" for t, _ in serving))
-    owned = [t for t in teams if t.get("owner")]
     created = False
     if door is not None:
         t, w = door_workspace(door, teams, repo, bound)
@@ -1060,30 +1066,65 @@ def admit_on_go(console: str, token: str, access: dict, repo: str, team: str | N
         t, w = serving[0]
         say("team", f"{t['name']}{'' if t.get('owner') else ' (you joined it; installing a new repository is its owner’s)'}")
         say("workspace", f"{w['id']} found")
-    elif owned and intents:
-        raise Stop(f"none of your teams serves {repo}, and you could install it in a team you own or in the "
+    elif folder := next((w for t in teams for w in t.get("workspaces") or [] if isinstance(w, dict) and not w.get("repo")
+                         and any((r.get("repository") or "").lower() == repo.lower() for r in w.get("repositories") or [])), None):
+        raise Stop(f"{repo} is one of the repositories of {folder.get('name') or folder.get('address')}, a workspace of a "
+                   "folder: run install on the folder that holds this checkout, not on the checkout")
+    else:
+        t, intent = installing_team(access, teams, intents, repo)
+        if t is not None:
+            w = create_workspace(console, token, t["id"], repo)
+        else:
+            t, w = create_team(console, token, intent, repo)
+            created = True
+    door, workspace_id = admitted(console, token, w, enrolled)
+    tell_browser(console, token, {"repo": repo, "team": t["id"], "created": created})
+    return door, workspace_id, t["id"], t.get("owner") is True
+
+
+def selectable(access: dict, team: str | None) -> tuple[list[dict], list[dict]]:
+    """The person's teams, and the teams of their own an operator gave them, `team`'s alone where it is named."""
+    # A team without an id is passed over, as a malformed workspace is; one without a name is named by its id.
+    teams = [{**t, "name": t.get("name") or t["id"]} for t in access["teams"]
+             if isinstance(t, dict) and isinstance(t.get("id"), str) and (team is None or t["id"] == team)]
+    # An operator's team of one's own does not exist yet; --team names it by the id it will take.
+    intents = [i for i in access.get("invitations") or [] if isinstance(i, dict) and i.get("kind") == "team"
+               and (team is None or i.get("team_id") == team)]
+    if team is not None and not teams and not intents:
+        raise Stop(f"you are not a member of team {team}; name one of yours with --team, or leave it out")
+    return teams, intents
+
+
+def installing_team(access: dict, teams: list[dict], intents: list[dict], what: str) -> tuple[dict | None, dict | None]:
+    """The team `what` is installed in, which none of the person's serves: the one they own, or, where no team of
+    theirs can take it, the operator's authorization of one of their own. Never both."""
+    owned = [t for t in teams if t.get("owner")]
+    if owned and intents:
+        raise Stop(f"none of your teams serves {what}, and you could install it in a team you own or in the "
                    "team of your own an operator gave you; name one with --team: "
                    + ", ".join([f"{t['name']} ({t['id']})" for t in owned]
                                + [f"a new team of your own ({i.get('team_id')})" for i in intents]))
-    elif owned or teams and not intents:
+    if owned or teams and not intents:
         if not owned:
-            raise Stop(f"none of your teams serves {repo}, and only a team's owner installs a new repository; "
+            raise Stop(f"none of your teams serves {what}, and only a team's owner installs a new repository; "
                        f"ask the owner of {', '.join(t['name'] for t in teams)} to install it")
         if len(owned) > 1:
-            raise Stop(f"none of your teams serves {repo}, and you own several; name the one to install it in "
+            raise Stop(f"none of your teams serves {what}, and you own several; name the one to install it in "
                        "with --team: " + ", ".join(f"{t['name']} ({t['id']})" for t in owned))
-        t = owned[0]
-        say("team", f"{t['name']} (yours)")
-        w = create_workspace(console, token, t["id"], repo)
-    else:
-        # No team of theirs can take it; an operator's team of their own can, whatever they joined.
-        if not intents:
-            if access.get("invitations"):
-                raise Stop("you are in no team yet; redeem your invitation from the desk, then run install again")
-            raise Stop("you are in no team yet, and no team of your own was given to your GitHub account; "
-                       "ask the platform's operator for one, or a team's owner for an invitation")
-        t, w = create_team(console, token, intents[0], repo)
-        created = True
+        say("team", f"{owned[0]['name']} (yours)")
+        return owned[0], None
+    # No team of theirs can take it; an operator's team of their own can, whatever they joined.
+    if not intents:
+        if access.get("invitations"):
+            raise Stop("you are in no team yet; redeem your invitation from the desk, then run install again")
+        raise Stop("you are in no team yet, and no team of your own was given to your GitHub account; "
+                   "ask the platform's operator for one, or a team's owner for an invitation")
+    return None, intents[0]
+
+
+def admitted(console: str, token: str, w: dict, enrolled: dict | None = None) -> tuple[str, str]:
+    """This machine admitted to the workspace `w`, as access or a creation names it, on the person's terminal
+    session: the workspace's door and its uuid."""
     workspace_id, address = w.get("workspace_id"), w.get("address")
     if not is_uuid(workspace_id):
         raise Stop(f"coordination named {w['id']} with no workspace_id ({workspace_id!r}), which this "
@@ -1107,22 +1148,25 @@ def admit_on_go(console: str, token: str, access: dict, repo: str, team: str | N
         raise Stop(f"this machine's own credential files refused its admission, and coordination was not asked: {e}") from None
     except credential.NoCredential as e:
         raise Stop(f"coordination would not admit this machine: {e}") from None
-    # The browser follows this sign-in's actual admission outcome. A new machine in an existing
-    # one-workspace team must not be asked to name it again. Older consoles have no such route.
-    status, outcome = waited("POST", f"{console}/api/install/admitted", time.monotonic() + 60,
-                            {"repo": repo, "team": t["id"], "created": created}, token)
+    return door, workspace_id
+
+
+def tell_browser(console: str, token: str, outcome: dict) -> None:
+    """The browser follows this sign-in's actual admission outcome. A new machine in an existing
+    one-workspace team must not be asked to name it again. Older consoles have no such route."""
+    status, outcome = waited("POST", f"{console}/api/install/admitted", time.monotonic() + 60, outcome, token)
     if status not in (200, 404):
         raise Stop(f"the console could not carry on this install in your browser ({status}): "
                    f"{outcome.get('error') or status}; run install again to resume")
     if status == 200 and outcome.get("recorded") is not True:
         raise Stop("the console did not record this install's outcome, so your browser cannot carry on; "
                    "run install again to resume")
-    return door, workspace_id, t["id"], t.get("owner") is True
 
 
-def go_created(console: str, path: str, body: dict, token: str, what: str) -> dict:
+def go_created(console: str, path: str, body: dict, token: str, what: str, said: dict[str, str] | None = None) -> dict:
     """A creation on the person's terminal session under one key, so a lost answer's retry is the
-    same creation; a capacity deferral is waited through, as progress."""
+    same creation; a capacity deferral is waited through, as progress. `said` gives this caller's own
+    sentence for a refusal, by its check."""
     key, start = str(uuid.uuid4()), time.monotonic()
     deadline = start + GRANT
     while True:
@@ -1134,9 +1178,11 @@ def go_created(console: str, path: str, body: dict, token: str, what: str) -> di
             say("", f"the platform is at its {code.removesuffix('-reached')}; waiting to {what} ({elapsed(time.monotonic() - start)})")
             sleep(POLL * 6)
             continue
+        if own := (said or {}).get(str(code)):
+            raise Stop(own)
         # Its sentence says what to do next; the code and the detail are what an operator looks up.
-        said = "".join(f". {str(got[part]).rstrip('.')}" for part in ("title", "detail") if got.get(part))
-        raise Stop(f"coordination would not {what} ({status}): {code}{said}")
+        told = "".join(f". {str(got[part]).rstrip('.')}" for part in ("title", "detail") if got.get(part))
+        raise Stop(f"coordination would not {what} ({status}): {code}{told}")
 
 
 def create_workspace(console: str, token: str, team: str, repo: str) -> dict:
@@ -1896,7 +1942,7 @@ def exclude_local(root: Path) -> None:
         common = subprocess.run(["git", "-C", str(root), "rev-parse", "--path-format=absolute", "--git-common-dir"],
                                 capture_output=True, text=True, timeout=10, check=True).stdout.strip()
         exclude = Path(common) / "info" / "exclude"
-        held = exclude.read_text() if exclude.exists() else ""
+        held = exclude.read_bytes().decode(errors="surrogateescape") if exclude.exists() else ""  # a person's own, in whatever bytes
         ours = [f"/{f}" for f in LOCAL_FILES]
         if _exclude_block(held) != set(LOCAL_FILES):
             # One marked block, which `uninstall --machine` reads as this install's: entries an older
@@ -1906,7 +1952,7 @@ def exclude_local(root: Path) -> None:
             while rest and not rest[-1].strip():
                 rest.pop()
             exclude.parent.mkdir(exist_ok=True)
-            spool.write_atomic(exclude, "\n".join([*rest, *([""] if rest else []), EXCLUDE_MARK, *ours]) + "\n",
+            spool.write_atomic(exclude, ("\n".join([*rest, *([""] if rest else []), EXCLUDE_MARK, *ours]) + "\n").encode(errors="surrogateescape"),
                                mode=0o644)
     except (OSError, subprocess.SubprocessError) as e:
         raise Stop(f"could not keep install's files out of {root}'s commits: {e}") from None
@@ -2369,9 +2415,7 @@ def install(root: Path | None, codex: bool = False, team: str | None = None,
             raise Stop(f"this login cannot be installed machine-only: {why}")
     hook_python()
     console = platform_url()
-    if door_named is not None and door_mod.split(door_named)[0].lower() != console.lower():
-        raise door_refused(door_named, "console", f"its platform is {door_mod.split(door_named)[0]}, and this run's "
-                           f"console is {console} (STEERING_PLATFORM)")
+    same_platform(door_named, console)
     unnamed: list[str] = []  # the identity keys a machine-only install's served root still lacks
     if machine is not None:
         root = served_root(machine)
@@ -2714,11 +2758,13 @@ def wait_for_lanes(door: str, before, commit: str | None, deadline: float) -> di
 
 def adopt_lanes(root: Path, merge: bool, gh_account: str | None = None) -> int:
     repo = repository(root)
-    bound = checkout_binding.id_at(root)
-    door = recorded_door(root, bound) if bound else None
+    # A folder's checkout answers for the folder, whose door and GitHub login are the workspace's.
+    served = placed_served(root) or root
+    bound = checkout_binding.id_at(served)
+    door = recorded_door(served, bound) if bound else None
     if door is None:
         raise Stop(f"{root} is not installed yet; run install first")
-    name = github_account(root, repo, gh_account)
+    name = github_account(served, repo, gh_account)
     try:
         token = ghauth.pinned_token(name)
     except ghauth.TokenUnreadable as e:
@@ -2746,6 +2792,7 @@ def adopt_lanes(root: Path, merge: bool, gh_account: str | None = None) -> int:
 def open_desk(root: Path) -> int:
     """The installed workspace's desk, opened where this machine has a browser: its door is the desk's
     own address, `<console>/<team>/<workspace>` (#11915). Not opening is an outcome, said with why."""
+    root = placed_served(root) or root
     bound = checkout_binding.id_at(root)
     door = recorded_door(root, bound) if bound else None
     if door is None:
@@ -3526,6 +3573,7 @@ def main(argv: list[str]) -> int:
     machine_only = None
     clone = None
     door = None
+    named: dict[str, list[str]] = {}  # what only a folder of repositories takes, by its flag
     paths: list[str] = []
     i = 0
     while i < len(args):
@@ -3619,6 +3667,15 @@ def main(argv: list[str]) -> int:
             if clone is not None:
                 return verb_help.error("install", "clone may appear once")
             clone = args[i + 1]; i += 2; continue
+        if arg in ("--with", "--skip", "--name", "--charter"):
+            if action != "install":
+                return verb_help.error("install", f"{arg} is only for install")
+            value = args[i + 1] if i + 1 < len(args) else ""
+            if not (REPO.fullmatch(value) if arg != "--name" else value.strip() and not value.startswith("-")):
+                return verb_help.error("install", f"{arg} takes " + ("the workspace's name" if arg == "--name" else "a repository as owner/name"))
+            if arg in named and arg in ("--name", "--charter"):
+                return verb_help.error("install", f"{arg[2:]} may appear once")
+            named.setdefault(arg, []).append(value); i += 2; continue
         if arg.startswith("-"):
             return verb_help.error("install", f"unknown option {arg!r}")
         # An invitation code is taken as one wherever it stands, so `/2mw2lt:install <code>` runs as typed.
@@ -3663,18 +3720,29 @@ def main(argv: list[str]) -> int:
         target = Path(paths[0]) if paths else Path.cwd() / clone.split("/")[1]
         paths = [str(clone_checkout(clone, target.absolute()))]
     root = None
+    folder = None
+    import install_folder
+    this = sys.modules[__name__]
     if action not in ("create", "delete") and machine_only is None:
         anchor = Path(paths[0]) if paths else Path.cwd()
         try:
-            root = common_root(anchor, timeout=LOCAL_READ_SECONDS)
-            dirs = local_read(["git", "-C", str(anchor), "rev-parse", "--path-format=absolute",
+            folder = folder_root(anchor, timeout=LOCAL_READ_SECONDS)
+            root = folder or common_root(anchor, timeout=LOCAL_READ_SECONDS)
+            dirs = [root, root] if folder else local_read(["git", "-C", str(anchor), "rev-parse", "--path-format=absolute",
                                "--git-dir", "--git-common-dir"], f"the git directories of {anchor}",
                               capture_output=True, text=True, check=True).stdout.splitlines()
         except LocalReadTimeout as why:
             # A busy machine is not a directory that is no checkout: say which read waited, and stop.
             raise Stop(f"{why}; run {action} again") from None
-        except Exception:
-            raise Stop("this is not a Git checkout; run it from the repository to install") from None
+        except UntrustedFolder as why:
+            raise Stop(str(why)) from None
+        except Exception as why:
+            # No lookup finds a folder no install has made a workspace of, or one an uninstall left half done.
+            if (not anchor.is_dir() or "not a git repository" not in str(getattr(why, "stderr", ""))
+                    or action != "install" and not (action == "uninstall" and install_folder.installed(this, anchor.resolve()))):
+                raise Stop("this is not a Git checkout; run it from the repository to install") from None
+            root = folder = anchor.resolve()
+            dirs = [root, root]
         if action != "desk" and Path(dirs[0]).resolve() != Path(dirs[1]).resolve():
             # What either writes is the shared checkout's, so one worktree's uninstall took every
             # sibling's hooks and door (#3431). The desk only reads the shared checkout's door.
@@ -3683,6 +3751,14 @@ def main(argv: list[str]) -> int:
     global _at, _at_line
     _at = ""
     _at_line = time.monotonic()
+    if folder is not None:
+        if action == "lanes":
+            raise Stop(f"{folder} is a folder of repositories: run lanes on the checkout its lanes are read from")
+        if codex:
+            raise Stop("a folder's brain is Claude's, the one kept to its repositories alone, so it is not installed with --codex; "
+                       "install one repository with it, from inside it")
+    elif named:
+        raise Stop(f"{', '.join(named)}: only for a folder of repositories" + (f", and {root} is one repository's checkout" if root else ""))
     try:
         if action == "create":
             return create_at(paths[0])
@@ -3692,6 +3768,15 @@ def main(argv: list[str]) -> int:
             return adopt_lanes(root, merge, gh_account)
         if action == "desk":
             return open_desk(root)
+        if folder is not None:
+            return install_folder.uninstall(this, folder, machine) if action == "uninstall" else install_folder.install(
+                this, folder, install_folder.Asked(team, gh_account, invite, login, move_root, door, tracks, harnesses,
+                                                   *(named.get(f, [None])[0] for f in ("--name", "--charter")),
+                                                   *(tuple(named.get(f, ())) for f in ("--with", "--skip"))))
+        if root is not None and install_folder.checkout_of(this, root, action) and action == "uninstall":
+            return 0
+        if action == "install" and root is not None and paths:
+            install_folder.refuse_inside(this, root, Path(paths[0]))
         return uninstall(root, machine) if action == "uninstall" else install(root, codex, team, gh_account, invite,
                                                                               login, machine_only, move_root, door, tracks,
                                                                               harnesses, **({"cloned": True} if clone else {}))
@@ -3699,6 +3784,8 @@ def main(argv: list[str]) -> int:
         raise Stop(f"stopped at {_at or action}; run {action} again to resume") from None
     except LocalReadTimeout as e:
         raise Stop(f"stopped at {_at or action}: {e}; run {action} again") from None
+    except UntrustedFolder as e:
+        raise Stop(str(e)) from None
     except subprocess.TimeoutExpired as e:
         raise Stop(f"stopped at {_at or action}: {Path(str(e.cmd[0])).name} did not answer in "
                    f"{e.timeout:g}s; run {action} again") from None

@@ -408,6 +408,16 @@ hear first — see [Read the blocked-on line, the ledger and escalations](#read-
   A clone or fetch that failed for the forge's side (a refused credential, the forge down), or for a cause no
   machine evidence names, is not counted. A machine without room
   for a run offers no judge and says so as an unmet `judge:<vendor>` condition on the machine, before this.
+- **`machine-unproven`**, a signal: a machine that places work, linked for an hour, has yet to run a
+  task to done or judge a review (`signals.machine_unproven.enabled`). Told once for what it lacks under
+  its names, and again when what it lacks or a name changes. Its facts give `launch`, its registration;
+  `machine`, a name the fleet lists that picks it alone; `linked_since`; and what it `lacks`: `task`,
+  `review` or both. For a task, launch a small card that was going to be done anyway `on` the `m-…` in
+  `launch`; it counts when that session says done. For a review, aim the next round of an open pull
+  request at it by `machine` ([Aim a round at a machine](#aim-a-round-at-a-machine)); a verdict either
+  way counts. With no `machine`, or when the aim is
+  refused or the round passes it over (one model vendor, two logins sharing a host name), leave it.
+  Never make work up to prove a machine.
 - **`card-closed`**, a signal: a live card's work landed, or every issue it resolves was closed with no
   branch or closing pull request, an hour ago (`signals.card_closed.*`), once per closing. Routed
   `escalate`, the default, its executor was told at 15 minutes to say done and record its unit-done,
@@ -658,7 +668,7 @@ or again after you have answered it. Each send is one message.
   counter-proposal;
 - something broke that they would want to hear of before they look: production, a red nightly, a
   session you could not rescue, an account spent;
-- you changed course on their work: a plan revised, a card parked or retired, a priority moved.
+- you changed course on their work: a goal late and why, a card parked or retired, a priority moved.
 
 Say it once, in a few lines: what changed, what it means, what you do next, folding in whatever
 happened since your last message. A snapshot, a receipt, a routine say, a wait or a worker's
@@ -681,6 +691,25 @@ Leave `request` out when the message is about no say. A say posted into your con
 `steering say say-<id>`: its id is what follows `say-`, and `request` takes either. The first message about a say answers it;
 later ones about it are more messages, not answers. The `mcp__2mw2lt__say` tool sends the same.
 
+**A say that opens `About “…” (card …; …):` is a reply typed under that line on Now.** It names the
+card, pull request, release, timer or goal, then where the line stood as they answered. Read that record
+again before acting: if it has moved, say what changed first, and ask again where that could change their
+words. The words are theirs and start nothing by themselves; a delete still needs its own yes. Answer with
+`request`, always: the line shows them only an answer that names it.
+
+**"status?", in any words, is answered from what Now draws.** Read it and answer from that read, never from
+memory or an earlier answer:
+
+```bash
+"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/rest.py" /now </dev/null
+```
+
+Say, in this order and only where there is something: each of `goals`, by its title, with its `standing`'s day or
+its `days` late or ahead; each of `needs` that waits for them; each item with `late`, and what you are doing about
+it; the next thing in `coming` with an hour. What is on time is not said, only that the rest is. Use the
+titles as they are read, with no card, session or pull request number. End with the desk's address, which opens on
+Now. Where you know better than a line, put its record right first, so the desk and your answer say the same.
+
 **Retry under the id the send printed.** The client prints `id <occurrence>` before it sends.
 When no answer comes, send the same body again with `--retry=<occurrence>`: Go answers it from
 the first, so a timeout after it committed is not a second message to the owner. Other words under
@@ -689,11 +718,9 @@ the owner reads twice.
 
 ## Discover the goals
 
-When the owner asks what the work should achieve, or the Ledger's Explore or Discuss sends you a
-request, follow `/2mw2lt:discover`: bring a sourced position in a room thread, not a questionnaire,
-and record what is agreed through native rulings and goal commands. Discovery is the entry for
-exploring the work, catching the owner up or changing direction — not the only door to a goal: a
-direct instruction that names its intent enters the routine below without another conversation
+When the owner asks what the work should achieve, or the console's Explore or Discuss sends you a
+request, follow `/2mw2lt:discover`: bring a sourced position, not a questionnaire. When the owner
+says what they want, that is already a goal: open it, without another conversation
 ([Run a goal](#run-a-goal)).
 
 ## Post the bulletin, not a repeated say
@@ -1013,8 +1040,8 @@ number no successor claims, then `number` the survivors down — is dry-run firs
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/accounts.py" number anthropic 5 4 --dry-run
 ```
 
-Delegating a card is also when you say what it waits on and which goal it serves. A goal is the
-Ledger's own record, and a card joins it as `part-of <goal>`, by the goal's id.
+Delegating a card is also when you say what it waits on and which goal it serves. A card
+joins its goal as `part-of <goal>`, by the goal's id.
 Name the plan's sentence as `--source` when an edge comes from one:
 
 ```bash
@@ -1047,71 +1074,53 @@ second card. The card gets its branch from its executor, when that session takes
 
 ## Run a goal
 
-A direct instruction that names more than one unit of work, a worker's completion on goal work, or
-taking the seat with a goal mid-flight — each enters this routine directly. Do not send the owner
-through discovery again: their instruction is the intent, and `/2mw2lt:discover` is for exploring
-the work, catching up or changing direction. A goal may exist before its plan; the read says the
-plan is missing, and that is the first thing to repair.
+A goal is one everyday sentence the owner would say, with a day. It leads Now, and it keeps itself
+current from its cards: you write no plan, criteria or judgment for it.
 
-**Read before placing.** The execution read is the bounded current working set — one answer, no
-reconstruction from messages:
-
-```bash
-"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/rest.py" --lease "/goals/<goal>/execution"
-```
-
-Each unit carries one `next_act` with its basis: `reconcile-plan`, `inspect-blocker`,
-`inspect-source-gap`, `inspect-placement`, `finish-work`, `inspect-merge` or `gather-or-judge`.
-Inspection guidance, never permission — an eligible-looking unit is an invitation to decide, not a
-launch. Unknown is not readiness: an unread landing names the source gap that limits it, an
-unmapped criterion is an `evidence-unmapped:<id>:<name>` reason that names it — its id alone before
-anyone named it — so you can place its work without a second read, and `omitted` counts what the
-bounds left out exactly. A name may itself hold a colon, so read a reason by splitting on the first
-two: prefix, id, and the name as the rest. `stale: []` on the plan says its scope and policy pins
-hold, not that every execution input is unchanged; `inputs_moved` says that separately.
-
-**Name what you steer by.** Every criterion you create or reword carries a short name beside its
-statement — one line, forty characters at most — and a live goal's unnamed criteria are yours to
-name as you meet them, through `POST /goals/<goal>/criteria/<criterion>/names` with
-`{"name": "…"}`. A name is presentation of the criterion's identity: it writes no revision and
-reopens no judgment, and it never replaces the criterion id in a command.
-
-**Choose from live facts, not the last notice.** A passed head may have moved, a source's read may
-be partial, a done note may precede its merge. A notice is a pointer to reread its subject here.
-Have the worker that holds the work finish its merge or handoff; you are not every worker's
-operator. Place against current executor and pending-launch facts — never launch over either.
-
-**Open a goal in the owner's words, in one command.** When the owner says what they want, that is a
-goal: open it at once, its title one everyday sentence and `--said` their words as given. Name the
-issue it answers and it takes the unfinished cards that serve that issue, and its day is forecast
-from how long work takes here. Tell the owner the day. One you thought of yourself is `propose`,
-and `start` once they say yes:
+**Open it in the owner's words, in one command.** When the owner says what they want, open it at
+once, its title one everyday sentence and `--said` their words as given. Name the issue it answers
+and it takes the unfinished cards that serve that issue, and its day is forecast from how long work
+takes here. Tell the owner the day. One you thought of yourself is `propose`, a question they
+answer on Now, and `start` once they say yes to you instead:
 
 ```bash
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/goal.py" --lease open "<the goal>" --said "<the owner's words>" --issue <n>
 ```
 
 With no issue, send the sentence alone: the refusal names cards that share its words, to pass back
-as `--card`. Three goals are open at most, so a fourth takes `--park <goal>`. The goal then keeps
-itself current from its cards and owes no plan or judgment. When its work is live, `show` it with
-the address where the owner can try it; when it is late, give the `reason` in one sentence. Its day,
-its parking and its end are the owner's words, never yours. `goal.py --help` has every form. What
-follows about plans and judgments is for a goal made with criteria.
+as `--card`. Three goals are open at most, so a fourth takes `--park <goal>`. Its day, its parking
+and its end are the owner's words, never yours. `goal.py --help` has every form.
 
-**Prepare the plan through the goal contract.** The first plan, and every re-adoption after its
-inputs move, is prepared, then submitted. Write the decision to a file: `purpose`, `selections` in
-your intended order (`card`, `role` required, optional or excluded, and `statement`),
-`associations` (`change`, `criterion`, `card`) and an optional `cutoff`. Prepare reads the fences,
-shows each beside your decision, and writes the exact body:
+**Keep every card of it joined.** Now reads a goal from its cards, so work that serves it and
+is not joined to it is work the owner is not told about. Say `part-of <goal>` when you delegate ([Make delegated work a card](#make-delegated-work-a-card)).
+
+**Say why when it is late, and show it when it is live.** Two sentences are yours to write:
 
 ```bash
-"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/goal.py" --lease prepare plan <goal> --policy <decision unit> --decision <file>
-"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/goal.py" --lease submit <the file prepare printed>
+"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/goal.py" --lease reason <goal> "<why it is late, one sentence>"
+"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/goal.py" --lease show <goal> <url> "<what to try>"
 ```
 
-A lost answer is the same `submit` again, answered from the first. A stale refusal names what moved
-since prepare and sends nothing: reconsider, then prepare again. A plan states instruction; it
-admits, refuses and fences nothing.
+`show` hands it to the owner with the address where they can try it. They say done, or not yet and
+what is missing, on Now or to you (`done` and `not-yet`, with `--said`).
+
+**Read before placing.** The execution read is the goal's bounded working set, one answer with no
+reconstruction from messages:
+
+```bash
+"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/rest.py" --lease "/goals/<goal>/execution"
+```
+
+Each unit is a card, with one `next_act` and its basis: `inspect-blocker`, `inspect-source-gap`,
+`inspect-placement`, `finish-work`, `inspect-merge` or `gather-or-judge`, which means it is finished.
+It is guidance on where to look, never permission: a unit that looks ready is an invitation to
+decide, not a launch. Unknown is not readiness: an unread landing names the source gap that limits
+it, and `omitted` counts what the bounds left out exactly.
+
+**Choose from live facts, not the last notice.** A passed head may have moved, a source's read may
+be partial, a done note may precede its merge. A notice is a pointer to reread its subject here.
+Have the worker that holds the work finish its merge or handoff; you are not every worker's
+operator. Place against current executor and pending-launch facts — never launch over either.
 
 **Record edges as they are discovered.** When you delegate work that waits on other work, say the
 wait in the same brief:
@@ -1119,27 +1128,12 @@ the `requires` link belongs to the moment the dependency is known, not to a late
 A worker's discovered prerequisite reaches you in its report; write it or have the worker declare
 it (the connect skill teaches the command), and never let it live only in the conversation.
 
-**Completion, proof and acceptance are three acts.** A card concluded is work declared done; a
-landing of `landed` is what the sources observed; a criterion judgment through the goal contract
-is the only acceptance. A merged pull request is neither a deployment nor an accepted outcome.
-When a unit's work and evidence stand, prepare the judgment — criteria by their effective
-evidence, the goal over its criterion judgments — and submit it, never folding the backlog's shape
-into a conclusion. Evidence is a card or a pull request, never a link:
+**Finished, live and done are three facts.** A concluded card is work declared finished. A merged
+pull request is not yet live. Only the owner says a goal is done, once they have tried it.
 
-```bash
-"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/goal.py" --lease prepare judge <goal> <criterion>|goal <verdict> --evidence pull:<owner>/<name>#<n> because <why>
-```
-
-**A goal the owner drops on purpose is withdrawn, never rejected.** `rejected` says the outcome
-was attempted and failed; a goal abandoned by ruling is `withdrawn` — a goal-level verdict that
-carries the ruling's reason, needs no criterion settled, and closes the goal: it leaves the open
-set everywhere an accepted one does, owing no plan and no evidence. Only a goal can be withdrawn
-(a criterion's verdicts are unchanged), the seat files it on the owner's ruling, and a later
-revision reopens the goal like any other:
-
-```bash
-"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/goal.py" --lease prepare judge <goal> goal withdrawn because <the owner's ruling>
-```
+**A goal made with criteria** is from before goals had days. Write it no new plan. End it on the
+owner's word with the `prepare judge` and `submit` forms in `goal.py --help`: `withdrawn` settles no
+criterion, and `accepted` needs each one accepted or dismissed first.
 
 **Appoint a steward when relaying the goal is the work.** A goal whose cards keep coming back to
 you for each launch, retier, rescue and directive runs better under a steward: a session you
@@ -2335,6 +2329,9 @@ commissions: the next round takes the aim and spends it, and an open round is no
 the reviewer's independence hold as ever. A machine that can never take the round is passed over at
 once, one busy or away after ten minutes; the round then places as usual, and `gate.py <session>
 status <commission>` says why. Only the seat aims, never the author.
+
+To prove a new machine, launch a small card that was due anyway `on` it, and aim the next review round
+at it as above.
 
 ## Cancel a round
 

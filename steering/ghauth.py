@@ -1,11 +1,13 @@
 """GitHub identities for workspace launches and standalone legacy callers."""
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import subprocess
 import sys
 import json
+from dataclasses import dataclass
 from pathlib import Path
 
 import machine_workspaces
@@ -103,31 +105,10 @@ def readable_accounts(repo: str) -> tuple[list[str], dict[str, str], dict[str, s
     either (`TokenUnreadable`, #14437), so its login is passed over and named rather than stopped at:
     the caller goes on with the logins it can read, and stops only when it can read none, or when gh
     was not asked to the end, which says nothing about the login and may pass (#14443)."""
-    try:
-        got = subprocess.run(["gh", "auth", "status", "--hostname", "github.com", "--json", "hosts"],
-                             capture_output=True, text=True, timeout=30,
-                             env={k: v for k, v in os.environ.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN")})
-        if got.returncode:
-            if "unknown flag: --json" in got.stderr:
-                raise NoIdentity("this GitHub CLI lacks `gh auth status --json hosts`. Upgrade gh, then run install again")
-            raise NoIdentity(f"gh could not list its accounts ({_said(got)}); run `gh auth status`")
-        rows = json.loads(got.stdout)["hosts"].get("github.com", [])
-        names = list(dict.fromkeys(row["login"] for row in rows if row.get("login")))
-        if not names:
-            raise NoLogin("gh is signed in to no GitHub account; run `gh auth login`, then run install again")
-        readable, refused, unreadable = [], {}, {}
-        for name in names:
-            try:
-                token = pinned_token(name)
-            except TokenUnreadable as e:
-                unreadable[name] = e.why
-                continue
-            except NoIdentity as e:
-                # gh was not asked to the end (TokenUnreadable says why that is no verdict on the
-                # login): a stop, so that a stall cannot have another login pinned for it. The
-                # command named is the one pinned_token runs, host included.
-                raise NoIdentity(f"{e}; run `gh auth token -h github.com -u {name}` to see why, "
-                                 "then run install again") from None
+    with _asking_gh():
+        tokens, unreadable, _ = _tokens()
+        readable, refused = [], {}
+        for name, token in tokens.items():
             result = subprocess.run(["gh", "api", "--hostname", "github.com", f"repos/{repo}"], capture_output=True, text=True,
                                     timeout=30, env={**os.environ, "GH_TOKEN": token})
             status = re.search(r"\(HTTP (\d{3})\)", result.stderr)
@@ -140,6 +121,107 @@ def readable_accounts(repo: str) -> tuple[list[str], dict[str, str], dict[str, s
                                  f"run `gh api --hostname github.com repos/{repo}` as {name} to see why, "
                                  "then run install again")
         return readable, refused, unreadable
+
+
+@dataclass(frozen=True)
+class Repository:
+    """What GitHub says of a repository to one login. `slug` is its name now, whatever name it was asked by."""
+    id: int
+    slug: str
+    owner_id: int
+    organization: bool
+    fork: bool
+    archived: bool
+    writes: bool
+
+
+# What GitHub says to one login of each repository asked for, by the name asked in lower case: None for one it
+# shows that login nothing of, and its own words for one it refuses.
+Facts = dict[str, "Repository | str | None"]
+_ASKED_AT_ONCE = 50
+_FACTS = ("databaseId nameWithOwner isFork isArchived viewerPermission "
+          "owner{__typename ...on User{databaseId} ...on Organization{databaseId}}")
+
+
+def repositories(slugs: list[str]) -> tuple[dict[str, Facts], dict[str, str], str | None]:
+    """What GitHub says of `slugs` to each signed-in login; the logins passed over, each with why: a token this
+    session cannot read, or one GitHub no longer takes; and gh's active login. Any other failure is raised, as in
+    `readable_accounts`."""
+    with _asking_gh():
+        tokens, passed, active = _tokens()
+        said: dict[str, Facts] = {}
+        for name, token in tokens.items():
+            facts: Facts = {}
+            for at in range(0, len(slugs), _ASKED_AT_ONCE):
+                batch = [slug.split("/", 1) for slug in slugs[at:at + _ASKED_AT_ONCE]]
+                query = " ".join(f"r{i}:repository(owner:{json.dumps(o)},name:{json.dumps(n)}){{{_FACTS}}}"
+                                 for i, (o, n) in enumerate(batch))
+                done = subprocess.run(["gh", "api", "--hostname", "github.com", "graphql", "-f", f"query={{{query}}}"],
+                                      capture_output=True, text=True, timeout=60, env={**os.environ, "GH_TOKEN": token})
+                # gh exits 1 for an answer that lacks any one of them, and prints it all the same.
+                got = json.loads(done.stdout) if done.stdout.strip().startswith("{") else {}
+                if got.get("message") == "Bad credentials":
+                    passed[name] = "GitHub no longer takes its token"
+                    break
+                if not isinstance(got.get("data"), dict):
+                    raise NoIdentity(f"gh could not read these repositories as {name} ({_said(done)}); run install again")
+                why: dict[str, list[dict]] = {}
+                for e in got.get("errors") or []:
+                    why.setdefault((e.get("path") or [""])[0], []).append(e)
+                for i, (o, n) in enumerate(batch):
+                    # An error that names no place may be of any of them.
+                    row, errors = got["data"].get(f"r{i}"), [*why.get(f"r{i}", []), *why.get("", [])]
+                    types = {e.get("type") for e in errors}
+                    if row is not None and not errors:
+                        fact = Repository(row["databaseId"], row["nameWithOwner"], row["owner"]["databaseId"],
+                                          row["owner"]["__typename"] == "Organization", row["isFork"], row["isArchived"],
+                                          row["viewerPermission"] in ("ADMIN", "MAINTAIN", "WRITE"))
+                    elif row is None and types == {"NOT_FOUND"}:
+                        fact = None
+                    elif "FORBIDDEN" in types <= {"NOT_FOUND", "FORBIDDEN"}:  # the whole of it, or a part it answers without
+                        fact = str(next(e.get("message") for e in errors if e.get("type") == "FORBIDDEN"))
+                    else:
+                        raise NoIdentity(f"gh could not read {o}/{n} as {name} "
+                                         f"({next((e['message'] for e in errors if e.get('message')), None) or _said(done)}); run install again")
+                    facts[f"{o}/{n}".lower()] = fact
+            else:
+                said[name] = facts
+        return said, passed, active
+
+
+def _tokens() -> tuple[dict[str, str], dict[str, str], str | None]:
+    """Each signed-in login's own token; the logins whose token this session cannot read, with what gh said; and
+    the login gh has active."""
+    got = subprocess.run(["gh", "auth", "status", "--hostname", "github.com", "--json", "hosts"],
+                         capture_output=True, text=True, timeout=30,
+                         env={k: v for k, v in os.environ.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN")})
+    if got.returncode:
+        if "unknown flag: --json" in got.stderr:
+            raise NoIdentity("this GitHub CLI lacks `gh auth status --json hosts`. Upgrade gh, then run install again")
+        raise NoIdentity(f"gh could not list its accounts ({_said(got)}); run `gh auth status`")
+    rows = [row for row in json.loads(got.stdout)["hosts"].get("github.com", []) if row.get("login")]
+    if not rows:
+        raise NoLogin("gh is signed in to no GitHub account; run `gh auth login`, then run install again")
+    tokens, unreadable = {}, {}
+    for name in dict.fromkeys(row["login"] for row in rows):
+        try:
+            tokens[name] = pinned_token(name)
+        except TokenUnreadable as e:
+            unreadable[name] = e.why
+        except NoIdentity as e:
+            # gh was not asked to the end (TokenUnreadable says why that is no verdict on the
+            # login): a stop, so that a stall cannot have another login pinned for it. The
+            # command named is the one pinned_token runs, host included.
+            raise NoIdentity(f"{e}; run `gh auth token -h github.com -u {name}` to see why, "
+                             "then run install again") from None
+    return tokens, unreadable, next((row["login"] for row in rows if row.get("active")), None)
+
+
+@contextlib.contextmanager
+def _asking_gh():
+    """gh missing, silent or answering what is not its own shape, as a `NoIdentity` that says which."""
+    try:
+        yield
     except FileNotFoundError:
         raise NoIdentity("install the GitHub CLI (gh), then run install again") from None
     except subprocess.TimeoutExpired as e:

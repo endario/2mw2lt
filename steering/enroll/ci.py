@@ -20,15 +20,9 @@ documentation/ci/14 §7). `status` reads a run once; `log` prints a failed
 run's output, cut to one guard's when `--guard` names it. Each goes through
 `gh` on this machine's own credential.
 
-In the pool a release's jobs go first (documentation/ci/14 §5). A dispatch made while one runs is not refused:
-the parts a CI box can run go to the boxes, which take no runner the release waits for. The mac shard
-and the conformance, which a box cannot run, and the go-1 and go-2 chunks, whose tests overrun their
-bounds on a box, wait for the release to end. The answer says which went and which wait. The boxes
-are asked for only where the workspace's CI boxes answer to their lane (`unserved_box_lane`): where
-none does, nothing is dispatched, every part waits for the release to end and then goes to the
-hosts, and the answer says so (#14492). A run dispatched before a release began is never cancelled
-by it: one that has started finishes where it is, and one whose scope had not run takes the boxes
-when it does, holding the same parts.
+In the pool a release's jobs go first (documentation/ci/14 §5): a dispatch asked while one is read
+running is refused, and the answer names it and says to dispatch again when it ends. A run dispatched before a release began is
+never cancelled by it.
 
 A `run` whose wait registration's answer was lost is sent again under the id it printed, and the
 retry answers from the record: no second dispatch, the wait bound to the run the first send made
@@ -80,111 +74,22 @@ def gh_json(path: str):
     return json.loads(p.stdout)
 
 
-def release_running(repo: str, failed=None) -> dict | None:
+def release_running(repo: str) -> dict | None:
     """The release run live on `repo` — queued, running or waiting — or None. The pool offers its runners to queued
     jobs roughly in the order their runs were made, so a dispatch made while a release runs would take
-    runners its later jobs wait for (release 44497747633, documentation/ci/14 §5): one found sends the
-    dispatch to the boxes instead (`on_boxes`). A read that fails is no evidence of a release, and the
-    dispatch goes on as any other: its scope reads again when it starts (late-boxes.py), which passes
-    `failed` to be told why a read failed."""
+    runners its later jobs wait for (release 44497747633, documentation/ci/14 §5). A read that fails is no
+    evidence of a release, and the dispatch goes on as any other."""
     # Every live state, not queued and in_progress alone: a run also stands waiting, requested or
     # pending. Releases are cut by hand, so the newest few hold any that is live.
     try:
         runs = gh_json(f"repos/{repo}/actions/workflows/release.yml/runs?per_page=5")
-    except (OSError, ValueError, subprocess.TimeoutExpired) as e:
-        if failed is not None:
-            failed(e)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
         return None
     found = runs.get("workflow_runs") if isinstance(runs, dict) else None
     for r in found or []:
         if isinstance(r, dict) and isinstance(r.get("id"), int) and r.get("status") != "completed":
             return r
     return None
-
-
-# BOX_SLOW_CHUNKS are the coordination chunks a box runs past a guard's bound: go-1's credentialscan
-# package hit its 600 s timeout on both box runs of 2026-12-12 (48943989398, 48950002488), and go-2's
-# execution package failed in both attempts of run 49026743149, 38 minutes in all.
-BOX_SLOW_CHUNKS = ("go-1", "go-2")
-
-
-def on_boxes(picked: dict) -> tuple[dict, list[str]]:
-    """A dispatch's parts as a release running beside it asks for them: what a CI box can run, set
-    on the boxes, and the parts held for the release's end, in words. A box runs no mac shard, which
-    takes the one Mac the release's own mac shard waits for, no conformance, whose fixture maps
-    more memory than a box has (#12591), and neither go chunk, which it runs past a guard's
-    bound (BOX_SLOW_CHUNKS). Every other part goes to the boxes, whose set carries
-    ci-box and no host runner does, so none of its jobs takes a runner the release waits for
-    (documentation/ci/14 §5), and the release leaves such a run alone. Serve on a
-    real systemd and the Relay contract take 2mw2lt-4c-8g-own, the rung a release's parts wait for, so
-    they join the held."""
-    kept, held = dict(picked), []
-    asked = [n for n in picked.get("shards", "").split(",") if n]
-    if "mac" in asked:
-        kept["shards"] = ",".join(n for n in asked if n != "mac") or "none"
-        held.append("the mac shard")
-    chunks = [n for n in picked.get("chunks", "").split(",") if n]
-    slow = [n for n in chunks if n in BOX_SLOW_CHUNKS]
-    if slow:
-        kept["chunks"] = ",".join(n for n in chunks if n not in slow) or "none"
-        held.extend(f"the {n} chunk" for n in slow)
-    if picked.get("conformance") == "true":
-        kept["conformance"] = "false"
-        held.append("the conformance")
-    if picked.get("systemd") == "true":
-        kept.pop("systemd")
-        held.append("serve on a real systemd")
-    if picked.get("relay") == "true":
-        kept.pop("relay", None)
-        held.append("the Relay contract")
-    kept["boxes"] = "true"
-    return kept, held
-
-
-def waits_for_release(held: list[str]) -> str:
-    """The parts held for a release's end, and what the session does about them; nothing when none."""
-    if not held:
-        return ""
-    if len(held) == 1:
-        return f"{held[0]} is held off the boxes and waits for the release: dispatch it again when it ends"
-    return f"{', '.join(held[:-1])} and {held[-1]} are held off the boxes and wait for the release: dispatch them again when it ends"
-
-
-# BOX_LANE is what steering.yml asks of a run on the boxes (documentation/ci/14 §5), as its lanes
-# spell them: a job is offered to a runner carrying every one.
-BOX_LANE = ("self-hosted", "Linux", "ci-box")
-# BOX_LABELS is the setting naming the labels the workspace's CI boxes answer to; empty leaves its
-# CI boxes asleep (coordination/internal/settings).
-BOX_LABELS = "ci.labels.box"
-# BOX_LANE_INPUT is the dispatch input that carries a lane read unserved to the run's scope, which has
-# GitHub's token alone and cannot read the setting (late-boxes.py).
-BOX_LANE_INPUT = "box-lane"
-
-
-def unserved_box_lane(token: str) -> str:
-    """Why no runner set serves the boxes' lane, or "" where one does. The labels the CI boxes answer
-    to are the workspace's BOX_LABELS setting, read on the session's own enrolment; `ci-box` is the
-    box class's own label, which the platform strips from any other set's, so only the box set can
-    take the lane, and only where it holds every label of BOX_LANE, as GitHub matches them, without
-    case (#14492: four dispatches of 2026-12-22 sat 17 to 45 minutes on a label no set served). A set
-    that answers to the lane may still have no box to take a job: that wait is the wait's notice's.
-    Raises `Refused` or `Unsent` as the door's reads do."""
-    import session_routes
-
-    answer = session_routes.get("/settings", token)
-    rows = answer.get("settings") if isinstance(answer, dict) else None
-    held = next((s.get("value") for s in rows or [] if isinstance(s, dict) and s.get("key") == BOX_LABELS), None)
-    if not isinstance(held, list):
-        raise session_routes.Unsent(f"coordination's settings hold no list of labels for {BOX_LABELS}")
-    serve = {str(x).lower() for x in held}
-    missing = [l for l in BOX_LANE if l.lower() not in serve]
-    if not missing:
-        return ""
-    served = ", ".join(str(x) for x in held) or "no label"
-    # Only ci-box is the box class's own: a set lacking Linux or self-hosted is the workspace's
-    # wording, which another set may well carry.
-    alone = ", which no other set may carry" if [m.lower() for m in missing] == ["ci-box"] else ""
-    return f"the workspace's CI boxes answer to {served} ({BOX_LABELS}), which holds no {' or '.join(missing)}{alone}"
 
 
 def known_parts(root: Path) -> tuple[list[str], list[str]]:
@@ -350,17 +255,12 @@ def dispatch_scope(here: Path, at: str) -> tuple[list[str], list[str], bool, lis
             said["conformance"] == "true", guards, unread, drawn, said.get("relay") == "true")
 
 
-def takes(here: Path, at: str, *names: str) -> bool:
-    """Whether the pushed head's workflow, which the run takes, declares each input named: GitHub
+def takes_checks(here: Path, at: str) -> bool:
+    """Whether the pushed head's workflow, which the run takes, declares the `checks` input: GitHub
     refuses a dispatch carrying an input its workflow does not take."""
     p = local_read(["git", "-C", str(here), "show", f"{at}:.github/workflows/{WORKFLOW}"],
                    f"git show {at[:12]}:.github/workflows/{WORKFLOW} in {here}", capture_output=True, text=True)
-    return p.returncode == 0 and all(re.search(rf"^      {re.escape(n)}:$", p.stdout, re.M) is not None for n in names)
-
-
-def takes_checks(here: Path, at: str) -> bool:
-    """Whether the pushed head's workflow, which the run takes, declares the `checks` input."""
-    return takes(here, at, "checks")
+    return p.returncode == 0 and re.search(r"^      checks:$", p.stdout, re.M) is not None
 
 
 def merge_refusal(here: Path, at: str) -> str | None:
@@ -603,8 +503,7 @@ def run(ws: Path, here: Path, repo: str, session: str, flags, picked: dict, retr
                 print(f"its wait was not registered: this run's repository was not read: {e}", file=sys.stderr)
                 return 1
         url = f"https://github.com/{prior['repo']}/actions/runs/{prior['run']}"
-        said = (f"dispatched {prior['run']} on {prior['head'][:12]} by that id: {prior['named']} {url}"
-                f"{prior.get('note', '')}")
+        said = f"dispatched {prior['run']} on {prior['head'][:12]} by that id: {prior['named']} {url}"
         body = {"kind": "run", "repo": read_as, "run": prior["run"],
                 "head": prior["head"], "branch": prior["branch"]}
     else:
@@ -645,7 +544,7 @@ def run(ws: Path, here: Path, repo: str, session: str, flags, picked: dict, retr
             except Refused as why:
                 print(str(why), file=sys.stderr)
                 return 1
-            workflow, inputs, note = own, picked["inputs"], ""
+            workflow, inputs = own, picked["inputs"]
             # A clone the machine placed is named by its repository's id: the name it recorded may since
             # be another's.
             try:
@@ -717,58 +616,14 @@ def run(ws: Path, here: Path, repo: str, session: str, flags, picked: dict, retr
             except Refused as why:
                 print(str(why), file=sys.stderr)
                 return 1
-            # A release's jobs go first (documentation/ci/14 §5). One running beside this dispatch
-            # refuses none of it: what a box can run goes to the boxes, which take no runner the release
-            # waits for, and the rest wait for the release to end. A read that fails is no evidence of
-            # one, and the dispatch goes as it was asked. The boxes are asked for only where the
-            # workspace's CI boxes answer to their lane: where none does, or the setting cannot be read,
-            # nothing is dispatched and every part waits for the release (#14492).
-            release, waiting, note = release_running(repo), [], ""
+            # A release's jobs go first (documentation/ci/14 §5). A read that fails is no evidence of one,
+            # and the dispatch goes as it was asked.
+            release = release_running(repo)
             if release is not None:
                 where = release.get("html_url") or f"https://github.com/{repo}/actions/runs/{release['id']}"
-                try:
-                    unserved = unserved_box_lane(token)
-                    held = f"no runner set serves the boxes' lane: {unserved}" if unserved else ""
-                except (session_routes.Refused, session_routes.Unsent) as e:
-                    # A read that failed says what it could not learn, and no more.
-                    held = f"whether a runner set serves the boxes' lane could not be read ({e})"
-                if held:
-                    print(f"not dispatched: release {release['id']} is running, a release's jobs go first "
-                          f"(documentation/ci/14 §5), and {held}. "
-                          "Every part is held until the release ends and then goes to the hosts: dispatch again "
-                          f"when it ends: {where}", file=sys.stderr)
-                    return 1
-                picked, waiting = on_boxes(picked)
-                inputs, named = dispatch_inputs(picked, at, session, (shards, chunks))
-                if nothing_to_run(picked):
-                    print(f"not dispatched: release {release['id']} is running, and a release's jobs go first "
-                          f"(documentation/ci/14 §5); {waits_for_release(waiting)}: {where}", file=sys.stderr)
-                    return 1
-                inputs["boxes"] = "true"
-                # The answer says which parts went to the boxes and which wait, as the run's verdict will.
-                note = (f" — on the boxes, since release {release['id']} is running: a box takes no runner the "
-                        "release waits for, nor does a Mac CI host, which takes the parts the overflow lane lists "
-                        "and holds them while none hosts CI: cancel and dispatch again after the release if they "
-                        "have not started; "
-                        "a box is three to six times slower than a host on the long shards, "
-                        "so the verdict takes longer")
-                if waiting:
-                    note += f"; {waits_for_release(waiting)}"
-            elif takes(here, at, BOX_LANE_INPUT):
-                # No release live, one may begin before this run's scope runs, and the scope cannot read the
-                # lane for itself: a lane read unserved here goes with the dispatch, so a scope that finds a
-                # release begun keeps the run on its lane (#14492). A lane served or unreadable sends nothing,
-                # and the scope yields the slots as it did. A head whose workflow takes no such input is
-                # sent none: GitHub refuses a dispatch carrying one.
-                try:
-                    if unserved_box_lane(token):
-                        inputs[BOX_LANE_INPUT] = "false"
-                        note = (" — no runner set serves the boxes' lane, so a release that begins before this "
-                                "run's scope runs leaves it on the hosts' lane")
-                except (session_routes.Refused, session_routes.Unsent) as e:
-                    # Said, since the dispatch goes without the reading and the scope will not know.
-                    print(f"the boxes' lane could not be read ({e}): a release that begins before this run's scope "
-                          "runs may send it to the boxes' lane", file=sys.stderr)
+                print(f"not dispatched: release {release['id']} is running, and a release's jobs go first "
+                      f"(documentation/ci/14 §5). Dispatch again when it ends: {where}", file=sys.stderr)
+                return 1
         fields = ["-f", f"ref={on}", "-F", "return_run_details=true"]
         for k, v in inputs.items():
             fields += ["-f", f"inputs[{k}]={v}"]
@@ -791,14 +646,11 @@ def run(ws: Path, here: Path, repo: str, session: str, flags, picked: dict, retr
                 why = ("" if own is not None else p.stderr.strip()) or "GitHub answered the dispatch without naming its run"
             print(f"not dispatched: {why}", file=sys.stderr)
             return 1
-        # The note rides the record too, so a retry's answer says the same.
         sent = {"run": run_id, "head": at, "branch": on, "repo": read_as, "named": ", ".join(named)}
         if own is not None:
             sent["source"] = source
-        if note:
-            sent["note"] = note
         write_dispatch_record(ws, key, sent)
-        said = f"dispatched {run_id} on {at[:12]}: {', '.join(named)} {answer.get('html_url') or ''}{note}".rstrip()
+        said = f"dispatched {run_id} on {at[:12]}: {', '.join(named)} {answer.get('html_url') or ''}".rstrip()
         body = {"kind": "run", "repo": read_as, "run": run_id, "head": at, "branch": on}
     print(f"id {key}", file=sys.stderr)
     try:

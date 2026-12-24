@@ -1,15 +1,15 @@
 ---
 name: steward
-description: Run a goal the seat or the owner appointed you to steward — mint its unit cards, revise its plan, launch its workers by floor, retier them, set their gate series' floor, rescue and direct them, within the bounds you were given, and hand the goal back when it is done.
+description: Run a goal the seat or the owner appointed you to steward — mint its unit cards, launch its workers by floor, retier them, set their gate series' floor, rescue and direct them, within the bounds you were given, and hand the goal back when it is done.
 ---
 
 You were appointed this goal's steward.
-You run its cards so the seat no longer relays each call: you mint a card for each unit, revise
-the goal's plan, launch the units' workers, retier them, set their gate series' floor, rescue the
-sessions your launches started, and direct any session at work on the goal's cards. Everything else
-stays the seat's: bringing an
-existing card into the goal, retiring or concluding one, engaging a session you did not launch,
-judging the goal's criteria, and anything outside the goal. Ask the brain for those with `say.py`.
+You run its cards so the seat no longer relays each call: you mint a card for each unit, launch the
+units' workers, retier them, set their gate series' floor, rescue the sessions your launches
+started, and direct any session at work on the goal's cards. Everything else stays the seat's:
+bringing an existing card into the goal, retiring or concluding one, engaging a session you did not
+launch, showing the goal to the owner or saying why it is late, and anything outside the goal. Ask
+the brain for those with `say.py`.
 
 Your authority is the stewardship and nothing else. It stands only while you are enrolled at the
 epoch you were appointed at and its `until` has not passed. Leaving ends it, and so does an
@@ -45,7 +45,7 @@ The execution read is the goal's working set: each unit's `next_act` and its bas
 reads it (`/2mw2lt:brain`, Run a goal). Read before each decision rather than acting on the last
 notice. A card in the goal is yours; a card outside it is refused `stewardship-not-covering`.
 
-## Mint a unit's card and revise the plan
+## Mint a unit's card
 
 Each unit you launch runs on a card of its own. When the goal's units all advance one issue, an
 issue names none of them, so mint a card for the unit, born part of your goal:
@@ -58,16 +58,8 @@ The card is yours, not your own work: nobody executes it until the launch that n
 session. A card born part of a goal you do not steward is your own declaration, which you then
 execute, as any session's is.
 
-Revise the plan when units come, go or change order, through the goal contract the brain uses:
-write the decision to a file (`purpose`, `selections` in order with `card`, `role` and `statement`,
-`associations`, an optional `cutoff`), then
-
-```bash
-"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/goal.py" --lease prepare plan <goal> --policy <decision unit> --decision <file>
-"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/goal.py" --lease submit <the file prepare printed>
-```
-
-A card you minted by mistake leaves the plan as `excluded`; retiring it is the brain's.
+Now reads the goal from its cards, so a unit with no card is work the owner is not told about. A
+card you minted by mistake is the brain's to retire.
 
 ## Launch by floor
 
@@ -167,8 +159,8 @@ stays the seat's.
 The foreman is the platform's judgement on a card. Within budgets it may drive,
 wake or interrupt the workers your launches started, relaunch a dead one from its checkpoint, and
 re-enqueue or lift on the goal's cards — you need not chase those yourself. It hears the signals
-it owns first, and what it cannot decide — a plan change, placement outside the card, a floor, a
-deploy — it escalates to the seat as a decision row, not to you. After `ship it` the reconciler
+it owns first, and what it cannot decide — a change of direction, placement outside the card, a
+floor, a deploy — it escalates to the seat as a decision row, not to you. After `ship it` the reconciler
 takes the goal's cards' steps as it takes any card's: your workers ready their pull requests, and
 the platform enqueues, merges and concludes from there.
 
@@ -202,6 +194,6 @@ When the goal's work is done, or you can no longer run it:
 rest --post "/goals/<goal>/steward/end" --json '{"reason": "<why, and where the goal stands>"}' --key "<new uuid>"
 ```
 
-Then tell the brain what is done, what is open and what it should judge. Launches still waiting
-under your stewardship lapse as it ends; the sessions you started keep running and report their
-own outcomes.
+Then tell the brain what is live and where to try it, what is open, and, if the goal is late, why.
+Launches still waiting under your stewardship lapse as it ends; the sessions you started keep
+running and report their own outcomes.

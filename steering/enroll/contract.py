@@ -6437,8 +6437,32 @@ if typing.TYPE_CHECKING:
         "pool_box": "typing.NotRequired[bool]",
         "pool_write_unproven": "typing.NotRequired[bool]",
         "linked_at": "str | None",
+        "proof": "typing.NotRequired[MachineProof | None]",
         "nested": "typing.NotRequired[list[str] | None]",
         "nested_omitted": "typing.NotRequired[int]",
+    })
+
+    # MachineProof is what a machine has shown it can do, read from what is already recorded and the team's
+    # whichever workspace it was for: each is absent until there is one.
+    MachineProof = typing.TypedDict("MachineProof", {
+        "task": "typing.NotRequired[MachineTaskProof | None]",
+        "review": "typing.NotRequired[MachineReviewProof | None]",
+    })
+
+    # MachineTaskProof is the first launched session of the machine that said done, when, and what it said
+    # it did. Session and What are absent when it was another workspace's.
+    MachineTaskProof = typing.TypedDict("MachineTaskProof", {
+        "at": "str",
+        "session": "typing.NotRequired[str | None]",
+        "what": "typing.NotRequired[str | None]",
+    })
+
+    # MachineReviewProof is the first review a judge on the machine returned a verdict on, and when. URL is
+    # the review on GitHub, its pull request while it is not published, and absent when it was another
+    # workspace's.
+    MachineReviewProof = typing.TypedDict("MachineReviewProof", {
+        "at": "str",
+        "url": "typing.NotRequired[str | None]",
     })
 
     # MachineState is a machine's liveness as coordination reads it from what its agent already sends
@@ -7327,6 +7351,7 @@ if typing.TYPE_CHECKING:
         "read_at": "str",
         "since": "str",
         "goals": "list[NowGoalDTO] | None",
+        "proposed": "list[NowGoalDTO] | None",
         "releases": "list[NowReleaseDTO] | None",
         "needs": "list[NeedDTO] | None",
         "running": "list[NowItemDTO] | None",
@@ -7368,7 +7393,8 @@ if typing.TYPE_CHECKING:
         "at": "str",
     })
 
-    # NowChangeDTO is one merged pull request, its title without the conventional prefix.
+    # NowChangeDTO is one merged change: a card by its name with the first of its pull requests, or a pull
+    # request no card holds by its title without the conventional prefix.
     NowChangeDTO = typing.TypedDict("NowChangeDTO", {
         "title": "str",
         "url": "str",
@@ -9886,6 +9912,7 @@ if typing.TYPE_CHECKING:
         "settings": "str",
         "hosts": "str",
         "readings": "str",
+        "now": "str",
     })
 
     # Snapshot is the workspace's state and the cursor that resumes after it, read in one transaction.

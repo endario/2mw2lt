@@ -28,8 +28,8 @@ read that says it omitted something is not the whole set.
 
 1. Honor owner holds, authorization and any freeze; urgent work takes an open eligible route.
 2. Keep useful work running: do not move it just to improve a cost, and stop at a safe turn.
-3. Among ready, authorized work, follow correctness first, card priority and the adopted plan's
-   order. A prerequisite may advance the work it unlocks; say so rather than raising its criticality.
+3. Among ready, authorized work, follow correctness first, card priority and the goals' order.
+   A prerequisite may advance the work it unlocks; say so rather than raising its criticality.
 4. Choose work that fits routes open now at its stage floor. A ladder rung is capability, not room.
 5. Take a knowledge, test, efficiency or housekeeping gap only with a concrete benefit and a bound.
 6. If nothing valuable fits, stop. If an alternative's value or authority is uncertain, leave it and

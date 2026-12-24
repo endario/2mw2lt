@@ -269,13 +269,14 @@ A prerequisite you discover while building is yours to declare the moment you kn
 you execute, with why — never a question for the brain to retype. `--source` names where the edge
 rests, a plan's document and sentence. Only the card you execute is yours to link: after a
 handoff, another session's engagement owns the mutation, and a card you no longer execute is not
-yours to edge. Your card joins the goal your brief names as `part-of <goal>`, by the goal's id; a goal you were not
-briefed on is the brain's to link, so say it in your report.
+yours to edge. Your card joins the goal your brief names as `part-of <goal>`, by the goal's id. When
+you declare a card beside one that is part of an open goal, the answer names that goal and the line
+that joins the new card: run it if the card serves the goal too. Any other goal is the brain's to
+link, so say it in your report.
 
-When your brief names a goal and a plan revision, that is context, not a fence: the plan orders
-work, it does not bind your branch or your review. Report what was done and what was discovered —
-a merge is work concluded, not proof it landed and not the goal's acceptance; `done` says what
-changed and where to see it, not a status line.
+The owner reads a goal from its cards. Report what was done and what was discovered: a merge is not
+yet live, and only the owner says a goal is done. `done` says what changed and where to see it, not a
+status line.
 
 Each script's `--help` gives its forms and examples.
 

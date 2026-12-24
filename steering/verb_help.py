@@ -265,6 +265,7 @@ TOOLS = {
     ]},
     "install": {"forms": [
         {"topic": "install", "usage": "[workspace] [invite-code] [--codex] [--team <id>] [--gh-account <login>] [--login <login>] [--door <door>] [--tracks] [--harnesses <names|none>]", "example": "install . 2MW-7KQ4-XN2D-9HTB-M3PC"},
+        {"topic": "folder", "usage": "<folder of repositories> [--with <owner>/<repo>]... [--skip <owner>/<repo>]... [--name <name>] [--charter <owner>/<repo>]", "example": "install ~/work --skip example-org/example-repo"},
         {"topic": "--harnesses", "usage": "[workspace] --harnesses <names|none>", "example": "install . --harnesses claude,zcode"},
         {"topic": "harnesses", "usage": "harnesses", "example": "install harnesses"},
         {"topic": "--tracks", "usage": "[workspace] --tracks", "example": "install . --tracks"},

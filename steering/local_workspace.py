@@ -153,21 +153,7 @@ def placed_served(root: Path) -> Path | None:
     resumed or rehomed in such a clone is told no STEERING_WORKSPACE, and its hold, enrolment and
     records still belong to the served root the agent serves, never to the clone. The configuration
     file is read, never git asked: this runs in every hook, under its budget (#3064)."""
-    if not _is_gitdir(root / ".git"):
-        return None   # a folder of repositories, or whatever else only holds a file of that name
-    try:
-        text = (root / ".git" / "config").read_text()
-    except (OSError, UnicodeDecodeError):
-        return None
-    section, served = "", ""
-    for raw in text.splitlines():
-        line = raw.strip()
-        if line.startswith("["):
-            section = line.strip("[]").strip().lower()
-            continue
-        key, eq, value = line.partition("=")
-        if eq and section == "steering" and key.strip().lower() == "served":
-            served = value.strip().strip('"')
+    served = named_served(root)
     if not served or not os.path.isabs(served) or not Path(served).is_dir():
         return None
     folder = Path(served)
@@ -178,6 +164,54 @@ def placed_served(root: Path) -> Path | None:
             return None
         _trusted_folder(folder)
     return folder
+
+
+def named_served(root: Path) -> str:
+    """The `steering.served` the checkout at `root` records, unjudged, or an empty string."""
+    if not own_checkout(root):
+        return ""   # a folder of repositories, or whatever else only holds a file of that name
+    try:
+        text = (root / ".git" / "config").read_text()
+    except (OSError, UnicodeDecodeError):
+        return ""
+    section, served = "", ""
+    for raw in text.split("\n"):
+        line = raw.strip()
+        if line.startswith("["):
+            section = line.strip("[]").strip().lower()
+            continue
+        key, eq, value = line.partition("=")
+        if eq and section == "steering" and key.strip().lower() == "served":
+            served = _config_value(value)
+    return served
+
+
+def _config_value(written: str) -> str:
+    """The value git reads from what follows a key's `=`: its quotes taken off, its escapes read, and a comment or the
+    space around it left out."""
+    value, kept, quoted, at = "", 0, False, 0
+    written = written.strip()
+    while at < len(written):
+        c = written[at]
+        if c == "\\":
+            at += 1
+            value += {"n": "\n", "t": "\t", "b": "\b"}.get(written[at:at + 1], written[at:at + 1])
+        elif c == '"':
+            quoted = not quoted
+        elif c in "#;" and not quoted:
+            break
+        else:
+            value += c
+        if quoted or not c.isspace():
+            kept = len(value)
+        at += 1
+    return value[:kept]
+
+
+def own_checkout(d: Path) -> bool:
+    """Whether `d` is a checkout whose git directory is its own `.git`: no linked worktree, and no submodule. A
+    folder's workspace is found from one alone."""
+    return _is_gitdir(d / ".git")
 
 
 def required_workspace_root(anchor: Path, timeout: float | None = LOCAL_READ_SECONDS,
@@ -216,11 +250,18 @@ def common_root(anchor: Path, timeout: float | None = None) -> Path:
         return found.root
     if found is not None:
         return found.parent
-    env = {name: value for name, value in os.environ.items() if name not in _REDIRECTIONS}
+    # A caller tells no repository from git's other failures by its words, so they are asked for untranslated.
+    env = {name: value for name, value in os.environ.items() if name not in _REDIRECTIONS} | {"LC_ALL": "C"}
     out = local_read(["git", "-C", str(anchor), "rev-parse", "--path-format=absolute", "--git-common-dir"],
                      f"the workspace lookup from {anchor}", timeout,
                      capture_output=True, text=True, check=True, env=env)
     return Path(out.stdout.strip()).parent
+
+
+def folder_root(anchor: Path, timeout: float | None = None) -> Path | None:
+    """The folder of repositories `anchor` is or lies in, outside every checkout, or None where it is git's to say."""
+    found = _common_dir(anchor, timeout)
+    return found.root if isinstance(found, Folder) else None
 
 
 # Inherited from a caller, as from git itself in a linked worktree, these answer for the caller's
@@ -302,25 +343,39 @@ class UntrustedFolder(subprocess.CalledProcessError):
 
 
 def _trusted_folder(d: Path) -> None:
-    if theirs := _others_folder(d):
+    if theirs := others_folder(d):
         raise UntrustedFolder(d, theirs)
 
 
-def _others_folder(d: Path) -> Path | None:
+def others_folder(d: Path, installed: bool = True) -> Path | None:
     """The first path another login could configure `d`'s clients through, or None. Its binding and `.env` choose
     the door credentials go to, so they and each directory holding them are this login's own, no link, and
     writable by no other, and each directory above is so or root's, as ssh asks of its own files. A sticky
-    directory above is one whose entries only their owners move."""
+    directory above is one whose entries only their owners move. Before it is `installed`, what is missing is
+    install's to make."""
+    if theirs := others_directory(d):
+        return theirs
     try:
-        for p, kind in ((d, stat.S_ISDIR), (d / ".claude", stat.S_ISDIR), (d / _BINDING, stat.S_ISREG), (d / ".env", stat.S_ISREG)):
+        for p, kind in ((d / ".claude", stat.S_ISDIR), (d / _BINDING, stat.S_ISREG), (d / ".env", stat.S_ISREG)):
             try:
                 st = os.stat(p, follow_symlinks=False)
             except FileNotFoundError:
-                if p.name == ".env":
+                if p.name == ".env" or not installed:
                     continue
                 raise
             if not kind(st.st_mode) or st.st_uid != os.geteuid() or _others_write(p, st):
                 return p
+    except OSError as e:
+        return Path(e.filename or d)
+    return None
+
+
+def others_directory(d: Path) -> Path | None:
+    """`d` or the first directory above it another login could change, or None (`others_folder`)."""
+    try:
+        st = os.stat(d, follow_symlinks=False)
+        if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.geteuid() or _others_write(d, st):
+            return d
         for p in d.parents:
             st = os.stat(p, follow_symlinks=False)
             if st.st_uid not in (0, os.geteuid()) or (not st.st_mode & stat.S_ISVTX and _others_write(p, st)):
