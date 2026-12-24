@@ -33,12 +33,15 @@ agy plugin install https://github.com/endario/2mw2lt
 zcode plugins marketplace add endario/2mw2lt && zcode plugins install 2mw2lt@2mw2lt
 ```
 
-Then open your coding tool in the repository and run `/2mw2lt:install`. It signs you in at
+Then open Claude Code, Codex or ZCode in the repository and run `/2mw2lt:install` (in ZCode,
+`/skill 2mw2lt:install`). Antigravity can join once one of them has set the repository up. It signs you in at
 [console.2mw2lt.com](https://console.2mw2lt.com) with a one-time code, creates the
 repository's workspace, admits this machine and starts the agent that serves it. If it pauses,
 choose **Connect GitHub** on your desk. Run it again at any time to resume or check.
 
 ## In a session
+
+In ZCode, put `/skill` in front and drop the slash: `/skill 2mw2lt:connect`.
 
 | | |
 | --- | --- |

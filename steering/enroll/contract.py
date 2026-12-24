@@ -7522,8 +7522,7 @@ if typing.TYPE_CHECKING:
     # WorkspaceCreateBody makes a team's workspace (#11130, stage 2 design S3): its name, a label that
     # suggests the slug its address takes; the repositories it wants, each with GitHub's id where known;
     # and home, the repository a classic workspace is made for. A body without home is a folder, and names
-    # its charter, the one of its repositories its lanes are read from; it is refused folder-unserved until
-    # the release that serves folders. The old body names only
+    # its charter, the one of its repositories its lanes are read from. The old body names only
     # repository, read as a classic create of it.
     WorkspaceCreateBody = typing.TypedDict("WorkspaceCreateBody", {
         "repository": "typing.NotRequired[str]",
@@ -7641,8 +7640,7 @@ if typing.TYPE_CHECKING:
 
     # TeamCreateBody creates the team an authorization reserved for the caller, with its first
     # workspace: the repository it serves is the workspace's name, which suggests the address it takes,
-    # `<team>/<workspace>`. One that names repositories, with a charter among them, asks for a folder, which
-    # is refused folder-unserved until the release that serves folders.
+    # `<team>/<workspace>`. One that names repositories, with a charter among them, asks for a folder.
     TeamCreateBody = typing.TypedDict("TeamCreateBody", {
         "authorization": "str",
         "team_name": "str",
