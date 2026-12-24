@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
-"""`goal.py --lease [--provider <harness> --provider-session <id>] prepare|submit …`: the seat's
-fenced goal writes (#7004). `prepare` reads the fences once, shows each beside the decision it
+"""`goal.py --lease [--provider <harness> --provider-session <id>] …`: the seat's goal writes. `open`,
+`propose` and the marks each send one event of a goal that keeps itself current, in one command.
+`prepare` and `submit` are the fenced writes of a goal made with criteria (#7004). `prepare` reads the fences once, shows each beside the decision it
 qualifies, and writes the exact body and key to a file; `submit` sends that file and nothing else.
 A stale refusal shows what moved since the read, and never refreshes a fence."""
 from __future__ import annotations
 
 import sys
 from pathlib import Path
+from urllib.parse import quote
 
 sys.path.append(str(Path(__file__).resolve().parents[1]))
 import json  # noqa: E402
+import os  # noqa: E402
 import re  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
@@ -18,7 +21,21 @@ sys.path.insert(0, str(HERE))
 import door  # noqa: E402
 from verb_help import help_requested, script_help  # noqa: E402
 
-USAGE = """usage: goal.py --lease prepare plan <goal> --policy <unit> --decision <file>
+USAGE = """usage: goal.py --lease open "<the goal, one everyday sentence>" --said "<the owner's words>" [the work] [--day <YYYY-MM-DD>] [--park <goal>]
+       goal.py --lease propose "<the goal>" [the work] [--day <YYYY-MM-DD>]
+       goal.py --lease start <goal> --said "<the owner's words>" [--day <YYYY-MM-DD>]
+       goal.py --lease park|resume|drop|done|not-yet <goal> --said "<the owner's words>"
+       goal.py --lease day <goal> <YYYY-MM-DD> --said "<the owner's words>"
+       goal.py --lease show <goal> <url> ["<what to try>"]
+       goal.py --lease reason <goal> "<why it is late, one sentence>"
+
+       The work is what the goal's day is forecast from: --issue [<owner>/<name>#]<n>, which takes the
+       unfinished cards that resolve or advance it, --card <id>, or --size S|M|L|XL where there is no
+       card yet. With none of them the refusal names cards whose names share the goal's words. A
+       goal is its id or the start of one. --zone <Area/City> is the owner's time zone, this
+       machine's unless it keeps UTC. --retry=<id> resends a write whose answer was lost.
+
+       goal.py --lease prepare plan <goal> --policy <unit> --decision <file>
        goal.py --lease prepare judge <goal> <criterion>|goal <verdict> [--evidence card:<id>|pull:<owner>/<name>#<n>]... because <why>
        goal.py --lease prepare import <goal> --source <source> --revision <revision> --rows <file>
        goal.py --lease submit <prepared file>
@@ -29,6 +46,11 @@ USAGE = """usage: goal.py --lease prepare plan <goal> --policy <unit> --decision
        selections, associations and optional cutoff, as the plan route names them; an import's --rows
        file holds its rows. prepare adds only the fences."""
 
+# The event each word writes. The seat's own are show and reason; the others quote the owner.
+MARKS = {"start": "opened", "park": "parked", "resume": "resumed", "drop": "dropped", "done": "done", "not-yet": "not-yet",
+         "day": "day", "show": "shown", "reason": "reason"}
+NAME_THE_ISSUE = "name the issue as --issue <owner>/<name>#<n>, or run this in a checkout of that repository"
+ISSUE = re.compile(r"^(?:([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+))?#?([1-9][0-9]*)$")
 # A refusal that says a fence moved: submit shows what moved and stops (#7004).
 STALE = frozenset({"goal-revision-stale", "plan-revision-stale", "plan-policy-stale", "plan-inputs-stale",
                    "goal-judgment-stale"})
@@ -59,6 +81,13 @@ def main(argv: list[str]) -> int:
         return 1
     import session_routes
     try:
+        rest, retry = door.retry_args(rest)
+        if rest[:1] in (["open"], ["propose"]):
+            return opening(held, rest[0], rest[1:], retry)
+        if rest[:1] and rest[0] in MARKS:
+            return mark(held, rest[0], rest[1:], retry)
+        if retry is not None:
+            raise ValueError("--retry resends an open, a proposal or a mark; submit a prepared file again instead")
         if rest[:1] == ["prepare"] and len(rest) >= 3:
             return prepare(held, rest[1], rest[2], rest[3:])
         if rest[:1] == ["submit"] and len(rest) == 2:
@@ -95,6 +124,143 @@ def _options(rest: list[str], names: tuple[str, ...], repeated: tuple[str, ...] 
         else:
             left.append(word)
     return found, left
+
+
+def machine_zone(environ=os.environ, localtime: str = "/etc/localtime") -> str:
+    """This machine's time zone by name, empty where it keeps UTC or none it can name: a server's clock
+    says nothing of where the owner is."""
+    zone = environ.get("TZ", "").removeprefix(":")
+    if not zone:
+        _, found, zone = os.path.realpath(localtime).partition("zoneinfo/")
+        zone = zone if found else ""
+    return zone if "/" in zone and not zone.startswith("Etc/") else ""
+
+
+def _zone(opts: dict) -> str:
+    if zone := opts.get("--zone") or machine_zone():
+        return zone
+    raise ValueError("this machine does not say where the owner is; add --zone <Area/City>, such as Asia/Singapore")
+
+
+def _issues(named: list[str], token: str) -> list[dict]:
+    import session_routes
+    found = [ISSUE.match(item) for item in named]
+    if None in found:
+        raise ValueError(f"--issue {named[found.index(None)]!r} is not [<owner>/<name>#]<n>")
+    # A bare number is the issue of the checkout this runs in, as a card's is (#11130).
+    here = session_routes.card_repo(session_routes.checkout(), NAME_THE_ISSUE, token) if any(not m[1] for m in found) else ""
+    return [{"repo": m[1] or here, "n": int(m[2])} for m in found]
+
+
+def opening(held: dict, verb: str, rest: list[str], retry: str | None) -> int:
+    opts, left = _options(rest, ("--said", "--size", "--day", "--zone", "--park"), ("--issue", "--card"))
+    if len(left) != 1:
+        raise ValueError(f"{verb} takes the goal as one quoted sentence")
+    if verb == "propose" and ("--said" in opts or "--park" in opts):
+        raise ValueError("a proposal is not the owner's word yet: leave --said and --park out")
+    try:
+        issues = _issues(opts["--issue"], held["token"])
+    except LookupError as why:
+        raise ValueError(str(why)) from None
+    body = {"title": left[0], "zone": _zone(opts), "said": opts.get("--said"), "issues": issues, "cards": opts["--card"],
+            "size": opts.get("--size"), "day": opts.get("--day"), "propose": verb == "propose",
+            "park": _standing(held["token"], opts["--park"])["id"] if "--park" in opts else None}
+    return _send(held, "/goals/open", {k: v for k, v in body.items() if v}, retry)
+
+
+def mark(held: dict, verb: str, rest: list[str], retry: str | None) -> int:
+    opts, left = _options(rest, ("--said", "--seq") + {"start": ("--day", "--zone"), "day": ("--zone",)}.get(verb, ()))
+    most = {"day": 2, "reason": 2, "show": 3}.get(verb, 1)
+    if not {"show": 2}.get(verb, most) <= len(left) <= most:
+        raise ValueError(f"{verb} is not given its words; goal.py --help shows its form")
+    if not opts.get("--seq", "1").isdecimal():
+        raise ValueError(f"--seq {opts['--seq']!r} is not a number")
+    goal = _standing(held["token"], left[0])
+    body = {"seq": int(opts["--seq"]) if "--seq" in opts else goal["standing"]["seq"], "kind": MARKS[verb], "said": opts.get("--said")}
+    if verb == "day":
+        body |= {"day": left[1], "zone": opts.get("--zone") or goal["standing"]["zone"]}
+    elif verb == "start":
+        body |= {"zone": opts.get("--zone") or goal["standing"]["zone"], "day": opts.get("--day")}
+    elif verb == "reason":
+        body |= {"note": left[1]}
+    elif verb == "show":
+        body |= {"url": left[1], "note": left[2] if len(left) > 2 else None}
+    return _send(held, f"/goals/{goal['id']}/marks", {k: v for k, v in body.items() if v}, retry)
+
+
+def _standing(token: str, named: str) -> dict:
+    """The one goal an id or the start of one names, with where it stands."""
+    import session_routes
+    found, after = [], None
+    while True:
+        page = session_routes.get("/goals" + (f"?next={quote(after)}" if after else ""), token)
+        found += [g for g in page.get("goals") or [] if g["id"].startswith(named.lower())]
+        after = page.get("next")
+        if not after:
+            break
+    if len(found) != 1:
+        raise ValueError(f"{len(found) or 'no'} goal{'s' if len(found) > 1 else ''} here start{'' if len(found) > 1 else 's'} with {named}")
+    if not found[0].get("standing"):
+        raise ValueError(f"goal {found[0]['id']} was made with criteria and has no agreed day: prepare a judgment of it instead")
+    return found[0]
+
+
+def _send(held: dict, path: str, body: dict, retry: str | None) -> int:
+    import lease as lease_mod
+    import refusal
+    import session_routes
+    key = retry or door.occurrence()
+    print(f"command id {key}", file=sys.stderr)
+    # A mark is sent again after the event it was first sent after, or it would be another mark.
+    again = f"--retry={key}" + (f" --seq {body['seq']}" if "seq" in body else "")
+    try:
+        answer = session_routes.write(path, body, session_routes._own_key("seat.goal", held["session"], key),
+                                      session_routes.SESSION_CARRIER, held["token"])
+    except session_routes.Unsent as e:
+        print(refusal.retry(str(e)))
+        print(f"if this write may have been made, resend it with {again}", file=sys.stderr)
+        return 1
+    except session_routes.Refused as e:
+        if not session_routes.settled(e):
+            print(refusal.retry(str(e)))
+            print(f"if this write may have been made, resend it with {again}", file=sys.stderr)
+        elif (said := session_routes.unrepairable(e, held["session"])) is not None:
+            print(said)
+        elif e.code in lease_mod.SEAT_LOST or e.code == "seat-required":
+            print(f"refused: this session does not hold the seat ({e.code})")
+        else:
+            print(e if refusal.titled(e) else refusal.answered("goal", e))
+            if e.code == "goal-work-unknown":
+                print("\n".join(_named(held["token"], str(e))))
+        return 1
+    print(stands(answer))
+    return 0
+
+
+def _named(token: str, refused: str) -> list[str]:
+    import session_routes
+    lines = []
+    for wire in re.findall(r"\b[0-9a-f]{24}\b", refused):
+        try:
+            lines.append(f"  --card {wire}  {session_routes.get(f'/cards/{wire}', token)['card']['name']}")
+        except (session_routes.Refused, session_routes.Unsent, KeyError):
+            lines.append(f"  --card {wire}")
+    return lines
+
+
+def stands(answer: dict) -> str:
+    """A goal's standing after a write, for the brain to read back to the owner."""
+    s = answer["standing"]
+    late = s["days"]
+    when = "on time" if late == 0 else f"{abs(late)} day{'s' if abs(late) != 1 else ''} {'late' if late > 0 else 'ahead'}"
+    first = f", first agreed {s['first_day']}" if s["first_day"] != s["day"] else ""
+    lines = [f"goal {answer['id']}: {answer['title']}", f"  {s['state']}, {s['day']} {s['zone']}{first}, {when}"]
+    lines += [f"  in another workspace: {p['card']}" for p in s["pieces"] if p.get("workspace")]
+    lines += [f"  {'live' if p.get('live_at') else 'merged' if p.get('merged_at') else 'to do'}: {p['card']} {p['name']}" for p in s["pieces"] if not p.get("workspace")]
+    if answer.get("alike"):
+        lines.append("  these may belong too; add one with: card.py --lease link <card> part-of <goal> <why>")
+        lines += [f"    {a['card']} {a['name']}" for a in answer["alike"]]
+    return "\n".join(lines)
 
 
 def _json_file(path: str, what: str):

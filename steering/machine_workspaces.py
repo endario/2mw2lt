@@ -8,6 +8,7 @@ import dataclasses
 import fcntl
 import json
 import os
+import re
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -23,12 +24,25 @@ ROOT_NESTED = "root-nested"
 
 
 @dataclass(frozen=True)
+class Member:
+    """One checkout a folder's workspace serves: its path, its repository as install read it, and that
+    repository's id on GitHub, which a rename does not change."""
+    path: Path
+    repository: str
+    id: int
+
+
+@dataclass(frozen=True)
 class Entry:
     root: Path
     door: str
     capability_file: Path | None = None
     port: int | None = None
     gh_account: str | None = None
+    # A folder's alone, None and empty for a checkout: the checkouts it serves, and the repositories it
+    # was told to leave out (stage 2 design S1; the agent's registry.Entry).
+    members: tuple[Member, ...] | None = None
+    skipped: tuple[str, ...] = ()
     # Set by `entries` alone: the other registered roots this one holds, lies inside or is under
     # another spelling.
     nested: tuple[Path, ...] = ()
@@ -55,7 +69,36 @@ def parse(text: str) -> Entry:
     name = o.get("gh_account")
     if name is not None and (not isinstance(name, str) or not name.strip()):
         raise ValueError("gh_account is a nonempty login or null")
-    return Entry(Path(root), door.rstrip("/"), Path(cap) if cap else None, port, name)
+    members, skipped = _folder(o, Path(root))
+    return Entry(Path(root), door.rstrip("/"), Path(cap) if cap else None, port, name, members, skipped)
+
+
+_OWNER_NAME = re.compile(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}")
+
+
+def _folder(o: dict, root: Path) -> tuple[tuple[Member, ...] | None, tuple[str, ...]]:
+    """A folder entry's members and skipped. A list that does not parse is no entry at all: read as a
+    checkout's, the brain there would be given the whole folder."""
+    if "members" not in o:
+        return None, ()
+    listed, skipped = o["members"], o.get("skipped")
+    skipped = [] if skipped is None else skipped
+    if not isinstance(listed, list) or not all(isinstance(m, dict) for m in listed):
+        raise ValueError("members is a list of path, repository and id")
+    if not isinstance(skipped, list) or not all(isinstance(s, str) for s in skipped):
+        raise ValueError("skipped is a list of repositories")
+    members, seen = [], set()
+    for m in listed:
+        path, repository, number = m.get("path"), m.get("repository"), m.get("id")
+        if (not isinstance(path, str) or not os.path.isabs(path) or os.path.normpath(path) != path
+                or root not in Path(path).parents):
+            raise ValueError("a member's path is absolute and inside the root")
+        if (not isinstance(repository, str) or not _OWNER_NAME.fullmatch(repository)
+                or not isinstance(number, int) or isinstance(number, bool) or number <= 0 or number in seen):
+            raise ValueError("a member names its repository as owner/name, by an id no other has")
+        seen.add(number)
+        members.append(Member(Path(path), repository, number))
+    return tuple(members), tuple(skipped)
 
 
 def entries(where: Path, log: Callable[[str], None] = print) -> dict[Path, Entry]:
@@ -182,10 +225,14 @@ def remove(where: Path, keys: Callable[[], list[str]]) -> list[str]:
 
 def _write(where: Path, authority: str, entry: Entry) -> Path:
     path = where / f"{authority}.json"
-    spool.write_atomic(path, json.dumps({
-        "root": str(entry.root), "door": entry.door,
-        "capability_file": str(entry.capability_file) if entry.capability_file else None,
-        "port": entry.port, "gh_account": entry.gh_account}, indent=1) + "\n", mode=0o600)
+    doc = {"root": str(entry.root), "door": entry.door,
+           "capability_file": str(entry.capability_file) if entry.capability_file else None,
+           "port": entry.port, "gh_account": entry.gh_account}
+    if entry.members is not None:
+        doc["members"] = [{"path": str(m.path), "repository": m.repository, "id": m.id} for m in entry.members]
+        if entry.skipped:
+            doc["skipped"] = list(entry.skipped)
+    spool.write_atomic(path, json.dumps(doc, indent=1) + "\n", mode=0o600)
     return path
 
 

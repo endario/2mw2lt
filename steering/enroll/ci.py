@@ -4,16 +4,14 @@ without the pool, `run --workflow` dispatches one of its own workflows, with the
 same `status` and `log` (documentation/ci/workspace-dispatch/runs-github-starts.md §3.6); what follows on
 parts, the merge scope and releases is the pool's.
 
-A merge to `main` runs the merge tier its paths select — the steering job and the Go parts one
-table names — and a push runs scope only, the queue's group standing for it; the whole suite is
-the full run's, and a release's tier is nearly all of it (documentation/ci/18, 31). A dispatch names its parts — shards, chunks,
+A merge to `main` runs one job of short checks and no test of the change (documentation/ci/38); the
+whole suite is the full run's, and a release's tier is nearly all of it (documentation/ci/18, 31). A dispatch names its parts — shards, chunks,
 the conformance, serve's fence on a real systemd — and never the whole suite, so `--all` and `all`
 are refused. The tests your
 change touches you spot-run where you sit (a test file, a `-run` pattern, one guard); the pool
 takes the parts too wide for that and the guards your OS cannot run. `run --merge-scope` reads
-the branch's change from `main` and dispatches what the queue's own table names of the merge tier,
-with the parts that run the changed packages' nightly tests, the browser guards whose own specs read
-the change (each alone on its shard, #13319), and the merge group's checks on the head merged onto
+the branch's change from `main` and dispatches what dispatch-scope.sh names for it: the parts that run
+the changed packages' tests, the browser guards whose own specs read the change (each alone on its shard, #13319), and the suite's checks on the head merged onto
 `main` (documentation/ci/14 §7); it is refused
 on a head without a passed 2mw2lt/review. Once per passed head,
 after `ship it` and never per round, the session dispatches the named parts that hold the
@@ -61,9 +59,6 @@ from local_workspace import (CheckoutUnnamed, LocalReadTimeout, checkout_reposit
 from verb_help import error, help_requested, script_help  # noqa: E402
 
 WORKFLOW = "steering.yml"
-# The merge tier's parts, as merge-scope.sh names them (documentation/ci/18 §6) and the merge
-# chunk runs: the vocabulary a --merge-scope dispatch may carry as its `parts` input.
-MERGE_PARTS = ("httpapi", "coordination", "credentialscan", "machine", "console", "scripts")
 # A failed job's annotations name the guards that failed; GitHub's own line on a failed step names none.
 EXIT_LINE = "Process completed with exit code"
 # A workflow's file name, and an input's name as GitHub takes one.
@@ -120,9 +115,9 @@ def on_boxes(picked: dict) -> tuple[dict, list[str]]:
     more memory than a box has (#12591), and neither go chunk, which it runs past a guard's
     bound (BOX_SLOW_CHUNKS). Every other part goes to the boxes, whose set carries
     ci-box and no host runner does, so none of its jobs takes a runner the release waits for
-    (documentation/ci/14 §5), and the release leaves such a run alone. Serve's fence is the hosted
-    runner's and goes as it was asked; its pair and the Relay contract's jobs take 2mw2lt-4c-8g-own, the
-    rung a release's parts wait for, so they join the held."""
+    (documentation/ci/14 §5), and the release leaves such a run alone. Serve on a
+    real systemd and the Relay contract take 2mw2lt-4c-8g-own, the rung a release's parts wait for, so
+    they join the held."""
     kept, held = dict(picked), []
     asked = [n for n in picked.get("shards", "").split(",") if n]
     if "mac" in asked:
@@ -137,7 +132,8 @@ def on_boxes(picked: dict) -> tuple[dict, list[str]]:
         kept["conformance"] = "false"
         held.append("the conformance")
     if picked.get("systemd") == "true":
-        held.append("serve's pair")  # the workflow leaves it out of a run on the boxes
+        kept.pop("systemd")
+        held.append("serve on a real systemd")
     if picked.get("relay") == "true":
         kept.pop("relay", None)
         held.append("the Relay contract")
@@ -200,9 +196,7 @@ def known_parts(root: Path) -> tuple[list[str], list[str]]:
     p = subprocess.run(["bash", str(root / ".github/scripts/coordination-chunk.sh"), "--list"],
                        capture_output=True, text=True, timeout=30)
     chunks = p.stdout.split() if p.returncode == 0 else []
-    # The merge tier is a shard and a chunk a run may name, which `all` never holds (documentation/ci/18);
-    # a workflow from before it refuses the name itself.
-    return shards + ["merge"] * bool(shards), chunks + ["merge"] * bool(chunks)
+    return shards, chunks
 
 
 def pushed_head(here: Path, on: str) -> str:
@@ -325,16 +319,17 @@ def scoped(script: Path, here: Path, at: str) -> subprocess.CompletedProcess:
 
 
 def dispatch_scope(here: Path, at: str) -> tuple[list[str], list[str], bool, list[str], list[str], str, bool]:
-    """The shards, chunks and conformance that run the nightly tests of the packages this head
-    touches, which the merge tier skips: dispatch-scope.sh (documentation/ci/14 §7). Beside them, the
+    """The shards, chunks and conformance that run the tests of the packages this head
+    touches: dispatch-scope.sh (documentation/ci/14 §7). Beside them, the
     browser guards the change can break, as `shard|label` (each runs alone on its shard), and the
     console paths no browser guard reads as its own, which it cannot judge, with the shards those guards
     stand on (#13319); and whether the change reads what the Relay contract's jobs read, the visual
     surfaces' tests only the nightly ran, which the dispatch then runs inside itself (documentation/ci/18
-    §5, #13378). A checkout from before it owes none."""
+    §5, #13378). Raises ValueError with the refusal's words; a change none of them reads names nothing,
+    and its checks run alone."""
     script = here / ".github/scripts/dispatch-scope.sh"
     if not script.is_file():
-        return [], [], False, [], [], "", False
+        raise ValueError("this checkout has no .github/scripts/dispatch-scope.sh, which names what --merge-scope runs")
     said: dict[str, str] = {}
     guards: list[str] = []
     unread: list[str] = []
@@ -353,33 +348,6 @@ def dispatch_scope(here: Path, at: str) -> tuple[list[str], list[str], bool, lis
         raise ValueError("dispatch-scope.sh answered without its shards, chunks and conformance")
     return ([n for n in said["shards"].split(",") if n], [n for n in said["chunks"].split(",") if n],
             said["conformance"] == "true", guards, unread, drawn, said.get("relay") == "true")
-
-
-def merge_scope(here: Path, at: str) -> tuple[bool, str]:
-    """What the merge tier runs for this head's change from `main`, as the queue's own group will
-    read it: merge-scope.sh, the one table a merge group reads (documentation/ci/18 §6), run here
-    on the same checkout over the branch's diff from its merge-base with `origin/main`. Raises
-    ValueError with the refusal's words; a scope that names nothing is (False, "") — a change the
-    suite never reads, which the queue's group answers with the checks alone."""
-    script = here / ".github/scripts/merge-scope.sh"
-    if not script.is_file():
-        raise ValueError("this checkout has no .github/scripts/merge-scope.sh; --merge-scope needs the merge tier's own table")
-    p = scoped(script, here, at)
-    steering = parts = None
-    for line in p.stdout.splitlines():
-        if line.startswith("steering="):
-            flag = line.partition("=")[2]
-            if flag not in ("true", "false"):
-                raise ValueError(f"merge-scope.sh answered steering={flag}, not true or false")
-            steering = flag == "true"
-        elif line.startswith("parts="):
-            parts = line.partition("=")[2].split()
-    if steering is None or parts is None:
-        raise ValueError("merge-scope.sh answered without its steering flag and parts")
-    unknown = [name for name in parts if name not in MERGE_PARTS]
-    if unknown:
-        raise ValueError(f"merge-scope.sh named no part of the merge tier: {', '.join(unknown)}")
-    return steering, " ".join(parts)
 
 
 def takes(here: Path, at: str, *names: str) -> bool:
@@ -470,9 +438,9 @@ def parse_run(argv: list[str]) -> dict | str:
     """`run`'s flags as the dispatch's inputs, or why they are malformed. A list is names
     separated by commas or `none`; the whole suite — `--all`, or `all` among the names — is the
     nightly's and a release's, never a dispatch's, whose parts it names (documentation/ci/14).
-    `--merge-scope` takes no other part flag: it asks the merge tier's own table what the change
-    reads, and the dispatch is whatever that names. `--systemd` runs serve's fence on a real systemd
-    on GitHub's hosted runner, and its pair on our CI hosts (documentation/ci/29).
+    `--merge-scope` takes no other part flag: it asks dispatch-scope.sh what the change
+    reads, and the dispatch is whatever that names. `--systemd` runs serve's fence and its pair on a
+    real systemd, on our CI hosts (documentation/ci/29).
     `--workflow` names a workflow file of the repository's own, and each `--input` one of its inputs."""
     SCOPE_ONLY = "--merge-scope names its own parts: give it no other part flag"
     OWN_ONLY = "--workflow runs a workflow of the repository's own: beside it goes only --input <name>=<value>"
@@ -530,7 +498,7 @@ def parse_run(argv: list[str]) -> dict | str:
     return picked
 
 
-def dispatch_inputs(picked: dict, at: str, session: str, known: tuple[list[str], list[str]], merge_parts: str) -> tuple[dict, list[str]]:
+def dispatch_inputs(picked: dict, at: str, session: str, known: tuple[list[str], list[str]]) -> tuple[dict, list[str]]:
     """The workflow's inputs for a dispatch's parts, and the parts its answer names: an omitted part is
     none. A shard or chunk this checkout's workflow does not know raises ValueError saying so."""
     inputs, named = {"head": at, "session": session}, []
@@ -540,8 +508,6 @@ def dispatch_inputs(picked: dict, at: str, session: str, known: tuple[list[str],
         if unknown:
             raise ValueError(f"no such {part[:-1]}: {', '.join(unknown)}; this checkout's are {', '.join(names)}")
         inputs[part], named = asked, named + [f"{part} {asked}"]
-    if merge_parts:
-        inputs["parts"], named = merge_parts, named + [f"parts {merge_parts}"]
     inputs["conformance"] = "true" if picked.get("conformance") == "true" else "false"
     if picked.get("conformance") == "true":
         named.append("conformance")
@@ -694,21 +660,17 @@ def run(ws: Path, here: Path, repo: str, session: str, flags, picked: dict, retr
             # Its inputs by name alone: a value is the caller's, and this line is printed and kept.
             named = [own + (f" with {', '.join(inputs)}" if inputs else "")]
         else:
-            merge_parts = ""
             if picked.get("merge_scope"):
                 if on == "main":
                     print("the merge scope is a branch's change from main; this checkout is on main", file=sys.stderr)
                     return 1
                 try:
-                    steering, merge_parts = merge_scope(here, at)
                     shards_owed, chunks_owed, conformance, guards, unread, stand, relay = dispatch_scope(here, at)
                 except ValueError as why:
                     print(str(why), file=sys.stderr)
                     return 1
-                shards_owed = ["merge"] * steering + shards_owed
-                chunks_owed = ["merge"] * bool(merge_parts) + chunks_owed
-                # A merge group runs the checks on every entry, so the merge scope does too (#12665), and a
-                # branch that cannot is told so rather than passed without them.
+                # The merge scope runs the suite's checks too (#12665), and a branch that cannot is told so
+                # rather than passed without them.
                 if not takes_checks(here, at):
                     print(f"not dispatched: {at[:12]}'s {WORKFLOW} predates the checks a merge scope runs: merge "
                           "origin/main into the branch, push, carry the pass to that head, then dispatch", file=sys.stderr)
@@ -743,7 +705,7 @@ def run(ws: Path, here: Path, repo: str, session: str, flags, picked: dict, retr
                           file=sys.stderr)
             shards, chunks = known_parts(here)
             try:
-                inputs, named = dispatch_inputs(picked, at, session, (shards, chunks), merge_parts)
+                inputs, named = dispatch_inputs(picked, at, session, (shards, chunks))
             except ValueError as why:
                 print(str(why), file=sys.stderr)
                 return 1
@@ -777,7 +739,7 @@ def run(ws: Path, here: Path, repo: str, session: str, flags, picked: dict, retr
                           f"when it ends: {where}", file=sys.stderr)
                     return 1
                 picked, waiting = on_boxes(picked)
-                inputs, named = dispatch_inputs(picked, at, session, (shards, chunks), merge_parts)
+                inputs, named = dispatch_inputs(picked, at, session, (shards, chunks))
                 if nothing_to_run(picked):
                     print(f"not dispatched: release {release['id']} is running, and a release's jobs go first "
                           f"(documentation/ci/14 §5); {waits_for_release(waiting)}: {where}", file=sys.stderr)

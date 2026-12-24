@@ -468,7 +468,7 @@ export type SeatCall = { client: 'say'; stdin: string } | { client: 'reply'; std
 // `max` is the bound the door's own validation holds the field to, told here in characters so a
 // call over it is refused at the tool, naming the field the model wrote, never the wire name
 // Go's body gives it (#9362); `maxBytes` is the same for a door that bounds the field's UTF-8 bytes.
-type Field = { type: 'string' | 'integer' | 'boolean' | 'array'; description: string; word?: boolean; lines?: boolean; enum?: string[]; max?: number; maxBytes?: number }
+type Field = { type: 'string' | 'integer' | 'boolean' | 'array'; description: string; word?: boolean; lines?: boolean; encode?: 'verbatim' | 'labels'; enum?: string[]; max?: number; maxBytes?: number }
 
 // Every tool is data in tools.ts (#12043), which the Codex plugin's frames server reads too, so a
 // call is built and refused by reading it rather than by code of its own. A condition is a field's
@@ -562,6 +562,7 @@ const schemaOf = (t: { fields: Record<string, Field>; required: string[] }) => (
 // a tab pass.
 const CONTROL = /[\u0000-\u001f\u007f]/
 const CONTROL_BUT_LINES = /[\u0000-\u0008\u000b-\u001f\u007f]/
+const CONTROL_UNENCODABLE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/
 // Half a UTF-16 pair, which a JSON string can carry and no UTF-8 can.
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/
 function judge(name: string, t: Fields, args: Args): true | { refused: string } {
@@ -574,7 +575,8 @@ function judge(name: string, t: Fields, args: Args): true | { refused: string } 
     for (const x of values) {
       const s = String(x)
       if (LONE_SURROGATE.test(s)) return { refused: `${k} is not well-formed text` }
-      if (f.lines ? CONTROL_BUT_LINES.test(s) : CONTROL.test(s)) return { refused: f.lines ? `${k} carries a control character other than a newline or a tab` : `${k} carries a control character or a newline` }
+      if (f.encode && CONTROL_UNENCODABLE.test(s)) return { refused: `${k} carries a control character other than a newline, a tab or a carriage return` }
+      if (!f.encode && (f.lines ? CONTROL_BUT_LINES : CONTROL).test(s)) return { refused: f.lines ? `${k} carries a control character other than a newline or a tab` : `${k} carries a control character or a newline` }
       if ((f.word || f.type === 'array') && (/\s/.test(s) || s === '')) return { refused: `${k} is one word` }
       if (f.max && [...s].length > f.max) return { refused: `${k} is at most ${f.max} characters` }
       if (f.maxBytes && utf8.encode(s).length > f.maxBytes) return { refused: `${k} is at most ${f.maxBytes} bytes` }
@@ -589,13 +591,27 @@ function judge(name: string, t: Fields, args: Args): true | { refused: string } 
   return true
 }
 
+// A field pasted into the middle of a sentence, percent-encoded as lease.py decodes it: its line
+// breaks, tabs and the spaces `because` touches, and for a verbatim one its own % and end spaces too.
+const broken = (s: string) => s.replace(/\r/g, '%0D').replace(/\n/g, '%0A').replace(/\t/g, '%09').replace(/ (?=because)|(?<=because) /g, '%20')
+function encoded(s: string, how: 'verbatim' | 'labels'): string {
+  if (how === 'verbatim') return broken(s.replace(/%/g, '%25')).replace(/^ +| +$/g, m => '%20'.repeat(m.length))
+  // Each label apart, its % standing since its writer encodes the separators; no space stands before
+  // one that opens with `because`, where the sentence would end the labels.
+  return s.split(';').map(l => broken(l.trim())).map((l, i) => i === 0 ? l : (l.startsWith('because') ? ';' : '; ') + l).join('')
+}
+
 export function seatCall(name: string, args: Args): SeatCall | { refused: string } {
   const t = SEAT_TOOLS[name]
   if (!t) return { refused: `no seat tool ${name}` }
   const j = judge(name, t, args)
   if (j !== true) return j
   const c = t.call
-  return c.client === 'say' ? { client: 'say', stdin: pieces(c.line, args).join('') }
+  const sent = () => Object.fromEntries(Object.entries(args).map(([k, v]) => {
+    const how = t.fields[k]?.encode
+    return [k, how ? encoded(String(v), how) : v]
+  })) as Args
+  return c.client === 'say' ? { client: 'say', stdin: pieces(c.line, sent()).join('') }
     : c.client === 'reply' ? { client: 'reply', stdin: JSON.stringify(filled(c.json, args, t.fields)) }
     : { client: 'card', argv: pieces(c.argv, args) }
 }

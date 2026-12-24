@@ -16,6 +16,7 @@ TABLE = ROOT / "hooks" / "mod" / "tools.ts"
 _DECLARED = re.compile(r"^export const TOOLS\b[^=\n]*= ", re.M)
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 _CONTROL_BUT_LINES = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+_CONTROL_UNENCODABLE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 # Half a UTF-16 pair, which a JSON string can carry and no UTF-8 can: the client's own stdin would fail on it.
 _LONE_SURROGATE = re.compile(r"[\ud800-\udfff]")
 
@@ -142,7 +143,9 @@ def judge(name: str, t: dict, a: dict) -> str | None:
             s = text_of(x)
             if _LONE_SURROGATE.search(s):
                 return f"{k} is not well-formed text"
-            if (_CONTROL_BUT_LINES if f.get("lines") else _CONTROL).search(s):
+            if f.get("encode") and _CONTROL_UNENCODABLE.search(s):
+                return f"{k} carries a control character other than a newline, a tab or a carriage return"
+            if not f.get("encode") and (_CONTROL_BUT_LINES if f.get("lines") else _CONTROL).search(s):
                 return (f"{k} carries a control character other than a newline or a tab" if f.get("lines")
                         else f"{k} carries a control character or a newline")
             if (f.get("word") or f["type"] == "array") and (re.search(r"\s", s) or s == ""):
@@ -160,6 +163,17 @@ def judge(name: str, t: dict, a: dict) -> str | None:
                 and ("forbid" not in r or carries(r["forbid"], a)):
             return r["refused"]
     return None
+
+
+def encoded(s: str, how: str) -> str:
+    """frames.ts's `encoded`: a field pasted into a sentence, as lease.py decodes it."""
+    def broken(t: str) -> str:
+        return re.sub(r" (?=because)|(?<=because) ", "%20", t.replace("\r", "%0D").replace("\n", "%0A").replace("\t", "%09"))
+
+    if how == "verbatim":
+        return re.sub(r"^ +| +\Z", lambda m: "%20" * len(m[0]), broken(s.replace("%", "%25")))
+    first, *rest = [broken(label.strip()) for label in s.split(";")]
+    return first + "".join((";" if label.startswith("because") else "; ") + label for label in rest)
 
 
 def schema(t: dict) -> dict:
@@ -182,7 +196,8 @@ def seat_call(tools: dict, name: str, a: dict) -> dict:
         return {"refused": why}
     c = t["call"]
     if c["client"] == "say":
-        return {"client": "say", "stdin": "".join(pieces(c["line"], a))}
+        sent = {k: encoded(text_of(v), how) if (how := t["fields"][k].get("encode")) else v for k, v in a.items()}
+        return {"client": "say", "stdin": "".join(pieces(c["line"], sent))}
     if c["client"] == "reply":
         return {"client": "reply", "stdin": _json(filled(c["json"], a, t["fields"]))}
     return {"client": "card", "argv": pieces(c["argv"], a)}

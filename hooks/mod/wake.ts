@@ -12,8 +12,9 @@ export const MARKER = 'hooks/wake/2mw2lt-frames'
 // mods.json's `rewakeSummary`: the whole line a surface draws for the wake.
 export const SUMMARY = '2mw2lt · frames'
 
-// How long a wake may take to arrive before the pointer is submitted as a prompt instead.
-export const ARRIVES_MS = 5000
+// How long a wake may take to arrive before the pointer is submitted as a prompt instead, which draws a
+// row. The engine has held a queued wake for 17 s, so only a lost one should reach this.
+export const ARRIVES_MS = 60_000
 
 // The wake as the engine words it, whatever stands before the pointer on its line. A background
 // task's notification opens with its <task-id> and never matches.

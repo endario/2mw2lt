@@ -2,8 +2,9 @@
 
 An entrypoint that can reach code needing a newer Python calls `require()` before importing
 anything else, and a script a harness's hook runs calls `hook()` the same way — saying whether its
-event reads an exit 2 as blocking — so a stock macOS `python3` (3.9), or one whose `ssl` cannot
-load, gets a sentence rather than a traceback; one that cannot reach it does not call it
+event reads an exit 2 as blocking — so a stock macOS `python3` (3.9) is left for a newer one the
+machine has, and where there is none, or one's `ssl` cannot load, a sentence is said rather than a
+traceback; one that cannot reach it does not call it
 (python_floor_test.py). It must itself parse and run on the oldest Python a person may have.
 """
 from __future__ import annotations
@@ -113,17 +114,33 @@ def _sentence(found: tuple) -> str:
             "Install a newer one (`brew install python` on macOS) and run it again.")
 
 
+def installed() -> str | None:
+    """The agent's bundled interpreter a script can re-run under, the newest, or None. It is taken as
+    `STEERING_PYTHON` is, unasked: asking costs seconds a hook may not have, and install and connect
+    ask it (`on_path`). No name on PATH is searched for: a stale shim can exit 0, passing a guard's
+    call unread."""
+    import glob
+    import os
+    found = []
+    for exe in glob.glob(os.path.expanduser("~/.local/share/2mw2lt-agent/python/cpython-*/bin/python3")):
+        parts = exe.split("/cpython-")[-1].split("-")[0].split(".")
+        if all(p.isdigit() for p in parts) and tuple(map(int, parts)) >= NEEDS and os.path.isfile(exe) and os.access(exe, os.X_OK):
+            found.append((tuple(map(int, parts)), exe))
+    return max(found)[1] if found else None
+
+
 def reexec() -> None:
-    """Re-run the calling script under the interpreter `STEERING_PYTHON` names when this one is
-    under the floor. That is what lets a bare `python3` command form still work on a machine whose
+    """Re-run the calling script, when this interpreter is under the floor, under the one
+    `STEERING_PYTHON` names, or where it names none, the agent's own (`installed`). That is what lets a bare `python3` command form still work on a machine whose
     PATH python3 is macOS's 3.9 (#10540): the agent's export survives the login shell the PATH
     reorder happens in. A form that is not a file on argv — `-c`, `-m`, a REPL — is left to the
     refusal, and a variable that names this same interpreter or nothing executable is treated as
-    absent, which ends the chain at this refusal rather than looping it."""
+    absent, which ends the chain at this refusal rather than looping it: a variable that names one
+    is never overridden by a search."""
     import os
     if tuple(sys.version_info[:2]) >= NEEDS:
         return
-    target = os.environ.get(ENV)
+    target = os.environ.get(ENV) or installed()
     if not target or not os.access(target, os.X_OK):
         return
     if not sys.argv or sys.argv[0] in ("", "-c", "-m"):
@@ -171,23 +188,32 @@ def hook(*, blocking: bool, found=None) -> None:
 
 
 def on_path() -> tuple[tuple[int, ...] | None, str]:
-    """The interpreter a hook command resolves — `STEERING_PYTHON` where the environment names
-    one, else the `python3` PATH resolves (#10540): (its version, its path), or (None, why it
-    could not be asked). Install and connect check this interpreter rather than the one running
-    them (#9888)."""
+    """The interpreter a hook's script ends up under — `STEERING_PYTHON` where the environment names
+    one, else the `python3` PATH resolves (#10540), or where that is under the floor the one the
+    script re-runs itself under: (its version, its path), or (None, why it could not be asked).
+    Install and connect check this interpreter rather than the one running them (#9888)."""
     import os
     import shutil
+    named = os.environ.get(ENV)
+    exe = named or shutil.which("python3")
+    answer = _version(exe) if exe else (None, f"{ENV} names no interpreter and PATH names no python3")
+    # Only a python3 that runs and is old reaches the re-run: with none, or a broken one, a hook never starts.
+    if not named and answer[0] is not None and answer[0][:2] < NEEDS:
+        if other := installed():
+            return _version(other, imports="sys, ssl")
+    return answer
+
+
+def _version(exe: str, imports: str = "sys") -> tuple[tuple[int, ...] | None, str]:
     import subprocess
-    exe = os.environ.get(ENV) or shutil.which("python3")
-    if not exe:
-        return None, f"{ENV} names no interpreter and PATH names no python3"
     try:
-        run = subprocess.run([exe, "-c", "import sys; print('%d.%d.%d' % sys.version_info[:3])"],
+        run = subprocess.run([exe, "-c", f"import {imports}; print('%d.%d.%d' % sys.version_info[:3])"],
                              capture_output=True, text=True, timeout=10)
     except (OSError, subprocess.SubprocessError) as e:
         return None, f"{exe} would not say its version ({e})"
     if run.returncode != 0:
-        return None, f"{exe} exited {run.returncode} when asked its version"
+        said = run.stderr.strip().splitlines()
+        return None, f"{exe} exited {run.returncode} when asked its version" + (f": {said[-1][:200]}" if said else "")
     try:
         return tuple(int(part) for part in run.stdout.strip().split(".")), exe
     except ValueError:

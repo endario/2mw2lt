@@ -44,7 +44,7 @@ if typing.TYPE_CHECKING:
     })
 
     # WorkspaceRepositoryDTO is one repository a workspace wants: the want's own id, which releases it;
-    # the repository by name and by GitHub's id once known; and whether a live source reads it.
+    # the repository by name and by GitHub's id once known; and whether the App can read it now.
     WorkspaceRepositoryDTO = typing.TypedDict("WorkspaceRepositoryDTO", {
         "id": "str",
         "repository": "str",
@@ -1823,11 +1823,13 @@ if typing.TYPE_CHECKING:
     })
 
     # ReadingTokens is the tokens a reading counts: its call's whole input, and the parts of it read
-    # from and written to the prompt cache.
+    # from and written to the prompt cache. CacheSeconds is the lifetime the harness's record gave what
+    # the call wrote, absent where it wrote nothing or its record states none.
     ReadingTokens = typing.TypedDict("ReadingTokens", {
         "input": "int | None",
         "cache_read": "typing.NotRequired[int | None]",
         "cache_creation": "typing.NotRequired[int | None]",
+        "cache_seconds": "typing.NotRequired[int | None]",
     })
 
     # AgentReadingAnswer says whether the reading was recorded. CommandsWanted is that the reading's
@@ -2186,6 +2188,7 @@ if typing.TYPE_CHECKING:
         "brief": "GateBrief",
         "timeout": "int",
         "deadline_at": "typing.NotRequired[str]",
+        "stall": "typing.NotRequired[int]",
     })
 
     # StreamGateStop asks the machine to stop the gate run it holds under ID and Run, whose commission
@@ -4673,6 +4676,7 @@ if typing.TYPE_CHECKING:
         "policy_version": "int",
         "policy_digest": "str",
         "timeout": "int",
+        "stall": "typing.NotRequired[int]",
         "brief": "GateBrief",
     })
 
@@ -4876,6 +4880,22 @@ if typing.TYPE_CHECKING:
     GateFloorAnswer = typing.TypedDict("GateFloorAnswer", {
         "series": "str",
         "reach": "str",
+        "replayed": "bool",
+        "position": "int",
+    })
+
+    # GateAimBody aims a review series' next round at a machine, the seat's act alone, saying why: the
+    # series by its pull request, the machine by the name a launch gives one (go-machine-proof-design.md).
+    GateAimBody = typing.TypedDict("GateAimBody", {
+        "repo": "str",
+        "pr": "int",
+        "machine_name": "str",
+        "why": "str",
+    })
+
+    # GateAimAnswer answers an aim: the series, whose next commission takes it.
+    GateAimAnswer = typing.TypedDict("GateAimAnswer", {
+        "series": "str",
         "replayed": "bool",
         "position": "int",
     })
@@ -5396,7 +5416,9 @@ if typing.TYPE_CHECKING:
         "floor": "typing.NotRequired[GateFloor | None]",
         "result": "GateResult | None",
         "attempts": "list[GateAttempt] | None",
+        "turn": "typing.NotRequired[str]",
         "lever": "typing.NotRequired[str]",
+        "aimed": "typing.NotRequired[str]",
     })
 
     # GateAttempt is one judge the commission was offered to: who and where, its run, the persona it
@@ -7298,6 +7320,100 @@ if typing.TYPE_CHECKING:
         "status": "str",
     })
 
+    # Now answers GET /now: what happened, what is happening and what comes next in a workspace, from the
+    # platform's own records, composed in one read (#8674). An expected time stands only where past runs
+    # give one.
+    Now = typing.TypedDict("Now", {
+        "read_at": "str",
+        "since": "str",
+        "goals": "list[NowGoalDTO] | None",
+        "releases": "list[NowReleaseDTO] | None",
+        "needs": "list[NeedDTO] | None",
+        "running": "list[NowItemDTO] | None",
+        "coming": "list[NowItemDTO] | None",
+        "done": "list[NowItemDTO] | None",
+    })
+
+    # NowGoalDTO is an open goal: when it is due, how many of its criteria are judged met, and where it stands, absent
+    # for one made before goals had events.
+    NowGoalDTO = typing.TypedDict("NowGoalDTO", {
+        "id": "str",
+        "title": "str",
+        "due": "str",
+        "criteria": "int",
+        "met": "int",
+        "standing": "typing.NotRequired[GoalStandingDTO | None]",
+    })
+
+    # NowReleaseDTO is a release an environment serves, or the one a repository releases next. Stage is
+    # `live`; `releasing` or `deploying` while a run or a deploy carries it; `waiting` while merged changes
+    # wait for one; or `failed`, with Reason.
+    NowReleaseDTO = typing.TypedDict("NowReleaseDTO", {
+        "key": "str",
+        "repository": "str",
+        "version": "typing.NotRequired[str]",
+        "url": "typing.NotRequired[str]",
+        "stage": "str",
+        "reason": "typing.NotRequired[str]",
+        "environments": "list[NowEnvironmentDTO] | None",
+        "expected_at": "typing.NotRequired[str | None]",
+        "checks_done": "typing.NotRequired[int | None]",
+        "checks_total": "typing.NotRequired[int | None]",
+        "changes": "list[NowChangeDTO] | None",
+        "more": "typing.NotRequired[int]",
+    })
+
+    NowEnvironmentDTO = typing.TypedDict("NowEnvironmentDTO", {
+        "name": "str",
+        "at": "str",
+    })
+
+    # NowChangeDTO is one merged pull request, its title without the conventional prefix.
+    NowChangeDTO = typing.TypedDict("NowChangeDTO", {
+        "title": "str",
+        "url": "str",
+    })
+
+    # NowItemDTO is one thing on Now, in one of its parts. Key names the thing and not its state, so a card
+    # keeps its key from Next to Done: `card:<wire id>`; `pull:<repo>#<n>` for a pull request no card
+    # holds; `timer:<id>`; `release:<repo>` for the release not yet published, `release:<repo>@<tag>` once
+    # it is, and `release:<repo>/run/<run>` for a run that ended without one.
+    NowItemDTO = typing.TypedDict("NowItemDTO", {
+        "key": "str",
+        "kind": "str",
+        "title": "str",
+        "change": "typing.NotRequired[str]",
+        "stage": "str",
+        "step": "str",
+        "then": "typing.NotRequired[str]",
+        "waits": "typing.NotRequired[str]",
+        "started_at": "typing.NotRequired[str | None]",
+        "moved_at": "typing.NotRequired[str | None]",
+        "expected_at": "typing.NotRequired[str | None]",
+        "usual": "typing.NotRequired[NowUsualDTO | None]",
+        "usual_end_at": "typing.NotRequired[str | None]",
+        "late": "typing.NotRequired[str]",
+        "late_at": "typing.NotRequired[str | None]",
+        "stuck": "typing.NotRequired[bool]",
+        "asked": "typing.NotRequired[bool]",
+        "major": "typing.NotRequired[bool]",
+        "goals": "typing.NotRequired[list[str] | None]",
+        "detail": "typing.NotRequired[str]",
+        "at": "typing.NotRequired[str | None]",
+        "url": "typing.NotRequired[str]",
+        "repository": "typing.NotRequired[str]",
+        "number": "typing.NotRequired[int]",
+        "card": "typing.NotRequired[str]",
+        "session": "typing.NotRequired[str]",
+    })
+
+    # NowUsualDTO is what a step usually takes, over the finished runs of it the platform recorded.
+    NowUsualDTO = typing.TypedDict("NowUsualDTO", {
+        "median_seconds": "int",
+        "p90_seconds": "int",
+        "runs": "int",
+    })
+
     # ObservationBatchBody is POST /{team}/{workspace}/steering/observe/batch: one to sixteen of a session's
     # spooled observations of one incarnation that names its runtime, oldest first, each the body of the
     # single observe route (#11575).
@@ -7348,11 +7464,15 @@ if typing.TYPE_CHECKING:
 
     # InstallationClaimBody connects GitHub for a team: the code GitHub handed back when its owner
     # authorized the App, and the repository whose installation the owner administers. Verifier is
-    # the PKCE verifier when the authorization carried a challenge.
+    # the PKCE verifier when the authorization carried a challenge. A folder's claim names its workspace and
+    # a GitHub account in place of a repository: it takes the account's installation where that holds any
+    # of the workspace's repositories, whichever the person left out of it.
     InstallationClaimBody = typing.TypedDict("InstallationClaimBody", {
         "code": "str",
         "verifier": "typing.NotRequired[str]",
-        "repository": "str",
+        "repository": "typing.NotRequired[str]",
+        "workspace": "typing.NotRequired[str]",
+        "account": "typing.NotRequired[str]",
     })
 
     # InstallationClaimAnswer is the team's hold on the installation: newly "claimed", or already the
@@ -7375,14 +7495,16 @@ if typing.TYPE_CHECKING:
 
     # WorkspaceCreateBody makes a team's workspace (#11130, stage 2 design S3): its name, a label that
     # suggests the slug its address takes; the repositories it wants, each with GitHub's id where known;
-    # and home, the repository a classic workspace is made for. A body without home is a folder, refused
-    # folder-unserved until the release that serves folders. The old body names only repository, read
-    # as a classic create of it.
+    # and home, the repository a classic workspace is made for. A body without home is a folder, and names
+    # its charter, the one of its repositories its lanes are read from; it is refused folder-unserved until
+    # the release that serves folders. The old body names only
+    # repository, read as a classic create of it.
     WorkspaceCreateBody = typing.TypedDict("WorkspaceCreateBody", {
         "repository": "typing.NotRequired[str]",
         "name": "typing.NotRequired[str]",
         "repositories": "typing.NotRequired[list[WorkspaceRepositoryBody] | None]",
         "home": "typing.NotRequired[str]",
+        "charter": "typing.NotRequired[str]",
     })
 
     # RepositoriesBody wants more repositories for a workspace, the owner's or the seat's (#11130, stage 2
@@ -7492,12 +7614,15 @@ if typing.TYPE_CHECKING:
     })
 
     # TeamCreateBody creates the team an authorization reserved for the caller, with its first
-    # workspace: the repository it serves is the workspace's name. Each takes the address its name
-    # suggests, `<team>/<workspace>`.
+    # workspace: the repository it serves is the workspace's name, which suggests the address it takes,
+    # `<team>/<workspace>`. One that names repositories, with a charter among them, asks for a folder, which
+    # is refused folder-unserved until the release that serves folders.
     TeamCreateBody = typing.TypedDict("TeamCreateBody", {
         "authorization": "str",
         "team_name": "str",
         "workspace_name": "str",
+        "repositories": "typing.NotRequired[list[WorkspaceRepositoryBody] | None]",
+        "charter": "typing.NotRequired[str]",
     })
 
     # TeamCreateAnswer is the new team, of which the caller is the owner, and its first workspace.
@@ -7529,6 +7654,7 @@ if typing.TYPE_CHECKING:
         "id": "str",
         "repository": "str",
         "repository_id": "typing.NotRequired[int]",
+        "charter": "typing.NotRequired[bool]",
         "state": "str",
         "installation_id": "typing.NotRequired[int]",
         "why": "typing.NotRequired[str]",
@@ -9161,8 +9287,7 @@ if typing.TYPE_CHECKING:
     })
 
     # SessionStanding is a session's standing as Go reads it (doc 189 §1), so the Fleet draws it rather
-    # than deriving its own. It is nil for the seat's holder, and for a session never read that is
-    # neither kept nor yet stale. Activity is working, waiting, limited, concluded, idle or dialog — a dialog
+    # than deriving its own. Activity is working, waiting, limited, concluded, idle or dialog — a dialog
     # somebody must answer holding the turn — signed-out where its
     # account's login lapsed, or offline where its machine's agent is gone and it holds no hold of its
     # own (doc 195 §3), nil when the session has not reported one; Since is when its activity began, or its enrolment where it has none. Stale
@@ -9178,6 +9303,7 @@ if typing.TYPE_CHECKING:
         "keep": "StandingKeep | None",
         "park": "StandingPark | None",
         "cache": "StandingCache | None",
+        "nap": "typing.NotRequired[StandingNap | None]",
         "dead": "typing.NotRequired[StandingDead | None]",
     })
 
@@ -9204,11 +9330,19 @@ if typing.TYPE_CHECKING:
         "over": "bool",
     })
 
-    # StandingCache is where a session's prompt cache stands, for a vendor whose lifetime is stated:
+    # StandingCache is where a session's prompt cache stands, where its harness's record states a lifetime:
     # when it lapses, and its phase, warm, lapsing or lapsed.
     StandingCache = typing.TypedDict("StandingCache", {
         "lapses_at": "str",
         "phase": "str",
+    })
+
+    # StandingNap is the brain's nap: since when, how many updates wait for its next turn, and when the
+    # platform wakes it at the latest, nil where nothing is to.
+    StandingNap = typing.TypedDict("StandingNap", {
+        "since": "str",
+        "held": "int",
+        "wakes_at": "str | None",
     })
 
     # RetireStanding is what Go read of a session as it admitted the seat's retire of it (#5666): its
@@ -9514,6 +9648,18 @@ if typing.TYPE_CHECKING:
         "used": "int",
         "of": "int",
         "unknown": "typing.NotRequired[bool]",
+    })
+
+    # HarnessChoiceBody is the harnesses the person installing a machine says it runs, asked under the
+    # key that approved it.
+    HarnessChoiceBody = typing.TypedDict("HarnessChoiceBody", {
+        "approval_key": "str",
+        "harnesses": "list[str]",
+    })
+
+    # HarnessChoice answers it: whether the host's setting changed.
+    HarnessChoice = typing.TypedDict("HarnessChoice", {
+        "status": "str",
     })
 
     # SettingBody changes a setting from the version its writer read: value null sets it back to what it
@@ -10615,6 +10761,35 @@ if typing.TYPE_CHECKING:
         "due": "str",
     })
 
+    # GoalOpenBody opens a goal from the owner's words, or proposes one. Its cards are the live ones that resolve or
+    # advance an issue it names and those it names; size stands in for them where there is none yet. The seat
+    # quotes the owner in said, which a proposal and the owner's own act leave out. A day named is taken, and
+    # with none it is forecast from how long work takes in the workspace. Park names the open goal that waits.
+    GoalOpenBody = typing.TypedDict("GoalOpenBody", {
+        "title": "str",
+        "said": "typing.NotRequired[str]",
+        "zone": "str",
+        "issues": "typing.NotRequired[list[IssueRef] | None]",
+        "cards": "typing.NotRequired[list[str] | None]",
+        "size": "typing.NotRequired[str]",
+        "day": "typing.NotRequired[str]",
+        "propose": "typing.NotRequired[bool]",
+        "park": "typing.NotRequired[str]",
+    })
+
+    # GoalMarkBody adds one event to a goal, after the event its sender last saw, seq: opened, day, parked,
+    # resumed, dropped, done and not-yet are the owner's word, said quoting it where the brain writes; shown and
+    # reason are the seat's. A day and its zone go with day, and may go with opened.
+    GoalMarkBody = typing.TypedDict("GoalMarkBody", {
+        "seq": "int",
+        "kind": "str",
+        "said": "typing.NotRequired[str]",
+        "note": "typing.NotRequired[str]",
+        "url": "typing.NotRequired[str]",
+        "day": "typing.NotRequired[str]",
+        "zone": "typing.NotRequired[str]",
+    })
+
     # GoalRevisionBody replaces the goal's title, context and criteria, from the revision it expects.
     GoalRevisionBody = typing.TypedDict("GoalRevisionBody", {
         "expected_revision": "int",
@@ -11081,6 +11256,55 @@ if typing.TYPE_CHECKING:
         "accepted": "bool",
         "withdrawn": "bool",
         "plan": "PlanSummaryDTO | None",
+        "standing": "typing.NotRequired[GoalStandingDTO | None]",
+    })
+
+    # GoalStandingDTO is where a goal stands. Its state is proposed, open, waiting, parked, shown, done or
+    # dropped. FirstDay is the day first agreed and Day the one in force, moved by the time nobody could work on
+    # it, both calendar dates in Zone. ExpectedAt is when the work should end, or ended, and Days how many
+    # calendar days that falls after Day, below zero before it. OpenedAt is when it was opened, or proposed, and
+    # Said the owner's words the seat quoted for Day. Seq is its last event, which a mark expects.
+    GoalStandingDTO = typing.TypedDict("GoalStandingDTO", {
+        "state": "str",
+        "first_day": "str",
+        "day": "str",
+        "zone": "str",
+        "expected_at": "str",
+        "days": "int",
+        "reason": "typing.NotRequired[str]",
+        "url": "typing.NotRequired[str]",
+        "stopped_since": "typing.NotRequired[str | None]",
+        "opened_at": "typing.NotRequired[str | None]",
+        "said": "typing.NotRequired[str]",
+        "seq": "int",
+        "pieces": "list[GoalPieceDTO] | None",
+    })
+
+    # GoalPieceDTO is a card of a goal, with when it finished and when production held it. One of another
+    # workspace says its workspace and nothing else, since a reader here may not read there.
+    GoalPieceDTO = typing.TypedDict("GoalPieceDTO", {
+        "card": "str",
+        "name": "typing.NotRequired[str]",
+        "workspace": "typing.NotRequired[str]",
+        "merged_at": "typing.NotRequired[str | None]",
+        "live_at": "typing.NotRequired[str | None]",
+    })
+
+    # GoalAlikeDTO is a live card whose name shares words with a goal it is not part of.
+    GoalAlikeDTO = typing.TypedDict("GoalAlikeDTO", {
+        "card": "str",
+        "name": "str",
+    })
+
+    # GoalStandingAnswer is a goal after it was opened, proposed or marked. Alike is the cards that may belong to
+    # it and were not taken, on an opening.
+    GoalStandingAnswer = typing.TypedDict("GoalStandingAnswer", {
+        "id": "str",
+        "title": "str",
+        "standing": "GoalStandingDTO",
+        "alike": "typing.NotRequired[list[GoalAlikeDTO] | None]",
+        "replayed": "bool",
+        "position": "int",
     })
 
     # PlanSummaryDTO is a plan revision with each of its pins that no longer holds, as PlanDTO's Stale.
@@ -11776,6 +12000,7 @@ ROUTES = frozenset({
     "POST /{team}/{workspace}/api/v1/delegation/claims",
     "POST /{team}/{workspace}/api/v1/deployments",
     "POST /{team}/{workspace}/api/v1/device-approvals",
+    "POST /{team}/{workspace}/api/v1/device-approvals/{approval}/harnesses",
     "POST /{team}/{workspace}/api/v1/device-exchanges",
     "GET /{team}/{workspace}/api/v1/directives/{directive}/delivery",
     "POST /{team}/{workspace}/api/v1/dispatches",
@@ -11790,6 +12015,7 @@ ROUTES = frozenset({
     "GET /{team}/{workspace}/api/v1/gates",
     "POST /{team}/{workspace}/api/v1/gates",
     "POST /{team}/{workspace}/api/v1/gates/abandonments",
+    "POST /{team}/{workspace}/api/v1/gates/aims",
     "GET /{team}/{workspace}/api/v1/gates/analysis",
     "POST /{team}/{workspace}/api/v1/gates/bench-lifts",
     "GET /{team}/{workspace}/api/v1/gates/benches",
@@ -11803,6 +12029,7 @@ ROUTES = frozenset({
     "POST /{team}/{workspace}/api/v1/gates/{gate}/cancellation",
     "GET /{team}/{workspace}/api/v1/goals",
     "POST /{team}/{workspace}/api/v1/goals",
+    "POST /{team}/{workspace}/api/v1/goals/open",
     "GET /{team}/{workspace}/api/v1/goals/{goal}",
     "POST /{team}/{workspace}/api/v1/goals/{goal}/criteria/{criterion}/judgments",
     "POST /{team}/{workspace}/api/v1/goals/{goal}/criteria/{criterion}/names",
@@ -11811,6 +12038,7 @@ ROUTES = frozenset({
     "POST /{team}/{workspace}/api/v1/goals/{goal}/imports",
     "POST /{team}/{workspace}/api/v1/goals/{goal}/judgments",
     "POST /{team}/{workspace}/api/v1/goals/{goal}/links",
+    "POST /{team}/{workspace}/api/v1/goals/{goal}/marks",
     "POST /{team}/{workspace}/api/v1/goals/{goal}/plans",
     "GET /{team}/{workspace}/api/v1/goals/{goal}/reading",
     "GET /{team}/{workspace}/api/v1/goals/{goal}/register",
@@ -11859,6 +12087,7 @@ ROUTES = frozenset({
     "GET /{team}/{workspace}/api/v1/needs",
     "POST /{team}/{workspace}/api/v1/needs",
     "POST /{team}/{workspace}/api/v1/needs/{need}/transitions",
+    "GET /{team}/{workspace}/api/v1/now",
     "POST /{team}/{workspace}/api/v1/offers/{id}/accept",
     "POST /{team}/{workspace}/api/v1/offers/{id}/decline",
     "POST /{team}/{workspace}/api/v1/offers/{id}/withdraw",
@@ -12107,6 +12336,7 @@ QUERY = {
     "GET /{team}/{workspace}/api/v1/machines": {"limit": None, "cursor": None},
     "GET /{team}/{workspace}/api/v1/momentum": {"window": frozenset({"30d", "7d", "90d"})},
     "GET /{team}/{workspace}/api/v1/needs": {"audience": frozenset({"owner", "seat"})},
+    "GET /{team}/{workspace}/api/v1/now": {"since": None},
     "GET /{team}/{workspace}/api/v1/placement": {"harness": None, "vendor": None, "model": None, "floor": frozenset({"uncommon", "rare", "epic", "legendary"}), "effort": None},
     "GET /{team}/{workspace}/api/v1/placements": {"launch": None, "gate": None, "session": None},
     "GET /{team}/{workspace}/api/v1/registry/view": {"model": None},

@@ -121,7 +121,7 @@ text, or `pending: …` while the run is out:
 ```
 
 When every eligible reviewer is busy, the commission waits instead of being refused: `status` reads
-`queued`, with why it waits and what frees it, and it is offered, highest priority first and then the
+`queued`, with whose turn it is, why it waits and what frees it, and it is offered, highest priority first and then the
 oldest, as reviewers free.
 Do not commission it again: a second commission on that series is refused while it waits. One
 still queued after an hour is refused, and `cancel` withdraws a queued one.
@@ -202,14 +202,13 @@ spot-run, dispatch the parts that read it on the CI pool with
 [connect's `ci.py`](../connect/SKILL.md#gate-your-work) — a dispatch names its parts and never the
 whole suite, which is the nightly's and a release's, and the brain fixes forward what they turn red. A guard that fails is run once more, wherever it runs: a pass on the
 rerun passes and the flake is recorded; one that fails twice is a defect to fix, never a flake to report past. Mark it ready only after
-`ship it` and the dispatch below, then merge it. Once per passed head, after `ship it` and never per round, dispatch the
+`ship it` and the dispatch below, and the platform lands it. Once per passed head, after `ship it` and never per round, dispatch the
 named parts that hold the guards your changed paths read (`ci.py <session> run --shards … --chunks …`);
 that run passes before the pull request is marked ready or merged (the owner, 2026-12-06).
-`--merge-scope` names the merge tier and the changed Go and console packages' nightly parts from your
-diff, the browser guards whose own specs read a changed path (each alone on its shard), runs the merge
-group's checks on your head merged onto `main`, and is refused on a head without a passed review; a
+`--merge-scope` names the parts running the changed Go and console packages' tests from your diff, the browser guards whose own specs read a changed path (each alone on its shard), runs the suite's
+checks on your head merged onto `main`, and is refused on a head without a passed review; a
 console path the head holds that no browser guard reads as its own (prose, unit tests and e2e files
-aside) is named in its answer with the shards to dispatch for it, and steering's other nightly
+aside) is named in its answer with the shards to dispatch for it, and steering's other
 guards are not in it, so name their shard. A change no guard reads
 owes no dispatch, and a pool that cannot take it now is said in your report,
 the pull request then merging on your spot-runs. A passed review, your spot-runs and that run are the
@@ -219,16 +218,20 @@ fixes it forward.
 For GitHub state reads and waiting, follow
 [connect's interim GitHub rule](../connect/SKILL.md#interim-github-rule).
 
-Merge it once its head holds `2mw2lt/review` and its base is `main`. That status is posted a
+Mark it ready once its head holds `2mw2lt/review` and its base is `main`. That status is posted a
 sweep after the verdict or the carry, and you are told when it lands: a `say` frame
-`from: forge #<n>` reading `review status posted on <sha>; merge now`. Merge then, not before:
+`from: forge #<n>` reading `review status posted on <sha>; merge now`. From there the platform merges:
+its reconciler queues the readied head, merges `origin/main` in and carries the pass where the head is
+behind, and hands a conflict back to you. Ask no one to merge it.
 
 ```bash
-git fetch origin && merged=$(git merge-tree --write-tree origin/main <head sha>) &&
-  .githooks/check-migrations.sh origin/main "$merged"
+gh pr ready -R <owner>/<name> <pr number>
 ```
 
-After that call succeeds, merge from the branch's worktree:
+It does not land a pull request whose pass serves no live card, nor, in a repository with a merge
+queue, one that changes a workflow file, which the App may not queue. Send the brain the full head of
+the second with `say.py --ask`. Merge the first yourself, as you do where your harness may not run
+the command above, from the branch's worktree:
 
 ```bash
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/gate.py" <your session> merge <pr number> --head <head sha>
@@ -243,14 +246,10 @@ incident: `not yet:` says so and gives the remedy in place of a wait (#11254). `
 pr merge`: while a required check has not reported, it exits 0 without enqueuing (#8458). The pass
 stays pinned to your head, so carry it to any head you push as before.
 
-The migration check applies where that script exists. Judge the merged tree: a version collision
-introduced by another branch need not exist in your branch's own tree. If it refuses, rename the
-conflicting migration with a fresh UTC timestamp and push.
-
 Not `--auto`. Never merge a pull request whose base is another branch: it would merge into that branch. Do
 not poll GitHub to learn what happens next either. The pull request's moves come to you as a
 `say` frame `from: forge #<n>`: it merged, closed, or its base moved to `main` (your cue to carry
-the pass and merge it). A pull request you never
+the pass and mark it ready). A pull request you never
 gated is told to the session whose `taking: branch` holds its branch. A `gh` loop that waits is the
 failure mode: every session on a machine shares one person's GitHub limit (#4203).
 

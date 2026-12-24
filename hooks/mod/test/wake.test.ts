@@ -1,6 +1,6 @@
 import { test, expect } from './kit'
 import { POINTER } from '../frames'
-import { MARKER, SUMMARY, isWake } from '../wake'
+import { ARRIVES_MS, MARKER, SUMMARY, isWake } from '../wake'
 import { eventOf } from '../surface'
 import { world, line, begin, never, WAKE, TOOL } from './world'
 import type { HoldPoll } from './world'
@@ -82,15 +82,35 @@ test('after a dropped wake the frame is offered again once a person speaks', asy
   expect(w.reads.length).toBe(2)
 })
 
-test('a wake that does not arrive gives way to one prompt, and arriving later is dropped', async ($, on) => {
+test('a wake the engine holds for 17 seconds starts the turn, and no prompt is submitted', async ($, on) => {
   const w = await framed($, on)
-  await w.clock.advance(4_000)
+  await w.clock.advance(17_000)
   expect(w.submits).toEqual([])
-  await w.clock.advance(2_000)
+  expect(await arrives($)).not.toHaveProperty('drop')
+  await w.clock.advance(2 * ARRIVES_MS)
+  expect(w.submits).toEqual([POINTER])                   // the wake itself
+})
+
+test('a wake that never arrives gives way to one prompt', async ($, on) => {
+  const w = await framed($, on)
+  await w.clock.advance(ARRIVES_MS - 1_000)
+  expect(w.submits).toEqual([])
+  await w.clock.advance(3 * ARRIVES_MS)
   expect(w.submits).toEqual([POINTER])
-  expect(await arrives($)).toHaveProperty('drop')
-  await w.clock.advance(60_000)
+})
+
+// The engine draws a row for a wake that is dropped.
+test('a wake that arrives after its prompt is not dropped, before the frame is read or after', async ($, on) => {
+  const w = await framed($, on, () => undefined, { recording: `data: ${JSON.stringify({ kind: 'say', id: 'f1', text: 'one' })}\n` })
+  await w.clock.advance(ARRIVES_MS + 1_000)
   expect(w.submits).toEqual([POINTER])
+  expect(await arrives($)).not.toHaveProperty('drop')
+  await $.turn.start({ text: 'woken', turnId: 't-1' } as never)
+  await $.tool.call({ tool: TOOL } as never)
+  await $.turn.complete({ turnId: 't-1', text: '', reason: 'answer' } as never)
+  expect(await arrives($)).not.toHaveProperty('drop')
+  await w.clock.advance(2 * ARRIVES_MS)
+  expect([w.submits, w.reads.length]).toEqual([[POINTER, POINTER, POINTER], 1])  // the prompt and the two wakes
 })
 
 test('a refused read gives way to a prompt at once', async ($, on) => {
@@ -101,7 +121,7 @@ test('a refused read gives way to a prompt at once', async ($, on) => {
 test('a wake that does not arrive while a turn began waits for that turn to end', async ($, on) => {
   const w = await framed($, on)
   await $.turn.start({ text: 'x', turnId: 't-1' } as never)
-  await w.clock.advance(6_000)
+  await w.clock.advance(ARRIVES_MS + 1_000)
   expect(w.submits).toEqual([])
   await $.turn.complete({ turnId: 't-1', text: '', reason: 'answer' } as never)
   await w.clock.advance(2_000)
@@ -154,7 +174,7 @@ test('a fence raised between the read and the wake stops the wake, and nothing i
   fence()
   await w.clock.settle()
   expect(await arrives($)).toHaveProperty('drop')
-  await w.clock.advance(10_000)
+  await w.clock.advance(2 * ARRIVES_MS)
   expect([w.submits, w.appends]).toEqual([[], []])
 })
 

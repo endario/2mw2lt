@@ -591,15 +591,18 @@ export const TOOLS: ToolTable = {
         },
         "labels": {
           "type": "string",
-          "description": "For answer: the chosen option labels as the question drew them, one per question in order, separated by \"; \". A label carrying the sentence's own separators writes them percent-encoded: \";\" as %3B, a space \"because\" touches as %20, \"%\" as %25."
+          "description": "For answer: the chosen option labels as the question drew them, one per question in order, separated by \"; \". A label's own \";\" is written %3B and its own \"%\" %25.",
+          "encode": "labels"
         },
         "command": {
           "type": "string",
-          "description": "For allow: the shell command, byte for byte as the dialog shows it; the session's hook allows the call only when it runs exactly this. A space \"because\" touches writes %20, whitespace at either end %20, %09, %0A or %0D, and \"%\" writes %25."
+          "description": "For allow: the shell command, pasted byte for byte as the dialog shows it, newlines and all, with nothing escaped by you; the session's hook allows the call only when it runs exactly this.",
+          "encode": "verbatim"
         },
         "reason": {
           "type": "string",
-          "description": "Why: the session reads it with a deny, and the act keeps it with an allow for the owner to audit."
+          "description": "Why: the session reads it with a deny, and the act keeps it with an allow for the owner to audit.",
+          "lines": true
         }
       },
       "required": [

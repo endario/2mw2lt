@@ -58,6 +58,7 @@ _RAW_FORMS = {
     "production": ["production: token <lease token> hold <why>", "production: token <lease token> release", "production: token <lease token> retry <attempt>"],
     "roster": ["roster: token <lease token> [with gone]"],
     "gate": ["gate: review <repo> <branch> pr <n> [head <sha>] [tier <tier>] [harness <harness>] [exclude <vendor>[,<vendor>]] [final] token <t>", "gate: critic <repo> <branch> doc <path> [head <sha>] [tier <tier>] [harness <harness>] [exclude <vendor>[,<vendor>]] [final] token <t>", "gate: status <commission> token <t>", "gate: cancel <commission> token <t>", "gate: pr <n> token <t>", "gate: carry <n> head <sha> [equivalent] token <t>"],
+    "aim": ["aim: token <lease token> review <repo> pr <n> on <machine> because <why>"],
     "floor": ["floor: token <lease token> review <repo> pr <n> <rung> <reason>", "floor: token <lease token> critic <repo> branch <branch> <rung> <reason>"],
     "gate-cancel": ["gate-cancel: token <lease token> <commission id> because <reason>"],
     "lift": ["lift: token <lease token> review <repo> pr <n> <reason>", "lift: token <lease token> critic <repo> branch <branch> <reason>", "lift: token <lease token> bench <vendor> <model> <reason>"],
@@ -77,7 +78,7 @@ _RAW_FORMS = {
 
 _AUDIENCE = {
     **{verb: "session" for verb in ("announce", "blocked", "wait", "done", "recommend", "ask", "claim", "taking", "declare", "checkpoint", "holds", "enroll", "bind", "ack", "say", "detach", "gate")},
-    **{verb: "seat" for verb in ("note", "launch", "withdraw", "relay", "retire", "card", "effort", "wake", "control", "rehome", "park", "interrupt", "respond", "cancel", "keep", "unkeep", "peak-override", "peak-override-end", "burn", "burn-stop", "spend-mode", "answer", "regroup", "intervened", "production", "roster", "lift", "floor", "gate-cancel", "authorship", "dispose", "promote", "answer-ask", "out-of-band", "close", "propose-close", "hand-back", "backlog")},
+    **{verb: "seat" for verb in ("aim", "note", "launch", "withdraw", "relay", "retire", "card", "effort", "wake", "control", "rehome", "park", "interrupt", "respond", "cancel", "keep", "unkeep", "peak-override", "peak-override-end", "burn", "burn-stop", "spend-mode", "answer", "regroup", "intervened", "production", "roster", "lift", "floor", "gate-cancel", "authorship", "dispose", "promote", "answer-ask", "out-of-band", "close", "propose-close", "hand-back", "backlog")},
     "rebind": "operator",
     "supersede": "operator",
 }
@@ -133,6 +134,7 @@ _EXAMPLES = {
                    "production: token <lease token> retry 20261210T030000Z-abcdef012345-4242"],
     "roster": ["roster: token <lease token> with gone"],
     "gate": ["gate: review endario/repo feat/help pr 1 token <t>", "gate: critic endario/repo feat/help doc documentation/plan.md token <t>", "gate: status 010101010101010101010101 token <t>", "gate: cancel 010101010101010101010101 token <t>", "gate: pr 1 token <t>", "gate: carry 1 head abababababababababababababababababababab token <t>"],
+    "aim": ["aim: token <lease token> review endario/repo pr 1 on builder-2 because its first review proves the machine"],
     "floor": ["floor: token <lease token> review endario/repo pr 1 uncommon a docs-only change", "floor: token <lease token> critic endario/repo branch feat/help epic it moves a trust boundary"],
     "gate-cancel": ["gate-cancel: token <lease token> 00000000-0000-4000-8000-000000000001 because its commissioner left mid-round"],
     "lift": ["lift: token <lease token> review endario/repo pr 1 needs another round", "lift: token <lease token> critic endario/repo branch feat/help needs another round", "lift: token <lease token> bench anthropic opus-5.5 retry it"],
@@ -160,7 +162,7 @@ VERBS = {
 
 # Runnable entrypoints own client syntax once; wire forms reference these by script and topic.
 _SPEAKER_USAGE = "[--provider <harness>] [--provider-session <id>]"
-_COMMISSION_USAGE = "[--floor uncommon|rare|epic|legendary --why <reason>] [--exclude <vendors>] [--judge <vendor>[/<model>][@<effort>] | --judge <vendor>/<model>[@<effort>]...] [--effort <effort>] [--fast] [--final] [--retry=<id>]"
+_COMMISSION_USAGE = "[--floor uncommon|rare|epic|legendary --why <reason>] [--judge <vendor>[/<model>][@<effort>] | --judge <vendor>/<model>[@<effort>]...] [--effort <effort>] [--fast] [--final] [--retry=<id>]"
 TOOLS = {
     "ack": {"verb": "ack", "forms": [
         {"topic": "send", "usage": "<session> <directive id>", "example": "ack violet 1b6f6a8e-3c1d-4f7e-9a2b-5d4c3b2a1f00"},
@@ -233,6 +235,12 @@ TOOLS = {
         {"topic": "log", "usage": _SPEAKER_USAGE + " <session> log <run> [--guard <label>]", "example": "ci violet log 39384922516 --guard lint_test"},
     ]},
     "goal": {"bare": False, "forms": [
+        {"topic": "open", "usage": "--lease open \"<the goal, one everyday sentence>\" --said \"<the owner's words>\" [--issue [<owner>/<name>#]<n>]... [--card <id>]... [--size S|M|L|XL] [--day <YYYY-MM-DD>] [--zone <Area/City>] [--park <goal>] [--retry=<id>]",
+         "example": "goal --lease open \"Search answers before you finish typing\" --said \"search should answer before I finish typing\" --issue 5900"},
+        {"topic": "propose", "usage": "--lease propose \"<the goal>\" [--issue [<owner>/<name>#]<n>]... [--card <id>]... [--size S|M|L|XL] [--day <YYYY-MM-DD>] [--zone <Area/City>] [--retry=<id>]",
+         "example": "goal --lease propose \"Search answers before you finish typing\" --size M"},
+        {"topic": "mark", "usage": "--lease start <goal> --said \"<the owner's words>\" [--day <YYYY-MM-DD>] | park|resume|drop|done|not-yet <goal> --said \"<the owner's words>\" | day <goal> <YYYY-MM-DD> --said \"<the owner's words>\" | show <goal> <url> [\"<what to try>\"] | reason <goal> \"<why it is late>\"",
+         "example": "goal --lease day 6600d79c 2027-01-08 --said \"take until next Friday\""},
         {"topic": "prepare", "usage": "--lease prepare plan <goal> --policy <unit> --decision <file> | prepare judge <goal> <criterion>|goal <verdict: a goal accepted, rejected, undetermined or withdrawn; a criterion accepted, rejected, undetermined or dismissed> [--evidence card:<id>|pull:<owner>/<name>#<n>]... because <why> | prepare import <goal> --source <source> --revision <revision> --rows <file>",
          "example": "goal --lease prepare judge 6600d79c-9e3e-4ebc-99ad-e383e40446c7 0f620e92-9564-43a0-90bb-bd35d4d888ef accepted --evidence pull:example-org/example-repo#12 because the merged change logs every refusal"},
         {"topic": "withdraw", "usage": "prepare judge <goal> goal withdrawn because <why the owner dropped it>",
@@ -256,9 +264,12 @@ TOOLS = {
         {"topic": "show", "usage": "show [workspace]", "example": "hooks show"},
     ]},
     "install": {"forms": [
-        {"topic": "install", "usage": "[workspace] [invite-code] [--codex] [--team <id>] [--gh-account <login>] [--login <login>] [--door <door>] [--tracks]", "example": "install . 2MW-7KQ4-XN2D-9HTB-M3PC"},
+        {"topic": "install", "usage": "[workspace] [invite-code] [--codex] [--team <id>] [--gh-account <login>] [--login <login>] [--door <door>] [--tracks] [--harnesses <names|none>]", "example": "install . 2MW-7KQ4-XN2D-9HTB-M3PC"},
+        {"topic": "--harnesses", "usage": "[workspace] --harnesses <names|none>", "example": "install . --harnesses claude,zcode"},
+        {"topic": "harnesses", "usage": "harnesses", "example": "install harnesses"},
         {"topic": "--tracks", "usage": "[workspace] --tracks", "example": "install . --tracks"},
-        {"topic": "--machine-only", "usage": "--machine-only <owner>/<repo> [invite-code] [--team <id>] [--login <login>] [--door <door>]", "example": "install --machine-only example-org/example-repo"},
+        {"topic": "--clone", "usage": "--clone <owner>/<repo> [path] [invite-code]", "example": "install --clone example-org/example-repo"},
+        {"topic": "--machine-only", "usage": "--machine-only <owner>/<repo> [invite-code] [--team <id>] [--login <login>] [--door <door>] [--harnesses <names|none>]", "example": "install --machine-only example-org/example-repo"},
         {"topic": "lanes", "usage": "lanes [workspace] [--merge] [--gh-account <login>]", "example": "install lanes . --merge"},
         {"topic": "desk", "usage": "desk [workspace]", "example": "install desk ."},
         {"topic": "uninstall", "usage": "uninstall [workspace] [--machine]", "example": "install uninstall ."},

@@ -86,12 +86,20 @@ nothing reaches you until you take it.
 A say's class is `act` or `inform`. An `act` starts a turn; an `inform` waits to be read with the
 next waking frame. A session's say to the brain is an `inform` unless it says `--ask`, which it
 uses for a question, a blocker or a decision you owe it. Your say to a session with `--to` is an
-`act` unless it says `--inform`. A frame left unread for a cadence turns the next snapshot into an
-`act` with an `act_on` line naming it.
+`act` unless it says `--inform`.
+
+You nap between the turns that matter: the workspace's `brain.nap`, on by default. The
+snapshot, with its `act_on` lines, and housekeeping signals then wait as informs for your next turn. The
+owner's words, a question, or a signal whose `due` is within the hour still start one. When
+nothing else has woken you and a frame has waited 55 minutes, or your prompt cache lapses in 5, a
+`session-warm` say `from: warm <id>` starts a turn and hands over all that waited: act on what needs it,
+and otherwise end the turn without a word. With the nap off,
+a snapshot with something waiting starts a turn, as does one naming a frame left unread for a cadence.
+
 The Claude Code module counts pending informs in its quiet status line. Signal classes use
 `signals.<key>.class`, stamped when the say is recorded, so a
-setting change affects future notices. The session kick and cache-warm stay `act`; the snapshot is `act` only when
-something waits on the seat.
+setting change affects future notices; a class set there stands, nap or not. The session kick and
+cache-warm stay `act`.
 
 Reading acknowledges the frames handed over; no reply is owed, save to a say carrying `directive`,
 a member's request. In Claude Code's VS Code extension, a turn with nothing for the owner
@@ -483,8 +491,8 @@ unkeep: token @lease <session>
 `until` defaults to 30 minutes and has no ceiling; the owner sees each keep with its reason. Work
 you place on it ends the keep. On `session-lapsing`, decide while it is cheap: drive it now, let it
 lapse knowingly, or close it. On `session-stale`, `session-leftover`, `session-stuck`, `session-quiet` or `session-kept-over`, act in
-that turn. Only Anthropic's cache lifetime, one hour, is stated; another vendor's session carries no
-cache and raises no `session-lapsing`.
+that turn. A session's cache lifetime is the one its harness's record states, as Claude Code's does;
+where none is stated the session carries no cache and raises no `session-lapsing`.
 
 A host admitted again is a new machine, and every session on it is refused `session-binding-moved`
 until you move it to that machine, named by one of its `registrations` in `rest.py /machines --all`.
@@ -929,6 +937,12 @@ it named. Re-triage with a
 reason through `rest.py --lease --post /cards/<card>/triage --json '{"criticality": "…", "size": "…", "why": "…"}'`;
 lowering a floor is yours or the owner's alone.
 
+**Name a card as you would say it to the owner.** The desk opens on Now, which shows a card by its name
+alone, to a person who has read neither its issue nor its design. Say what will be different once it
+lands, in everyday words, as one short sentence: `The team page loads its members`. Up to 48 characters
+holds the headline's full size. Leave out its kind (`Concept:`, `fix(desk):`), issue numbers, code
+names, and a second clause; the detail belongs on the issue. Title a goal the same way.
+
 A floor is met by the team's model ladder (#6565): the platform's ratings, with whatever the team
 rates on top. You rate when the owner tells you a rating, with why.
 Each rating is a rung, `none` to unrate a model the platform rates, or `platform` to take the
@@ -1066,6 +1080,23 @@ reopens no judgment, and it never replaces the criterion id in a command.
 be partial, a done note may precede its merge. A notice is a pointer to reread its subject here.
 Have the worker that holds the work finish its merge or handoff; you are not every worker's
 operator. Place against current executor and pending-launch facts — never launch over either.
+
+**Open a goal in the owner's words, in one command.** When the owner says what they want, that is a
+goal: open it at once, its title one everyday sentence and `--said` their words as given. Name the
+issue it answers and it takes the unfinished cards that serve that issue, and its day is forecast
+from how long work takes here. Tell the owner the day. One you thought of yourself is `propose`,
+and `start` once they say yes:
+
+```bash
+"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/goal.py" --lease open "<the goal>" --said "<the owner's words>" --issue <n>
+```
+
+With no issue, send the sentence alone: the refusal names cards that share its words, to pass back
+as `--card`. Three goals are open at most, so a fourth takes `--park <goal>`. The goal then keeps
+itself current from its cards and owes no plan or judgment. When its work is live, `show` it with
+the address where the owner can try it; when it is late, give the `reason` in one sentence. Its day,
+its parking and its end are the owner's words, never yours. `goal.py --help` has every form. What
+follows about plans and judgments is for a goal made with criteria.
 
 **Prepare the plan through the goal contract.** The first plan, and every re-adoption after its
 inputs move, is prepared, then submitted. Write the decision to a file: `purpose`, `selections` in
@@ -1954,6 +1985,12 @@ dispose the row once you have answered what needs it.
    more than eight issues is usually too broad to place or link: `reanchor` it to
    its own work and scope the rest as cards. A wrong anchor is `reanchor`ed; a wrong lane is
    `reclassify`d.
+4. **Name.** Read the live cards' names as the owner would, the major ones first, since Now leads with
+   them where no goal is open. Hold each to the naming rule in
+   [Make delegated work a card](#make-delegated-work-a-card): `Fix the database` is plain, and still
+   does not say what will be different. Correct one that fails it with `reclassify <card> name`, under
+   [Triage the band](#triage-the-band). The correction keeps the old name. It needs no word with the
+   session that declared the card.
 
 Every write names why. Ask a live session before overturning what it declared, as you would
 before withdrawing its conclusion.
@@ -2285,6 +2322,20 @@ which is how you hand the series back to its card. The typed tool `series_floor`
 A goal's steward sets the floor of a series whose branch a card of its goal holds, within its
 ceiling (#9792): leave those to it.
 
+## Aim a round at a machine
+
+To have a machine judge one review — its first, to prove it — aim the pull request's next round at it:
+
+```bash
+say "aim: token @lease review <owner/repo> pr <n> on <machine> because <why>"
+```
+
+The machine goes by the name a launch's `on` takes, quoted when it has a space. Aim before the author
+commissions: the next round takes the aim and spends it, and an open round is not moved. The floor and
+the reviewer's independence hold as ever. A machine that can never take the round is passed over at
+once, one busy or away after ten minutes; the round then places as usual, and `gate.py <session>
+status <commission>` says why. Only the seat aims, never the author.
+
 ## Cancel a round
 
 Any gate round in the workspace, whoever commissioned it, while it is queued, awaiting its head or
@@ -2424,12 +2475,13 @@ seat brief hands the next holder:
   a test run); deny what reaches outside its worktree or machine, or touches credentials, production
   or another person's work (the session reads your reason and goes on; on a dialog that names no call, deny and esc both only ask for an
   interrupt, which carries no reason and can be refused with the dialog still up), esc to end its turn on it, or answer a
-  question with the options it drew, a line each in its row (a label carrying `;` or a space `because` touches percent-encodes
-  it: `%3B`, `%20`; a `%` is `%25`). An allow is once, never always, and the owner audits each by
-  the reason you give. Write the command byte for byte as the dialog shows it, read whole with
+  question with the options it drew, a line each in its row (a label's own `;` is `%3B` and its `%`
+  `%25`). An allow is once, never always, and the owner audits each by
+  the reason you give. Give the `respond` tool the command byte for byte as the dialog shows it, nothing
+  escaped (the tool encodes it for the line itself), read whole with
   `rest.py --lease '/needs?audience=seat'` (a backlog line folds whitespace and cuts long ones): the
   session's hook allows the call only when it runs exactly that, and a command that differs is refused
-  `answer-allow-differs`; a ` because ` inside the command writes its space `%20`. The row's `moves`, and
+  `answer-allow-differs`. The row's `moves`, and
   the act of the signal that told you, name what works for that dialog. One that says it may not be the
   whole of what it asks cannot be allowed, nor another tool's (`answer-allow-ineligible`, which says why, as the `moves` do), but you can deny it:
   give the reason and how to ask again, such as a shorter command or one in plain syntax, and the session goes

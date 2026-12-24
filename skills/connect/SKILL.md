@@ -233,6 +233,11 @@ the `resolves:` or `advances:` anchors it lacks:
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/declare.py" <session> --card <card> "<work>" advances:<issue> triage:<criticality>,<size>
 ```
 
+Where this or `announce` makes a new card, `<work>` names it, and the owner reads that name alone on the
+desk's Now.
+Say what will be different once it lands, in everyday words, as one sentence of up to 48 characters:
+`The team page loads its members`. Leave out its kind, issue numbers, code names and a second clause.
+
 Triage says how much breaks if the work is wrong (`critical`, `major`, `minor`, `trivial`) and how
 large it is (`S`, `M`, `L`, `XL`). Triage optimistically: a model at each tier can do more than the
 last tier could, and the team's policy turns your answers into the least tier each stage is held to,
@@ -431,7 +436,7 @@ a body inline whose line starts with `#` is refused before it runs on some launc
 
 Push first, keep the pull request draft, and before each round run the guards that read what
 changed. The tests your change touches you spot-run where you sit — a test file, a `-run` pattern,
-one guard; never a shard, the merge tier or the suite, which belong on the CI box. The parts too
+one guard; never a shard or the suite, which belong on the CI box. The parts too
 wide for that, and only the parts your change reads, you dispatch to the pool on your pushed head,
 named. **Pool dispatch is available only in a repository carrying this platform's steering
 workflow (`.github/scripts/steering-scope.sh`), which defines the pool's parts; elsewhere they are
@@ -447,8 +452,8 @@ is the nightly's and a release's — `--all` and `all` are refused, and the nigh
 A guard that fails reruns once, wherever it runs, and a pass there is a recorded flake; a guard that fails twice, a loaded run's included, is a defect in that guard, to fix.
 
 ```bash
-"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/ci.py" <session> run --merge-scope  # once, after ship it: the merge tier, the changed Go and console packages' nightly tests and the checks
-"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/ci.py" <session> run --shards rest1,mac --chunks httpapi-1  # once, after ship it: the parts holding the guards your paths read; --conformance from a Mac
+"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/ci.py" <session> run --merge-scope  # once, after ship it: the changed Go and console packages' tests and the checks
+"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/ci.py" <session> run --shards rest,mac --chunks httpapi-1  # once, after ship it: the parts holding the guards your paths read; --conformance from a Mac
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/ci.py" <session> status <run>
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/ci.py" <session> log <run> [--guard <label>]
 ```
@@ -459,23 +464,23 @@ parts holding the guards your paths read, made once after `ship it` and passed b
 (the owner, 2026-12-06, amending 2026-12-04); a change no guard reads owes
 none, and a pool that cannot take it now is said in your report, the pull request then merging on
 your spot-runs.
-`run --merge-scope` reads your branch's change from `main` and dispatches the merge tier the queue's
-own table (`merge-scope.sh`) names, plus the parts running the changed packages' nightly tests
-(`dispatch-scope.sh`): the conformance and `mac` for `machine/` and `credentialscan/`, the changed
-coordination chunks, `console-scripts` where `.github/part-inputs.tsv` declares a changed path as its input,
+`run --merge-scope` reads your branch's change from `main` and dispatches the parts running the
+changed packages' tests (`dispatch-scope.sh`), none of which the merge queue runs: the conformance and
+`mac` for `machine/` and `credentialscan/`, `go-1` and `go-2` for any of the three Go modules, the
+changed coordination chunks, `console-scripts` where `.github/part-inputs.tsv` declares a changed path as its input,
 and the browser guards whose own specs import a changed path, each run alone on its shard. A console
 path the head holds that no browser guard reads as its own (prose, unit tests and e2e files aside) is
 named in the answer with the shards those guards stand on, since every one draws it: if you expect one
-to break, dispatch them with `--shards`. Steering's other nightly guards are not in it: name
-their shard with `--shards`. It also runs the merge group's `checks`, on your head merged onto
-`main` as it stands, so a ratchet newer than your branch fails here rather than in the queue. Reach for it after `ship it`: on a head
+to break, dispatch them with `--shards`. Steering's other guards are not in it: name
+their shard with `--shards`. It also runs the suite's `checks`, on your head merged onto
+`main` as it stands, so a ratchet newer than your branch fails here first. Reach for it after `ship it`: on a head
 without a passed `2mw2lt/review` it is refused, naming what would let it run (a round passing that
 head, or `gate.py <session> carry <pr>`). A change neither reads runs the checks alone. Its verdict arrives
 on your stream from `wait <id>`:
 `passed on <head>`, `failed on <head>: <jobs>: <guards>`, or why it judged nothing; a job no runner
 has taken in 15 minutes is told once, and you decide whether to keep waiting or
 `gh run cancel <run> -R <repo>` it. A narrowed run proves nothing for a release; the head is
-proven by the queue's group and the nightly, not by any dispatch.
+proven by a release and the nightly, not by any dispatch.
 
 From the branch's worktree:
 
@@ -490,8 +495,8 @@ Load `/2mw2lt:gate` for the round/ceiling, cancellation, publication and pass-ca
 For coordination migration filenames, follow the repository convention.
 Steering commissions the independent judgment; a queued commission is not a reason to send
 another one. Fix verified findings, push and commission the next round. `ship it` closes the
-gate; mark ready only then, and merge it (`/2mw2lt:gate`). After `ship it` the platform
-owns the merge too: its reconciler enqueues a passed head its author readied, and when `main` has
+gate; mark ready only then (`/2mw2lt:gate`). After `ship it` the platform
+owns the merge: its reconciler enqueues a passed head its author readied, and when `main` has
 moved it merges `origin/main` in and carries the pass itself — a conflict is handed back to you to
 resolve, never resolved by the platform. Never rebase after a pass. Your own commits past it carry
 too, and the status names them as unreviewed (`/2mw2lt:gate`). Where a workspace's standing bulletin line from the seat says how checks or merging are done, it overrides these steps.

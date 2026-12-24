@@ -40,10 +40,9 @@ RUNGS = ("uncommon", "rare", "epic", "legendary")
 
 
 def gate_flags(argv: list[str]) -> tuple[list[str], dict] | None:
-    """The arguments without `--floor`, `--why`, `--exclude`, `--judge`, `--effort`, `--final` and
+    """The arguments without `--floor`, `--why`, `--judge`, `--effort`, `--final` and
     `--fast`, `--resolution`, `--without-recorded`, and the commission fields they parse to (doc 127): the least
-    rarity the round's judge may have and why it was asked for (#6499), vendors that wrote the branch
-    though no session held it (doc 161 §6), a judge the owner or the brain asked for, repeated as a
+    rarity the round's judge may have and why it was asked for (#6499), a judge the owner or the brain asked for, repeated as a
     provider/model allowlist (5907 slice-2 D3), the effort the round runs at in place of its floor's
     (#7851), a fast-lane request, a round declared final, a round on the resolution alone (#8286), and a
     round without the workspace's recorded data (#10514; one scope, so not with `--resolution`). A floor
@@ -51,7 +50,7 @@ def gate_flags(argv: list[str]) -> tuple[list[str], dict] | None:
     or both agree. The flags stay structured here: a one-word reason can be a flag's own name without
     eating the flag."""
     rest, judge = [], []
-    commission = {"floor": "", "why": "", "exclude": "", "effort": "", "fast": False,
+    commission = {"floor": "", "why": "", "effort": "", "fast": False,
                   "final": False, "resolution": False, "without-recorded": False}
     it = iter(argv)
     for a in it:
@@ -81,14 +80,6 @@ def gate_flags(argv: list[str]) -> tuple[list[str], dict] | None:
             if not said.strip() or said.startswith("--") or len(said) > 500 or commission["why"]:
                 return None
             commission["why"] = said
-        elif a == "--exclude" or a.startswith("--exclude="):
-            named = a.split("=", 1)[1] if "=" in a else next(it, "")
-            if not named or named.startswith("-") or re.search(r"\s", named) or commission["exclude"]:
-                return None
-            import gate_grammar
-            if any(vendor not in gate_grammar.REVIEWERS for vendor in named.split(",")):
-                return None
-            commission["exclude"] = named
         elif a == "--judge" or a.startswith("--judge="):
             named = a.split("=", 1)[1] if "=" in a else next(it, "")
             if parse_judge(named) is None:
@@ -152,6 +143,9 @@ def main(argv: list[str]) -> int:
         return error("gate", str(why))
     if gone := [a for a in argv if a in ("--sandbox", "--full")]:
         print(f"{gone[0]} is gone: every round runs the full harness, inside its cage", file=sys.stderr)
+        return 1
+    if any(a.split("=", 1)[0] == "--exclude" for a in argv):
+        print("--exclude is gone: name each judge that may take the round with --judge <vendor>/<model>, repeated", file=sys.stderr)
         return 1
     split = gate_flags(argv)
     if split is None:
@@ -250,9 +244,6 @@ def go_gate(ws: Path, session: str, flags, kind: str, what: str, extra: dict, re
     if kind in ("status", "pr"):
         return go_read(ws, session, flags, kind, what)
     fast = bool(extra.get("fast"))
-    if extra.get("exclude"):
-        print("--exclude is not served on a Go workspace yet", file=sys.stderr)
-        return 1
     floor, why, effort = extra.get("floor", ""), extra.get("why", ""), extra.get("effort", "")
     judge_specs = extra.get("judges", [])
     final = bool(extra.get("final"))
@@ -515,6 +506,10 @@ def judge_of(reviewer: dict, run: dict) -> str:
 def gate_read(r: dict) -> str:
     """A commission, who it was given to and, once judged, its findings, each under its id."""
     lines = [gate_row(r)]
+    if r.get("turn"):
+        lines.append(r["turn"])
+    if r.get("aimed"):
+        lines.append(r["aimed"])
     if r.get("reviewer"):
         lines.append("judge: " + judge_of(r["reviewer"], r.get("run") or {}))
     result = r.get("result") or {}

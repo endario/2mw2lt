@@ -14,6 +14,22 @@ use the loaded skill’s “Base directory”: its parent’s parent is the plug
 When the first argument is `uninstall`, this is not an install: go to [Uninstall](#uninstall) with
 the arguments after it.
 
+## Ask which harnesses this machine runs
+
+On a first install, ask before running the engine. Skip it when the supplied arguments already name
+`--harnesses`, and on a finished install, which takes no new choice: the person changes it on the
+console's machine panel. Read what this machine is signed in to:
+
+```bash
+"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/install.py" harnesses
+```
+
+Its `suggested` names the harnesses with a sign-in here. Ask with your question tool, choosing
+several: *Which of these may 2mw2lt run on this machine?*, offering each of them, and name the
+others (`claude`, `codex`, `zcode`, `opencode`, `devin`, `antigravity`) as ones the person may add.
+In `signed_in`, `null` means this cannot tell: say so of those rather than that they are signed out.
+Then add `--harnesses <names, comma-separated>` to the engine's run, or `--harnesses none`.
+
 ## 1. Run the engine
 
 With no supplied arguments, execute on the current workspace explicitly:
@@ -253,6 +269,23 @@ asked for lanes with `--tracks`; give the workspace lanes now.
    On not yet or a refused merge, the desk's **Adopt your lanes** step links the pull request
    until it merges. Do not retry the merge or ask the person to.
 
+## The sign-ins left to the person
+
+When the engine ends, give the person this list, to run in their own terminal for each harness they
+want this machine to run and are not signed in to. Run none yourself. Where their shell has no such
+command, they install that vendor's CLI first.
+
+- `claude`: `claude auth login`
+- `codex`: `codex login`, with `--device-auth` over ssh
+- `opencode`: `opencode auth login`
+- `devin`: `devin auth login`, with `--force-manual-token-flow` over ssh
+- `antigravity`: sign in to the Antigravity app, or over ssh `agy login --no-browser`
+- `zcode`: their Z.ai key, pasted when this asks for it:
+
+  ```bash
+  ~/.local/share/2mw2lt-agent/current/bin/"$(uname -s | tr A-Z a-z)-$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')"/2mw2lt account add zai
+  ```
+
 ## 3. Connect
 
 Run `/2mw2lt:connect` in this session. It enrols this session, binds it and holds its stream. That
@@ -320,6 +353,10 @@ the key: ZCode launches only on a login holding a Z.ai key in `~/.config/claude-
 OpenCode Go account. Until then, and whenever a step the agent runs stops, the seat's kick names
 what is missing on which machine.
 
+The agent's own login also gets `zcode` in its `~/.local/bin`, where that folder holds none of its
+own: the CLI the agent keeps current, on a key that login holds, or a `zcode` of the person's own
+where their PATH has one. Another login on the machine gets none, and no key is copied to it.
+
 A plugin skill is not a slash command in ZCode: connect a ZCode session with
 `/skill 2mw2lt:connect`.
 
@@ -335,30 +372,35 @@ next, in one pass:
    when it is missing), put `~/.local/bin` first on `PATH` for the steps below, and check again.
 2. **GitHub.** Run `gh auth login -h github.com -p https -w` in the background. It prints a
    one-time code for <https://github.com/login/device>; give the person the code and say which
-   account to sign in as. Then `gh auth setup-git`. Over ssh, `gh` cannot reach the macOS keychain
+   account to sign in as. Over ssh, `gh` cannot reach the macOS keychain
    and stores the token in plain text; tell the person, and that `gh auth login` again at the
    machine's own screen moves it into the keychain.
-3. **git-lfs**, where the workspace's repository tracks files in LFS: a machine without it checks
-   out pointer files with no warning, and a push from it names LFS objects it never uploads.
-   `brew install git-lfs` on macOS, `sudo apt-get install -y git-lfs` on Debian, then
-   `git lfs install --skip-repo`. The machine's census reports the tool's absence, and where the
-   repository uses LFS the machine's health row and placement say so until it is installed.
-4. **The plugin**, at user scope:
+3. **The plugin**, at user scope:
    `claude plugin marketplace add endario/2mw2lt`, then
    `claude plugin install 2mw2lt@2mw2lt --scope user`.
-5. **The checkout** of the workspace's repository, a partial clone that leaves the
-   documentation's images out of the working tree; the agent keeps it that way, and git fetches a
-   file left out when it is read:
+4. **The checkout and the engine**, in one run of the engine from the plugin installed there, with
+   no `.`. An ssh shell has no `CLAUDE_PLUGIN_ROOT`, so read the root from that machine's
+   `claude`:
 
    ```bash
-   git clone --filter=blob:limit=256k --no-checkout https://github.com/<owner/name> && cd <name>
-   git sparse-checkout set --no-cone '/*' '!/documentation/**/*.png' '!/documentation/**/*.jpg' \
-     '!/documentation/**/*.webp' && git checkout main
+   root=$(claude plugin list --json | python3 -c '
+   import json, sys
+   try:
+       found = [p["installPath"] for p in json.load(sys.stdin) if (p["id"], p["scope"]) == ("2mw2lt@2mw2lt", "user")]
+   except (ValueError, KeyError, TypeError):
+       sys.exit("claude plugin list gave no readable list: run it by hand for why, or update the Claude CLI")
+   if not found:
+       sys.exit("2mw2lt is not installed at user scope on this machine: do step 3 again")
+   print(found[0])') &&
+   "${STEERING_PYTHON:-python3}" "$root/steering/enroll/install.py" --clone <owner/name>
    ```
-6. **The engine**, as in [Run the engine](#1-run-the-engine), from that checkout with the plugin
-   installed there. Its sign-in prints a code, and the page for the person's own browser: give them the
-   page. Where it also offers `verb.py join`, and you are enrolled in the workspace that machine joins,
-   ask the person's phone first instead, with the code as printed:
+
+   It clones the workspace's repository into `./<name>` (a path given after it is used instead),
+   leaving the documentation's images out of the working tree, installs there, and, where the
+   repository tracks files in LFS, sets git-lfs up and fetches them. Run the same command again to
+   resume. Its sign-in prints a code, and the page for
+   the person's own browser: give them the page. Where it also offers `verb.py join`, and you are
+   enrolled in the workspace that machine joins, ask the person's phone first instead, with the code as printed:
 
    ```bash
    "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/verb.py" join <your session> <code>

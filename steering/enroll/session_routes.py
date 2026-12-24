@@ -1627,6 +1627,14 @@ def series_floor(session: str, token: str, kind: str, repo: str, at: int | str, 
     return f"floored: {series} at {floor}; {answer.get('reach', '')}".rstrip("; ")
 
 
+def series_aim(session: str, token: str, repo: str, pr: int, machine: str, why: str, key: str) -> str:
+    """The seat aims a review series' next round at a machine, by the name a launch gives one
+    (`POST /gates/aims`). `key` is the line's occurrence id, so a resend after a lost answer is
+    answered from the first. Raises `Refused` or `Unsent`."""
+    write("/gates/aims", {"repo": repo, "pr": pr, "machine_name": machine, "why": why}, _own_key("gate.aim", session, key), SESSION_CARRIER, token)
+    return f"aimed: review {repo}#{pr} at {machine}; its next round takes it, once"
+
+
 def abandon(session: str, token: str, target: str, epoch: int, reason: str, key: str) -> str:
     """The holder abandons an ended epoch no machine observed running a model
     (`POST /gates/abandonments`) at the generation it holds. `key` is the line's occurrence id, so a

@@ -334,7 +334,9 @@ function arrived() {
 }
 
 // This module's own wake as it reaches the session, judged again: a move, a Stop or an answer may
-// have come since the read. Why it is dropped, or nothing where it goes on.
+// have come since the read. Why it is dropped, or nothing where it goes on. One that comes after its
+// pointer went as a prompt goes on too: the engine draws a row for a wake that is dropped, and none for
+// the turn this one starts.
 async function wakeRefusal($: EngineInterface, turnId: string | undefined): Promise<string | undefined> {
   const wake = sent
   if (fenced || !mayWake) {
@@ -343,8 +345,8 @@ async function wakeRefusal($: EngineInterface, turnId: string | undefined): Prom
   }
   arrived()
   // In a running turn the row costs nothing, and that turn's end offers the pointer again if it went unread.
-  if (turnId !== undefined) { if (wake) await $.state.set(APPENDED, true); return undefined }
-  return wake ? undefined : 'nothing is waiting'
+  if (wake && turnId !== undefined) await $.state.set(APPENDED, true)
+  return undefined
 }
 
 // A pointer appended into a running turn is read only if that turn makes another request, and a

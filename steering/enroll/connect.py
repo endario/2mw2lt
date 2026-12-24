@@ -1029,7 +1029,9 @@ def repo_line(ws: Path) -> str:
     wired before bindings existed carries no file, and the door that served this connect is the
     same source install resolved. Written back only when the workspace serves this checkout's own
     `origin` — the mismatch install refuses (#2618) is not persisted here — so the readers that
-    come after this one read the file alone (#4282)."""
+    come after this one read the file alone (#4282).
+
+    `repos: a, b` for a folder of repositories."""
     import door  # noqa: E402
     import json  # noqa: E402
     try:
@@ -1057,6 +1059,12 @@ def repo_line(ws: Path) -> str:
     if len(mine) != 1:
         return f"repo: unknown (the door does not list the workspace {wid})"
     if not mine[0].get("repo"):
+        # A folder of repositories has none of its own (stage 2 design S1), so each is named and none
+        # is offered as the one for `gh -R`.
+        wanted = [r["repository"] for r in mine[0].get("repositories") or []
+                  if isinstance(r, dict) and r.get("repository")]
+        if wanted:
+            return f"repos: {', '.join(wanted)}"
         return f"repo: unknown (the door names no repository for the workspace {wid})"
     if from_door:
         # Written only when the workspace serves this checkout's own `origin`: the mismatch

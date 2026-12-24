@@ -35,12 +35,44 @@ fetch() {  # <url> <sha256> <out>
     url="${RUNTIME_MIRROR_BASE%/}/${url#*://}"
     via=" via RUNTIME_MIRROR_BASE"
   fi
-  # --retry alone leaves an HTTP/2 stream error (curl 92) untried again, the one transient a
-  # runner's route to a pinned tarball keeps throwing (#5974's class, measured 2026-10-16).
-  # A connection that stalls once open is ended by the speed floor, so it cannot hold the tools lock.
-  curl -fsSL --retry 3 --retry-all-errors --speed-time 60 --speed-limit 1024 -o "$3" "$url" || {
-    local rc=$?; echo "runtime: $1 not fetched: curl exited $rc$via" >&2; rm -f "$3"; exit 1
-  }
+  # What a cut transfer fetched is kept under its digest, and the next try or run goes on from it.
+  # Each fetch takes the kept bytes by rename and writes a file of its own, so two never write one;
+  # a file a killed fetch left is taken once its process is gone. Only a digest names one.
+  local kept= work=$3 left rc try
+  if runtime_archive_cache_name "$2"; then
+    kept=${cache:-${XDG_CACHE_HOME:-${HOME:-/var/tmp}/.cache}/2mw2lt}
+    [ -n "$cache" ] || prune_runtime_archive_cache "$kept"
+    if mkdir -p "$kept" 2>/dev/null; then
+      kept=$kept/.partial.$2
+      work=$kept.$$
+      for left in "$kept" "$kept".*; do
+        [ -f "$left" ] || continue
+        [ "$left" = "$kept" ] || ! ps -p "${left##*.}" >/dev/null 2>&1 || continue
+        mv "$left" "$work" 2>/dev/null && break
+      done
+    else
+      kept=
+    fi
+  fi
+  # The tries are this loop's, each going on from what the last one left (curl's own --retry may
+  # start over), and an HTTP/2 stream error (curl 92) is tried again like any other, the one
+  # transient a runner's route to a pinned tarball keeps throwing (#5974's class, measured
+  # 2026-10-16). A connection that stalls once open is ended by the speed floor, so it cannot hold
+  # the tools lock.
+  for try in 1 2 3 4; do
+    rc=0
+    curl -fsSL -C - --speed-time 60 --speed-limit 1024 -o "$work" "$url" || rc=$?
+    [ "$rc" != 0 ] || break
+    # 33 and 36: the server will not go on from what is held, so it is asked for the whole.
+    case $rc in 33|36) rm -f "$work" ;; esac
+    [ "$try" = 4 ] || sleep "$try"
+  done
+  if [ "$rc" != 0 ]; then
+    echo "runtime: $1 not fetched: curl exited $rc$via" >&2
+    if [ -n "$kept" ] && [ -s "$work" ]; then mv "$work" "$kept"; else rm -f "$work"; fi
+    exit 1
+  fi
+  [ "$work" = "$3" ] || mv "$work" "$3" || exit 1
   sha_ok "$2" "$3" || { echo "runtime: $1 does not match its pinned digest$via" >&2; rm -f "$3"; exit 1; }
   if [ -n "$cache" ] && mkdir -p "$cache" 2>/dev/null; then
     if temp=$(mktemp "$cache/.fetch.XXXXXX" 2>/dev/null); then
@@ -67,7 +99,7 @@ prune_runtime_archive_cache() {  # <cache directory>: entries unread for 30 days
   while IFS= read -r -d '' file; do
     name=${file##*/}
     case $name in
-      .fetch.*) ;;
+      .fetch.*|.partial.*) ;;
       *) runtime_archive_cache_name "$name" || continue ;;
     esac
     rm -f "$file" 2>/dev/null || true
@@ -547,6 +579,7 @@ install_postgres() {  # <prefix>; built from the checked source, with build-prov
       rm -rf "$prefix" && mv "$prefix.part" "$prefix" && pg_pinned "$prefix" && return
   fi
   if [ "$(uname -s)" = Darwin ]; then
+    kit_developer_tools postgresql xcrun make cc || return 1
     sdk=$(xcrun --show-sdk-path)
     [ -d "$sdk" ] || { echo "runtime: an Apple SDK is required" >&2; return 1; }
   fi
@@ -595,8 +628,7 @@ install_backup_tools() {  # <bin_dir>; zstd, age, age-keygen and rclone land in 
   fi
   if [ "$("$dir/rclone" version 2>/dev/null | head -1)" != "rclone v$RCLONE_VERSION" ]; then
     fetch "https://downloads.rclone.org/v$RCLONE_VERSION/rclone-v$RCLONE_VERSION-osx-arm64.zip" "$RCLONE_DARWIN_ARM64_SHA256" "$TMP/rclone.zip"
-    python3 -c 'import sys, zipfile; z = zipfile.ZipFile(sys.argv[1]); open(sys.argv[2], "wb").write(z.read(sys.argv[3]))' \
-      "$TMP/rclone.zip" "$TMP/rclone" "rclone-v$RCLONE_VERSION-osx-arm64/rclone"
+    kit_unzip "$TMP/rclone.zip" "rclone-v$RCLONE_VERSION-osx-arm64/rclone" "$TMP/rclone"
     install -m 755 "$TMP/rclone" "$dir/rclone"
   fi
 }
@@ -727,8 +759,7 @@ kit_extract_jq() { cp "$archive" "$tree/bin/jq" && chmod 755 "$tree/bin/jq"; }
 kit_extract_gitleaks() { tar -xzf "$archive" -C "$tree/bin" gitleaks; }
 kit_extract_gh() {  # gh ships zips for macOS and tarballs for Linux
   case "$archive" in
-    *.zip) python3 -c 'import sys, zipfile; z = zipfile.ZipFile(sys.argv[1]); open(sys.argv[2], "wb").write(z.read(next(n for n in z.namelist() if n.endswith("/bin/gh"))))' \
-        "$archive" "$tree/bin/gh" && chmod 755 "$tree/bin/gh" ;;
+    *.zip) kit_unzip "$archive" '*/bin/gh' "$tree/bin/gh" && chmod 755 "$tree/bin/gh" ;;
     *) kit_tar_member -xzf '*/bin/gh' gh ;;
   esac
 }
@@ -736,8 +767,7 @@ kit_extract_gh() {  # gh ships zips for macOS and tarballs for Linux
 kit_extract_gitlfs() {  # a zip for macOS, a tarball for Linux: the binary is at git-lfs-<version>/git-lfs
   # The staged archive carries no extension, so a zip is known by its magic.
   case "$(head -c 2 "$archive")" in
-    PK) python3 -c 'import sys, zipfile; z = zipfile.ZipFile(sys.argv[1]); open(sys.argv[2], "wb").write(z.read(next(n for n in z.namelist() if n.endswith("/git-lfs"))))' \
-        "$archive" "$tree/bin/git-lfs" && chmod 755 "$tree/bin/git-lfs" ;;
+    PK) kit_unzip "$archive" '*/git-lfs' "$tree/bin/git-lfs" && chmod 755 "$tree/bin/git-lfs" ;;
     *) tar -xzf "$archive" -C "$tree/bin" --strip-components=1 "git-lfs-$GIT_LFS_VERSION/git-lfs" ;;
   esac
 }
@@ -757,8 +787,7 @@ kit_extract_yq() { cp "$archive" "$tree/bin/yq" && chmod 755 "$tree/bin/yq"; }
 kit_extract_shfmt() { cp "$archive" "$tree/bin/shfmt" && chmod 755 "$tree/bin/shfmt"; }
 kit_extract_shellcheck() { kit_tar_member -xJf '*/shellcheck' shellcheck; }
 kit_extract_astgrep() {  # the app zip holds sg beside it, a name upstream deprecates: kept is ast-grep
-  python3 -c 'import sys, zipfile; z = zipfile.ZipFile(sys.argv[1]); open(sys.argv[2], "wb").write(z.read("ast-grep"))' \
-    "$archive" "$tree/bin/ast-grep" && chmod 755 "$tree/bin/ast-grep"
+  kit_unzip "$archive" ast-grep "$tree/bin/ast-grep" && chmod 755 "$tree/bin/ast-grep"
 }
 kit_extract_delta() { kit_tar_member -xzf '*/delta' delta; }
 
@@ -769,6 +798,7 @@ kit_extract_tree() {  # the one kit tool built from source: a host without a com
     echo "runtime: tree needs make and a C compiler to build; this host's PATH lacks:$lacking" >&2
     return 1
   }
+  kit_developer_tools tree make cc || return 1
   tar -xzf "$archive" -C "$stage" || return 1
   ( cd "$stage/unix-tree-$TREE_VERSION" && make -s CC=cc tree >/dev/null 2>&1 ) || {
     echo "runtime: tree $TREE_VERSION did not build" >&2
@@ -777,15 +807,35 @@ kit_extract_tree() {  # the one kit tool built from source: a host without a com
   install -m 755 "$stage/unix-tree-$TREE_VERSION/tree" "$tree/bin/tree"
 }
 
-# kit_conda_payload unpacks the payload tar.zst inside a .conda artifact, itself a zip. Python
-# reads the zip because GNU tar does not; the pinned bootstrap zstd decompresses the payload;
-# the artifact itself was digest-checked before this ran.
+# kit_unzip writes the member of <zip> that <pattern> names to <dest>. macOS's python3 is a shim
+# that raises an install dialog until the Command Line Tools are there; its unzip is not.
+kit_unzip() {  # <zip> <pattern> <dest>
+  if command -v unzip >/dev/null 2>&1; then unzip -p "$1" "$2" >"$3"; return; fi
+  python3 -c 'import fnmatch, sys, zipfile; z = zipfile.ZipFile(sys.argv[1]); open(sys.argv[3], "wb").write(z.read(next(n for n in z.namelist() if fnmatch.fnmatchcase(n, sys.argv[2]))))' "$@"
+}
+
+# kit_developer_tools is whether macOS can build <name> from source with <tool>...: without a
+# developer directory, /usr/bin's make, cc and xcrun are shims that raise an install dialog.
+kit_developer_tools() {  # <name> <tool>...
+  local name=$1 tool
+  shift
+  [ "$(uname -s)" != Darwin ] || xcode-select -p >/dev/null 2>&1 && return
+  for tool in "$@"; do
+    case "$(command -v "$tool")" in
+      "${KIT_SHIM_DIR:-/usr/bin}"/*|"")
+        echo "runtime: $name is built from source and waits for the Command Line Tools (xcode-select --install)" >&2
+        return 1 ;;
+    esac
+  done
+}
+
+# kit_conda_payload unpacks the payload tar.zst inside a .conda artifact, itself a zip. The pinned
+# bootstrap zstd decompresses the payload; the artifact was digest-checked before this ran.
 kit_conda_payload() {  # <artifact> <dest> <zstd>; payload lands at <dest>/payload
   local artifact=$1 dest=$2 zstd=$3 payload
   mkdir -p "$dest" || return 1
   payload="$dest/payload.tar.zst"
-  python3 -c 'import sys, zipfile; z = zipfile.ZipFile(sys.argv[1]); names = [n for n in z.namelist() if n.startswith("pkg-") and n.endswith(".tar.zst")]; len(names) == 1 or sys.exit("runtime: %s holds %d pkg-*.tar.zst members" % (sys.argv[1], len(names))); open(sys.argv[2], "wb").write(z.read(names[0]))' \
-    "$artifact" "$payload" || return 1
+  kit_unzip "$artifact" 'pkg-*.tar.zst' "$payload" || return 1
   mkdir -p "$dest/payload" || return 1
   "$zstd" -d -q -c "$payload" >"$dest/payload.tar" && tar -xf "$dest/payload.tar" -C "$dest/payload"
 }
@@ -933,6 +983,68 @@ link_kit() {  # <name> <version flag> <target> <bin_dir>
   found=$(PATH="$dir:/opt/homebrew/bin:$PATH" command -v "$name" 2>/dev/null || true)
   if [ -n "$found" ] && "$found" "$flag" >/dev/null 2>&1; then return 0; fi
   ln -sfn "$target" "$link"
+}
+
+# other_zcode prints the first zcode on <search path> that is not `2mw2lt zcode`'s own: a person's,
+# which is never run here, only found.
+other_zcode() {  # <search path> <shim>
+  local rest="$1:" dir path
+  # Split as the shell searches it: no name read as a pattern, an empty entry the current directory.
+  while [ -n "$rest" ]; do
+    dir=${rest%%:*}
+    rest=${rest#*:}
+    path=${dir:-.}/zcode
+    [ -f "$path" ] && [ -x "$path" ] || continue
+    [ "$path" -ef "$2" ] && continue
+    case "$path $(readlink "$path" 2>/dev/null)" in *"/.local/share/2mw2lt-agent/"*) continue ;; esac
+    printf '%s\n' "$path"
+    return 0
+  done
+  return 1
+}
+
+# zcode_command links `zcode` for whoever uses the agent's login to `2mw2lt zcode`, through a script of
+# its own under <tools>: it runs the current release's binary, or a zcode of the person's own where the
+# PATH it is run on has one. Theirs in <bin_dir> is left as it is.
+zcode_command() {  # <tools> <bin_dir>
+  local shim=$1/command-zcode/zcode link=$2/zcode
+  mkdir -p "$1/command-zcode" "$2"
+  {
+    echo '#!/bin/sh'
+    declare -f other_zcode
+    cat <<'SH'
+if theirs=$(other_zcode "$PATH" "$0"); then
+  echo "zcode: you have your own zcode at $theirs, so this runs it" >&2
+  exec "$theirs" "$@"
+fi
+# Which release to run is read with the system's own uname: a PATH that lacks it is still a person's.
+uname=/usr/bin/uname
+[ -x "$uname" ] || uname=/bin/uname
+case "$("$uname" -s)" in
+  Darwin) os=darwin ;;
+  Linux) os=linux ;;
+  *) echo "zcode: $uname did not name this system, so no release can be picked" >&2; exit 69 ;;
+esac
+arch=$("$uname" -m)
+case "$arch" in x86_64) arch=amd64 ;; aarch64) arch=arm64 ;; esac
+bin=$HOME/.local/share/2mw2lt-agent/current/bin
+# The release holds the agent's architecture, which a translated shell does not name.
+for exe in "$bin/$os-$arch/2mw2lt" "$bin/$os"-*/2mw2lt; do
+  [ -x "$exe" ] && exec "$exe" zcode "$@"
+done
+echo "zcode: the 2mw2lt agent has no release installed here" >&2
+exit 69
+SH
+  } > "$shim.new"
+  chmod 755 "$shim.new"
+  mv "$shim.new" "$shim"
+  if [ "$(readlink "$link" 2>/dev/null)" = "$shim" ]; then
+    rm -f "$link"  # ours: decided again below
+  elif [ -e "$link" ] || [ -L "$link" ]; then
+    echo "agent-tools: $link is a zcode of this host's own, which is left as it is"
+    return 0
+  fi
+  ln -s "$shim" "$link"
 }
 
 install_session_kit() {  # <tools> <bin_dir>; every tool on every OS, linked where the host has none

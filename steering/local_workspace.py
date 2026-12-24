@@ -1,11 +1,14 @@
 """The workspace: one directory per repository, shared by every worktree of it."""
 from __future__ import annotations
 
+import json
 import os
 import re
+import stat
 import subprocess
 import sys
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -150,6 +153,8 @@ def placed_served(root: Path) -> Path | None:
     resumed or rehomed in such a clone is told no STEERING_WORKSPACE, and its hold, enrolment and
     records still belong to the served root the agent serves, never to the clone. The configuration
     file is read, never git asked: this runs in every hook, under its budget (#3064)."""
+    if not _is_gitdir(root / ".git"):
+        return None   # a folder of repositories, or whatever else only holds a file of that name
     try:
         text = (root / ".git" / "config").read_text()
     except (OSError, UnicodeDecodeError):
@@ -165,7 +170,14 @@ def placed_served(root: Path) -> Path | None:
             served = value.strip().strip('"')
     if not served or not os.path.isabs(served) or not Path(served).is_dir():
         return None
-    return Path(served)
+    folder = Path(served)
+    if not _is_checkout(folder):
+        # What is checked is what is used: the directory the path leads to, not the links it goes through.
+        folder = folder.parent.resolve() / folder.name
+        if not _named_folder(folder):
+            return None
+        _trusted_folder(folder)
+    return folder
 
 
 def required_workspace_root(anchor: Path, timeout: float | None = LOCAL_READ_SECONDS,
@@ -177,6 +189,8 @@ def required_workspace_root(anchor: Path, timeout: float | None = LOCAL_READ_SEC
     """
     try:
         return workspace_root(anchor, timeout) if configured else common_root(anchor, timeout)
+    except UntrustedFolder as error:
+        raise SystemExit(error.stderr) from None
     except subprocess.CalledProcessError as error:
         if "not a git repository" not in error.stderr:
             raise
@@ -193,10 +207,15 @@ def common_root(anchor: Path, timeout: float | None = None) -> Path:
 
     Read from the files git itself reads where their shape is the ordinary one. A `git` process
     under a budget waited seconds to be scheduled on a loaded machine, and each budget was a
-    cliff: a hook dropped its observation and the Stop hook stopped asking for a hold (#3064)."""
-    common = _common_dir(anchor, timeout)
-    if common is not None:
-        return common.parent
+    cliff: a hook dropped its observation and the Stop hook stopped asking for a hold (#3064).
+
+    A folder of repositories is no repository (stage 2 design S1): it is its own root, by the binding
+    install wrote in it, for whatever lies in it and in none of its checkouts."""
+    found = _common_dir(anchor, timeout)
+    if isinstance(found, Folder):
+        return found.root
+    if found is not None:
+        return found.parent
     env = {name: value for name, value in os.environ.items() if name not in _REDIRECTIONS}
     out = local_read(["git", "-C", str(anchor), "rev-parse", "--path-format=absolute", "--git-common-dir"],
                      f"the workspace lookup from {anchor}", timeout,
@@ -214,16 +233,22 @@ _GIT_ENV = ("GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_CEILING_DIRECTORI
             "GIT_DISCOVERY_ACROSS_FILESYSTEM")
 
 
-def _is_gitdir(d: Path) -> bool:
-    """HEAD, objects and refs, with a HEAD git would read: a symbolic ref or an object name."""
+_HEAD = re.compile(rb"ref:\s*refs/|[0-9a-fA-F]{40}")
+
+
+def _is_gitdir(d: Path, common: Path | None = None) -> bool:
+    """HEAD, objects and refs, with a HEAD git would read (its validate_headref): a symbolic ref, a link to
+    one, or an object name. A linked worktree's directory keeps the last two in `common`."""
+    head = d / "HEAD"
     try:
-        head = _pointer((d / "HEAD").read_bytes().decode())
+        if head.is_symlink() and os.readlink(head).startswith("refs/"):
+            named = True
+        else:
+            named = head.is_file() and _HEAD.match(head.read_bytes()[:255]) is not None
     except OSError:
         return False
-    if head is None:
-        return False
-    named = head.startswith("ref: refs/") or (len(head) in (40, 64) and all(c in "0123456789abcdef" for c in head))
-    return named and (d / "objects").is_dir() and (d / "refs").is_dir()
+    common = common or d
+    return named and (common / "objects").is_dir() and (common / "refs").is_dir()
 
 
 def _pointer(text: str) -> str | None:
@@ -234,15 +259,171 @@ def _pointer(text: str) -> str | None:
 
 
 def _mine(p: Path) -> bool:
-    return p.stat().st_uid == os.geteuid()
+    return os.stat(p).st_uid == os.geteuid()
 
 
-def _read_common_dir(anchor: Path) -> Path | None:
-    if any(name in os.environ for name in _GIT_ENV):
-        return None
+@dataclass(frozen=True)
+class Folder:
+    """A folder of repositories, wired by install and itself no repository (stage 2 design S1)."""
+    root: Path
+
+
+# `checkout_binding.BINDING`, spelt here because this module is in every client's closure and that one is not.
+_BINDING = Path(".claude") / "steering-workspace"
+_WORKSPACE_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
+
+
+def _named_folder(d: Path) -> bool:
+    """Whether the binding in `d` names a workspace this login's own registry, outside `d`, holds as `d`."""
+    try:
+        if not stat.S_ISREG(os.lstat(d / _BINDING).st_mode):
+            return False
+        bound = (d / _BINDING).read_text().strip()
+        if not _WORKSPACE_ID.fullmatch(bound):
+            return False
+        where = os.environ.get("STEERING_AGENT_REGISTRY") or Path.home() / ".config" / "2mw2lt" / "workspaces"
+        entry = json.loads((Path(where) / f"{bound}.json").read_text())
+        return os.path.samefile(entry["root"], d)
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+class UntrustedFolder(subprocess.CalledProcessError):
+    """A folder this login's registry names, which another login could configure its clients through. It is a
+    lookup that found no workspace, as git's own refusal is, and `stderr` says why."""
+
+    def __init__(self, folder: Path, theirs: Path):
+        super().__init__(128, ["workspace lookup", str(folder)], "",
+                         f"{folder} is a workspace, but another login could change {theirs}, so nothing in it is "
+                         "followed; make it writable by you alone, then run this again")
+
+    def __str__(self) -> str:
+        return self.stderr
+
+
+def _trusted_folder(d: Path) -> None:
+    if theirs := _others_folder(d):
+        raise UntrustedFolder(d, theirs)
+
+
+def _others_folder(d: Path) -> Path | None:
+    """The first path another login could configure `d`'s clients through, or None. Its binding and `.env` choose
+    the door credentials go to, so they and each directory holding them are this login's own, no link, and
+    writable by no other, and each directory above is so or root's, as ssh asks of its own files. A sticky
+    directory above is one whose entries only their owners move."""
+    try:
+        for p, kind in ((d, stat.S_ISDIR), (d / ".claude", stat.S_ISDIR), (d / _BINDING, stat.S_ISREG), (d / ".env", stat.S_ISREG)):
+            try:
+                st = os.stat(p, follow_symlinks=False)
+            except FileNotFoundError:
+                if p.name == ".env":
+                    continue
+                raise
+            if not kind(st.st_mode) or st.st_uid != os.geteuid() or _others_write(p, st):
+                return p
+        for p in d.parents:
+            st = os.stat(p, follow_symlinks=False)
+            if st.st_uid not in (0, os.geteuid()) or (not st.st_mode & stat.S_ISVTX and _others_write(p, st)):
+                return p
+    except OSError as e:
+        return Path(e.filename or d)
+    return None
+
+
+def _others_write(p: Path, st: os.stat_result) -> bool:
+    if st.st_mode & stat.S_IWOTH:
+        return True
+    if st.st_mode & stat.S_IWGRP and not _own_group(p, st.st_gid):
+        return True
+    return sys.platform == "darwin" and _acl_grants_write(p)
+
+
+def _own_group(p: Path, gid: int) -> bool:
+    """Whether `gid` is the private group Linux gives a login, whose umask then leaves its files group-writable.
+    An access list's grants show in the same mode bits, so a path with one is not judged by its group."""
+    import grp
+    import pwd
+    try:
+        login, group = pwd.getpwuid(os.geteuid()), grp.getgrgid(gid)
+        listed = hasattr(os, "listxattr") and "system.posix_acl_access" in os.listxattr(p, follow_symlinks=False)
+    except (KeyError, OSError):
+        return False
+    if listed or gid != login.pw_gid or group.gr_name != login.pw_name or set(group.gr_mem) - {login.pw_name}:
+        return False
+    # A login whose primary group it is, is in no list of the group's own.
+    return not any(other.pw_gid == gid and other.pw_uid != login.pw_uid for other in pwd.getpwall())
+
+
+# What lets its holder change a file, or what a directory holds, in macOS's access lists.
+_ACL_WRITES = {"write", "append", "delete", "delete_child", "writesecurity", "chown"}
+
+
+def _acl_grants_write(p: Path) -> bool:
+    """Whether a macOS access list lets anyone write `p`: the mode bits do not show one."""
+    import ctypes
+    libc = ctypes.CDLL(None)
+    libc.acl_get_link_np.restype = libc.acl_to_text.restype = ctypes.c_void_p
+    libc.acl_get_link_np.argtypes = [ctypes.c_char_p, ctypes.c_int]
+    libc.acl_to_text.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    libc.acl_free.argtypes = [ctypes.c_void_p]
+    acl = libc.acl_get_link_np(os.fsencode(p), 0x100)   # ACL_TYPE_EXTENDED
+    if not acl:
+        return False
+    text = libc.acl_to_text(acl, None)
+    try:
+        # `user:<uuid>:<name>:<uid>:allow,<flags>:<permission>,…`, one a line after a header
+        entries = [line.split(":") for line in ctypes.string_at(text).decode().splitlines()[1:]] if text else [["allow", "write"]]
+    finally:
+        libc.acl_free(acl)
+        if text:
+            libc.acl_free(text)
+    return any(e[-2].split(",")[0] == "allow" and _ACL_WRITES & set(e[-1].split(",")) for e in entries if len(e) > 1)
+
+
+def _in_gitdir(d: Path) -> bool:
+    """Whether git would take `d` itself for a git directory, a bare repository or a worktree's."""
+    if not os.path.lexists(d / "HEAD"):
+        return False
+    pointer = d / "commondir"
+    if not os.path.lexists(pointer):
+        return _is_gitdir(d)
+    try:
+        target = _pointer(pointer.read_bytes().decode()) if pointer.is_file() else None
+    except (OSError, UnicodeDecodeError):
+        return False
+    return target is not None and _is_gitdir(d, (d / target).resolve())
+
+
+def _is_checkout(d: Path) -> bool:
+    """Whether `d` holds a `.git` that is a git directory or says where one is, sound or not: any other
+    file or directory of that name makes `d` no checkout."""
+    dotgit = d / ".git"
+    if dotgit.is_dir():
+        return _is_gitdir(dotgit)
+    return dotgit.is_file() and dotgit.read_bytes().startswith(b"gitdir:")
+
+
+def _read_folder(here: Path) -> Folder | None:
+    """The bound folder `here` is in, unless a checkout or a git directory is nearer; one another login could
+    change raises `UntrustedFolder`, never a root further up. Unlike git's, the search crosses a filesystem
+    boundary: a folder may hold a mount."""
+    for d in (here, *here.parents):
+        if _is_checkout(d) or _in_gitdir(d):
+            return None
+        if _named_folder(d):
+            _trusted_folder(d)
+            return Folder(d)
+    return None
+
+
+def _read_common_dir(anchor: Path) -> Path | Folder | None:
     here = anchor.resolve()
     if not here.is_dir():
         return None   # git -C refuses it, and so must the lookup
+    if folder := _read_folder(here):
+        return folder
+    if any(name in os.environ for name in _GIT_ENV):
+        return None
     device = here.stat().st_dev
     for d in (here, *here.parents):
         if d.stat().st_dev != device:
@@ -274,23 +455,31 @@ def _read_common_dir(anchor: Path) -> Path | None:
             common = (gitdir / target).resolve()
         else:
             common = gitdir
-        return common if _is_gitdir(common) else None
+        # A HEAD padded otherwise than git writes it is git's to judge.
+        return common if _is_gitdir(common) and _pointer((common / "HEAD").read_bytes().decode()) else None
     return None
 
 
-def _common_dir(anchor: Path, timeout: float | None = None) -> Path | None:
-    """The common directory read from `.git`, a worktree's pointers and HEAD on the way up from
-    `anchor`, or None where `common_root` asks git instead: an anchor that is not a directory, a
+def _common_dir(anchor: Path, timeout: float | None = None) -> Path | Folder | None:
+    """The bound folder `anchor` is in, or the common directory read from `.git`, a worktree's
+    pointers and HEAD on the way up from it, or None where `common_root` asks git instead: an anchor that is not a directory, a
     symlinked or foreign-owned `.git`, a padded pointer, a bare repository, a filesystem boundary,
     a HEAD git would not read, or an environment that redirects git. The reads run on a thread
     held to `timeout`, so a stalled mount is refused as a slow `git` would be."""
     def read():
         try:
             return _read_common_dir(anchor)
+        except UntrustedFolder as e:
+            return e
         except (OSError, ValueError, RuntimeError):
             return None
+
+    def answer(found):
+        if isinstance(found, UntrustedFolder):
+            raise found
+        return found
     if timeout is None:
-        return read()
+        return answer(read())
     import threading
     got: list = []
     # A daemon thread, which a stalled read cannot keep the process alive for.
@@ -299,7 +488,7 @@ def _common_dir(anchor: Path, timeout: float | None = None) -> Path | None:
     t.join(timeout)
     if not got:
         raise LocalReadTimeout(f"the workspace lookup from {anchor}", timeout)
-    return got[0]
+    return answer(got[0])
 
 
 def origin_slug(anchor: Path, timeout: float | None = LOCAL_READ_SECONDS) -> str | None:

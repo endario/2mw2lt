@@ -2,7 +2,9 @@
 """`/2mw2lt:install`'s engine (doc 129): a repository becomes a working, observed workspace.
 
     install.py [workspace] [invite-code] [--codex] [--team <id>] [--gh-account <login>] [--login <login>]
-               [--door <door>] [--tracks]
+               [--door <door>] [--tracks] [--clone <owner>/<repo>]
+                                        --clone makes the checkout first, at the workspace path
+                                        or ./<repo>;
                                         install, or resume one half done; --codex writes no hooks;
                                         --tracks asks the skill to draft the workspace's lanes
                                         after the run, on a finished install as on a first one:
@@ -60,6 +62,7 @@ python_floor.require()
 import asyncio
 import base64
 import contextlib
+import dataclasses
 import getpass
 import hashlib
 import http.client
@@ -69,10 +72,12 @@ import platform
 import pwd
 import re
 import shutil
+import stat
 import signal
 import socket
 import subprocess
 import tarfile
+import tempfile
 import threading
 import time
 import tomllib
@@ -90,6 +95,7 @@ sys.path.insert(0, str(STEERING))
 sys.path.insert(0, str(HERE))
 
 import agentjob  # noqa: E402
+import claude_signin  # noqa: E402
 import contract  # noqa: E402
 import credential  # noqa: E402
 import door as door_mod  # noqa: E402
@@ -102,7 +108,7 @@ import ghauth  # noqa: E402
 import selfupdate  # noqa: E402
 import verb_help  # noqa: E402
 from local_workspace import (DEFAULT_AGENT_PORT, LOCAL_READ_SECONDS, LocalReadTimeout, common_root,  # noqa: E402
-                             local_read, origin_slug, write_agent_port)
+                             github_slug, local_read, origin_slug, origin_url, write_agent_port)
 
 CLIENT = "2mw2lt-install"
 DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
@@ -149,15 +155,18 @@ TRANSIENT = frozenset({502, 503, 504})  # a gateway's answer while what is behin
 # Coordination's 503s for an outage that passes, unlike its capacity deferral or a missing
 # configuration, which waiting does not mend.
 PASSING = frozenset({"verifier-unavailable", "authority-elapsed", "deadline", "identity-stale", "upstream"})
+# Its 503s for a request it has too many of at once, whose `Retry-After` says when to ask again.
+BUSY = frozenset({"in-flight-total", "in-flight-credential"})
 
 
 class Unanswered(Exception):
     """The console or a door did not answer, or a gateway answered for it: worth asking again."""
 
-    def __init__(self, reason: str, after: float | None = None, limited: bool = False):
+    def __init__(self, reason: str, after: float | None = None, limited: bool = False, status: int | None = None):
         super().__init__(reason)
         self.after = after
         self.limited = limited  # it did answer: a rate limit asking for a pause (#6457)
+        self.status = status  # what it answered, None when nothing did
 
 
 def _who(url: str) -> str:
@@ -213,9 +222,13 @@ def ask(method: str, url: str, body: dict | None = None, token: str | None = Non
         # of those, only a passing outage is asked again.
         code = got.get("code") if isinstance(got, dict) else None
         if e.code == 429:
-            raise Unanswered("429, too many requests", _retry_after(e.headers), limited=True) from None
+            raise Unanswered("429, too many requests", _retry_after(e.headers), limited=True, status=429) from None
+        if e.code == 503 and code in BUSY:
+            raise Unanswered(str(code), _retry_after(e.headers), limited=True, status=503) from None
         if e.code in TRANSIENT and (code in PASSING or not (isinstance(got, dict) and (got.get("error") or code))):
-            raise Unanswered(str(code or e.code), _retry_after(e.headers)) from None
+            detail = got.get("detail") if isinstance(got, dict) else None
+            raise Unanswered(f"{code or e.code}{f': {detail}' if detail else ''}", _retry_after(e.headers),
+                             status=e.code) from None
         return e.code, got if isinstance(got, dict) else {}
     except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException) as e:
         raise Unanswered(_reason(e)) from None
@@ -238,8 +251,22 @@ def call(method: str, url: str, body: dict | None = None, token: str | None = No
     try:
         return ask(method, url, body, token, timeout, key)
     except Unanswered as e:
-        raise Stop(f"{_who(url)} at {_origin(url)} did not answer ({e}); "
-                   "check the network, then run install again") from None
+        raise _gave_up(url, e, e.after) from None
+
+
+def _gave_up(url: str, e: Unanswered, pause: float | None) -> Stop:
+    """Why a request is not asked again: a pause asked for and an answer given are said as
+    themselves, and the network is named only where nothing answered."""
+    said = f"{_who(url)} at {_origin(url)}"
+    if e.limited:
+        asked = f" of {pause:.0f}s" if pause else ""
+        stop = Stop(f"{said} asked for a pause{asked} ({e}), longer than this run waits; run install again after it")
+    elif e.status:
+        stop = Stop(f"{said} answered {e.status} ({e}); run install again, or ask its operator if it repeats")
+    else:
+        stop = Stop(f"{said} did not answer ({e}); check the network, then run install again")
+    stop.unanswered = e
+    return stop
 
 
 def waited(method: str, url: str, deadline: float, body: dict | None = None,
@@ -253,9 +280,12 @@ def waited(method: str, url: str, deadline: float, body: dict | None = None,
         except Unanswered as e:
             pause = max(delay, e.after or 0)
             if time.monotonic() + pause > deadline:
-                raise Stop(f"{_who(url)} at {_origin(url)} did not answer ({e}); "
-                           "check the network, then run install again") from None
-            say("", f"{_who(url)} {'asked for a pause' if e.limited else 'did not answer'} ({e}); retrying")
+                raise _gave_up(url, e, pause) from None
+            if e.status and not e.limited:
+                did = f"answered {e.status}" + ("" if str(e) == str(e.status) else f" ({e})")
+            else:
+                did = f"{'asked for a pause' if e.limited else 'did not answer'} ({e})"
+            say("", f"{_who(url)} {did}; retrying")
             sleep(pause)
             delay = min(delay * 2, 60.0)
 
@@ -326,6 +356,189 @@ def repository(root: Path) -> str:
     if not repo:
         raise Stop(f"{root} has no GitHub origin; add one (`git remote add origin …`) and run this again")
     return repo
+
+
+# The shape of a checkout the product keeps (machine/internal/partial), so a new one never fetches
+# what the agent would then take out of its working tree.
+CLONE_FILTER = "blob:limit=256k"
+CLONE_SPARSE = ("/*", "!/documentation/**/*.png", "!/documentation/**/*.jpg", "!/documentation/**/*.webp")
+GH_LOGIN = "gh auth login -h github.com -p https -w"
+# A first clone or an LFS pull takes as long as the repository and the link make it.
+TRANSFER_SECONDS = 3600
+
+
+def _git(*args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
+    try:
+        return subprocess.run(["git", *args], capture_output=True, text=True, timeout=TRANSFER_SECONDS,
+                              env={**os.environ, "GIT_TERMINAL_PROMPT": "0", **(env or {})})
+    except subprocess.TimeoutExpired:
+        raise Stop(f"git {' '.join(args[:3])} did not finish in {TRANSFER_SECONDS}s; run install again") from None
+    except FileNotFoundError:
+        raise Stop("git is not installed here; install it (on a Mac, `xcode-select --install`), "
+                   "then run install again") from None
+
+
+def _said(done: subprocess.CompletedProcess) -> str:
+    lines = (done.stderr or done.stdout).strip().splitlines()
+    return lines[-1] if lines else f"exit {done.returncode}"
+
+
+def _gh_said(done: subprocess.CompletedProcess) -> str:
+    """All gh said but its token lines: which account and which check is rarely the last line."""
+    lines = [line.strip() for line in f"{done.stdout}\n{done.stderr}".splitlines()]
+    return "; ".join(line for line in lines if line and "token:" not in line.lower()) or f"exit {done.returncode}"
+
+
+def _sign_git_in() -> None:
+    """Git reads GitHub as the login gh holds, for this clone and every fetch after it. Where it
+    cannot be made to, the reason is said: the clone that follows may still read a public
+    repository, or a sign-in git already holds."""
+    for verb, remedy in (("status", f"only you can sign in: run `{GH_LOGIN}`"),
+                         ("setup-git", "fix what gh says, then run install again")):
+        args = ["gh", "auth", verb, "--hostname", "github.com"]
+        try:
+            # The active account alone: a stale second one fails `status` and blocks nothing.
+            done = subprocess.run(args + ["--active"] * (verb == "status"), capture_output=True, text=True, timeout=30)
+            if done.returncode and "unknown flag: --active" in done.stderr:  # a gh from before two accounts
+                done = subprocess.run(args, capture_output=True, text=True, timeout=30)
+        except FileNotFoundError:
+            say("checkout", "gh is not installed, so git uses the sign-in it already holds, if any")
+            return
+        except subprocess.TimeoutExpired:
+            say("checkout", f"`gh auth {verb}` did not answer in 30s, so git was not set up to use gh's "
+                            "sign-in; run install again")
+            return
+        if done.returncode:
+            say("checkout", f"`gh auth {verb}` failed: {_gh_said(done)}; {remedy}")
+            return
+
+
+def clone_checkout(repo: str, target: Path) -> Path:
+    """The checkout `--clone` names, made at `target` unless one of `repo` is already there, so a
+    run that stopped resumes. Signing in is the person's: a clone GitHub refuses names the command."""
+    if target.exists() and (not target.is_dir() or any(target.iterdir())):
+        url = origin_url(target) if (target / ".git").is_dir() else None
+        # The same owner/name on another host is another repository.
+        held = github_slug(url) if url else None
+        if (held or "").lower() != repo.lower():
+            raise Stop(f"{target} exists and is not a checkout of github.com/{repo}; name another directory, "
+                       "or move it aside")
+        # A run that could not set this up is run again.
+        _sign_git_in()
+    else:
+        _sign_git_in()
+        say("checkout", f"cloning {repo} to {target}")
+        done = _git("clone", f"--filter={CLONE_FILTER}", "--no-checkout",
+                    f"https://github.com/{repo}.git", str(target))
+        if done.returncode:
+            first = "" if shutil.which("gh") else "install GitHub's CLI (https://cli.github.com), "
+            raise Stop(f"could not clone {repo}: {_said(done)}. Where that is a sign-in, only you can do it: "
+                       f"{first}run `{GH_LOGIN}` as an account that reads {repo}, then run install again")
+    if _git("-C", str(target), "rev-parse", "-q", "--verify", "HEAD").returncode:
+        raise Stop(f"{target} holds no commit: a clone that did not finish, or {repo} has none yet; "
+                   "move it aside, then run install again")
+    # A clone made here, or one stopped before its files were written.
+    if not _git("-C", str(target), "ls-files").stdout:
+        branch = _git("-C", str(target), "symbolic-ref", "--short", "HEAD").stdout.strip()
+        for args in (["sparse-checkout", "set", "--no-cone", *CLONE_SPARSE], ["checkout", branch]):
+            # Pointers for now: a machine whose git already names git-lfs may not have it until the
+            # agent's tool kit is in, which hydrate_lfs comes after.
+            done = _git("-C", str(target), "-c", "filter.lfs.smudge=", "-c", "filter.lfs.process=",
+                        "-c", "filter.lfs.required=false", *args)
+            if done.returncode:
+                lock = target / ".git" / "index.lock"
+                left = f"; where no git is still running there, remove {lock}" if lock.exists() else ""
+                raise Stop(f"could not check {repo} out at {target}: {_said(done)}{left}; run install again")
+    say("checkout", str(target))
+    return target
+
+
+def hydrate_lfs(root: Path, cloned: bool) -> None:
+    """Where the repository tracks files in LFS, set git-lfs up, its pre-push hook included, and fill
+    in a checkout this install made: without it git writes pointer files and says nothing, and a push
+    names objects it never uploads. The agent's tool kit links git-lfs
+    into ~/.local/bin on a machine that has none, so this runs after the agent. It never stops the
+    install."""
+    tracked = _git("-C", str(root), "grep", "--cached", "-q", "-F", "filter=lfs", "--", ":(glob)**/.gitattributes")
+    if tracked.returncode == 1:
+        return
+    if tracked.returncode:
+        say("git-lfs", f"could not tell whether this repository uses LFS, so git-lfs was not set up: "
+                       f"{_said(tracked)}; run install again once that is fixed")
+        return
+    kit = Path.home() / ".local" / "bin"
+    on_path = shutil.which("git-lfs")
+    tool = on_path or shutil.which("git-lfs", path=str(kit))
+    if not tool:
+        say("git-lfs", "this repository tracks files in LFS and git-lfs is not installed, so they are "
+                       "pointer files and a push would not upload them; install it (https://git-lfs.com), "
+                       "then run install again")
+        return
+    # Last, so nothing else the run would find changes.
+    env = None if on_path else {"PATH": f"{os.environ.get('PATH', os.defpath)}{os.pathsep}{kit}"}
+    failed = False
+
+    def step(*args: str) -> None:
+        nonlocal failed
+        try:
+            done = _git(*args, env=env)
+            why = _said(done) if done.returncode else None
+        except Stop as e:
+            why = str(e)
+        if why:
+            failed = True
+            say("git-lfs", f"`git {' '.join(a for a in args[args.index('lfs'):] if a[:1] != '-')}` failed: {why}; "
+                           "run install again once that is fixed")
+
+    if _git("config", "--global", "--get", "filter.lfs.process").returncode:
+        step("lfs", "install", "--skip-repo")
+    # The upload hook before the pull, so a pull that fails leaves a checkout that still uploads.
+    why = _lfs_pre_push(root, env)
+    if why:
+        failed = True
+        say("git-lfs", f"{why}, so a push may not upload LFS files; see that your pre-push hook runs "
+                       "`git lfs pre-push \"$@\"` on the same standard input")
+    if cloned:
+        # git-lfs installs its hooks as it pulls, core.hooksPath's directory included, so it is given
+        # one to throw away: the hook that uploads is already arranged.
+        with tempfile.TemporaryDirectory() as nowhere:
+            # What the sparse checkout leaves out stays out.
+            left_out = ",".join(p.removeprefix("!/") for p in CLONE_SPARSE if p.startswith("!/"))
+            step("-C", str(root), "-c", f"core.hooksPath={nowhere}", "lfs", "pull", f"--exclude={left_out}")
+    if not failed:
+        say("git-lfs", "set up")
+    if not on_path:
+        say("git-lfs", f"it is in {kit}, which is not on this shell's PATH; add it, or your own git "
+                       "cannot check LFS files out")
+
+
+def _lfs_pre_push(root: Path, env: dict | None) -> str | None:
+    """Have a push from this clone run git-lfs's upload, or say why that was not arranged. git-lfs
+    writes its hook only into the clone's own directory, and only where nobody else's stands: the
+    install never writes a person's hook, whose text cannot say what it runs, nor a directory
+    core.hooksPath names, which is tracked or serves other repositories."""
+    hook = Path(_git("-C", str(root), "rev-parse", "--path-format=absolute", "--git-path", "hooks/pre-push")
+                .stdout.strip())
+    common = _git("-C", str(root), "rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip()
+    if hook.parent != Path(common) / "hooks":
+        return f"core.hooksPath names {hook.parent}, which the install does not write"
+    # git ignores a hook that is not executable, whatever it says.
+    if os.path.lexists(hook) and not os.access(hook, os.X_OK):
+        return f"{hook} is not executable, so git does not run it"
+    try:
+        done = _git("-C", str(root), "lfs", "update", env=env)
+    except Stop as e:
+        return str(e)
+    if not done.returncode:
+        return None
+    # It writes this hook before the others, so one of the person's own elsewhere leaves it written.
+    try:
+        text = hook.read_text(errors="replace")
+    except OSError:  # absent, a directory, or unreadable
+        return f"`git lfs update` did not write {hook}: {_said(done)}"
+    if "command -v git-lfs" in text and 'git lfs pre-push "$@"' in text:
+        return None
+    return f"{hook} is a hook of your own, which the install does not write"
 
 
 def tracks_source(root: Path, repo: str) -> str:
@@ -810,7 +1023,8 @@ def let_go(priors: list[str], authority: str, door: str, root: Path) -> tuple[bo
 
 
 def admit_on_go(console: str, token: str, access: dict, repo: str, team: str | None,
-                door: str | None = None, bound: str | None = None) -> tuple[str, str, str, bool]:
+                door: str | None = None, bound: str | None = None,
+                enrolled: dict | None = None) -> tuple[str, str, str, bool]:
     """This machine admitted to the workspace serving `repo`, on the person's terminal session, by
     what coordination says the repository is (go-dc2-onboarding-design.md §5): a team of theirs
     serves it; they own a team, which installs it; or they hold an operator's team of their own,
@@ -882,9 +1096,13 @@ def admit_on_go(console: str, token: str, access: dict, repo: str, team: str | N
         raise Stop(f"{door} holds the enrolment {tag}, a placement of this machine, which an install never writes "
                    "over: take the machine back from that workspace first, then install again")
     try:
-        approval = credential.approve(console, door, token, key=str(uuid.uuid4()))
+        asked = str(uuid.uuid4())
+        approval = credential.approve(console, door, token, key=asked)
         # The credential names the alias while the window is open, so a rollback renews (D8).
         credential.enrol_native(door, console, w["id"], approval["secret"])
+        # What `record_harnesses` proves this run's enrolment with, once the checkout is bound.
+        if enrolled is not None:
+            enrolled.update(approval=approval.get("approval_id"), asked=asked)
     except credential.RefusedHere as e:
         raise Stop(f"this machine's own credential files refused its admission, and coordination was not asked: {e}") from None
     except credential.NoCredential as e:
@@ -978,6 +1196,20 @@ CLAIM_REFUSED = {
 }
 
 
+# An installation an organization's owner approved for a person who asked holds what that person can write to.
+REQUESTER_WITHHELD = {
+    "requester-access-unproven": "the 2mw2lt App on {owner} was approved for a person who cannot write to {repo}: an admin "
+                                 "of {owner} gives them write access on GitHub",
+    "requester-access-lost": "the 2mw2lt App on {owner} was approved for a person who can no longer write to {repo}: an "
+                             "admin of {owner} gives them write access again on GitHub",
+    "requester-access-unread": "GitHub has not said whether the person the 2mw2lt App on {owner} was approved for can still "
+                               "write to {repo}; it is asked again",
+    "requester-account-gone": "GitHub has no account any more for the person the 2mw2lt App on {owner} was approved for: an "
+                              "admin of {owner} connects the App themselves",
+}
+CLAIM_REFUSED |= REQUESTER_WITHHELD
+
+
 def claim_refused(refused: dict, repo: str, console: str) -> str:
     """A refused Connect GitHub claim, in the words the person waiting on it acts on."""
     check, request = refused.get("check") or "unknown", refused.get("request") or "none"
@@ -1003,6 +1235,8 @@ def withheld(got: dict, repo: str) -> str | None:
                 "suspends and unsuspends it again in the App's settings on GitHub")
     if check == "repository-removed":
         return f"{repo} was taken out of the 2mw2lt App on GitHub: an admin of {owner} adds it back in the App's settings on GitHub"
+    if check in REQUESTER_WITHHELD:
+        return REQUESTER_WITHHELD[check].format(owner=owner, repo=repo)
     return None
 
 
@@ -2122,7 +2356,7 @@ def hook_python() -> None:
 def install(root: Path | None, codex: bool = False, team: str | None = None,
             gh_account: str | None = None, invite: str | None = None, login: str | None = None,
             machine: str | None = None, move_root: bool = False, door_named: str | None = None,
-            tracks: bool = False) -> int:
+            tracks: bool = False, harnesses: list[str] | None = None, cloned: bool = False) -> int:
     """`machine`, an `owner/name`, installs this login as a fleet machine's service user (doc 209)
     in place of a checkout at `root`: the served root is made here, and no GitHub login is read.
     The login was only ever the sign-in's hint and the registry's pin for a full host's sessions;
@@ -2230,12 +2464,17 @@ def install(root: Path | None, codex: bool = False, team: str | None = None,
             checked_login(access, login or name, named)
             # Named before admission, written after it: a sign-in that cannot admit leaves the root bare.
             author = noreply_identity(access, console) if unnamed else {}
-            door, authority, team_id, owner = admit_on_go(console, token, access, repo, team, door_named, bound)
+            enrolled: dict = {}
+            door, authority, team_id, owner = admit_on_go(console, token, access, repo, team, door_named, bound,
+                                                        enrolled)
             if unnamed:
                 give_identity(root, unnamed, author)
             begin_move(root, door, priors)
             record(root, door, authority)
             say("machine", f"this machine is admitted to {authority}")
+            # After the binding, so a run stopped here never admits the machine again.
+            if harnesses is not None:
+                record_harnesses(console, token, door, enrolled["approval"], enrolled["asked"], harnesses)
             wait_for_go_grant(console, door, token, team_id, repo, owner)
             left, kept_doors = let_go(priors, authority, door, root)
         finally:
@@ -2254,6 +2493,8 @@ def install(root: Path | None, codex: bool = False, team: str | None = None,
         else:
             say("github", f"the workspace's door does not say whether the App reaches {repo}: it runs a release "
                           "before this plugin's, so this run cannot check the grant")
+        if harnesses is not None:
+            say("harnesses", f"not changed: this machine is already admitted; change what it runs in its panel at {door}")
         if priors and move is None:
             # Written before the old doors go: a stop before the binding is durable leaves a checkout bound
             # to its alias, which only this record shows an install of this machine's was moving.
@@ -2273,10 +2514,15 @@ def install(root: Path | None, codex: bool = False, team: str | None = None,
     with machine_workspaces.locked(where):
         if reinstalled:
             door = followed_door(where, authority, root, door)
+        # Any entry of this root's, however it spells it and whoever else names its door; a folder's first,
+        # whose members are kept: without them its root would be served as a checkout.
+        held = min((e for _, e in registered() if machine_workspaces.same(e.root, root)),
+                   key=lambda e: e.members is None, default=None)
         wire(root, door, authority, codex)
-        held = machine_workspaces.at(root)
         machine_workspaces.replace_locked(where, authority, machine_workspaces.Entry(
-            root.resolve(), door, held.capability_file if held else None, held.port if held else None, name))
+            root.resolve(), door, held.capability_file if held else None, held.port if held else None, name,
+            tuple(dataclasses.replace(m, path=root.resolve() / m.path.relative_to(held.root)) for m in held.members)
+            if held and held.members is not None else None, held.skipped if held else ()))
     say("hooks", "none for Codex" if codex else "written")
     if codex:
         import codex_rules
@@ -2288,6 +2534,8 @@ def install(root: Path | None, codex: bool = False, team: str | None = None,
     finish_move(root, kept_doors)
     port = ensure_agent(root, authority, door)
     say("agent", f"serving {authority} on 127.0.0.1:{port}")
+    if machine is None:
+        hydrate_lfs(root, cloned)
     if machine is not None:
         # A fleet machine drafts no lanes: they are the repository's, from a checkout of it.
         print(json.dumps({"workspace": authority, "door": door, "port": port, "root": str(root)}))
@@ -2506,6 +2754,144 @@ def open_desk(root: Path) -> int:
     say("desk", f"{door} " + (f"(not opened: {why})" if why else "(opened in your browser)"))
     print(json.dumps({"desk": door, "opened": why is None, **({"why": why} if why else {})}))
     return 0
+
+
+# The harnesses a person may say this machine runs.
+HARNESSES = ("claude", "codex", "zcode", "opencode", "devin", "antigravity")
+
+
+def signed_in_harnesses(home: Path) -> dict[str, bool | None]:
+    """Which harnesses hold a sign-in here, to suggest an answer, and None where this cannot tell. The
+    agent's census reads each sign-in itself and gates every launch on it."""
+    data = Path(os.environ.get("XDG_DATA_HOME") or home / ".local" / "share")
+    config = home / ".config"
+
+    def slots(name: str) -> list[Path]:
+        return [p for p in home.glob(f"{name}-*") if re.fullmatch(rf"{re.escape(name)}-[0-9]+", p.name)]
+
+    def private(path: Path) -> str:
+        # As `accounts.ReadPrivate`: no launcher comes of a link, a pipe or a file others can read.
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0))
+        with open(fd) as f:
+            mode = os.fstat(fd).st_mode
+            if not stat.S_ISREG(mode) or mode & 0o077:
+                raise ValueError(path.name)
+            return f.read()
+
+    def held(paths: list[Path], holds, read=Path.read_text) -> bool | None:
+        unread = False
+        for path in paths:
+            try:
+                if holds(read(path)):
+                    return True
+            except FileNotFoundError:
+                continue
+            except (OSError, ValueError, AttributeError):
+                unread = True
+        return None if unread else False
+
+    def assigned(body: str, var: str) -> str:
+        # As `usage.envReadIn`: the last assignment wins, a quoted value is whole, an unquoted
+        # one ends at a comment.
+        value = ""
+        for line in body.replace("\r\n", "\n").split("\n"):
+            name, eq, v = line.partition("=")
+            if eq and name.strip().removeprefix("export ").strip() == var:
+                v = v.strip()
+                end = v.find(v[0], 1) if v[:1] in ("'", '"') else -1
+                # A comment in the value's own place leaves it empty, as a shell reads it.
+                value = v[1:end] if end > 0 else "" if v.startswith("#") else re.split(r"\s#", v, maxsplit=1)[0].strip()
+        return value
+
+    def assigns(*names: str):
+        return lambda body: all(assigned(body, name).strip() for name in names)
+
+    def text(value) -> bool:
+        return isinstance(value, str) and value != ""
+
+    def codex(body: str) -> bool:
+        tokens = json.loads(body).get("tokens") or {}
+        return text(tokens.get("access_token")) and text(tokens.get("account_id"))
+
+    def opencode(body: str) -> bool:
+        # `usage.openCodeKey`: an API key of OpenCode's own providers.
+        got = json.loads(body)
+        for provider in ("opencode-go", "opencode"):
+            entry = got.get(provider)
+            if isinstance(entry, dict) and entry.get("type") == "api" and isinstance(entry.get("key"), str):
+                return entry["key"] != ""  # an empty one here is read, not passed over for the next
+        return False
+
+    def devin(body: str) -> bool:
+        # The typed reader rejects the whole file over a field of another type.
+        got = tomllib.loads(body)
+        return text(got.get("windsurf_api_key")) and isinstance(got.get("api_server_url", ""), str)
+
+    def claude_files(body: str) -> bool:
+        return text((json.loads(body).get("claudeAiOauth") or {}).get("accessToken"))
+
+    # A token file offers a launcher only where it names the account too (`accounts.TokenFile`).
+    # Nor of a stem that is no launcher's name (`accounts.LauncherName`).
+    token = held([p for p in config.glob("claude-token*.env") if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", p.stem)],
+                 assigns("CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_ACCOUNT_UUID", "CLAUDE_ORGANIZATION_UUID"), private)
+    accounts = [p for p in home.glob(".claude*") if p.is_dir()]
+    stored = held([p / ".credentials.json" for p in accounts], claude_files)
+    # A Mac keeps the sign-in in the keychain: an account named with no token here cannot be told.
+    named = any(claude_signin._account_in(f)
+                for f in [home / ".claude.json", *(p / ".claude.json" for p in accounts)])
+    default = Path(os.environ.get("CODEX_HOME") or home / ".codex")
+    return {
+        "claude": True if token or stored else None if named or token is None or stored is None else False,
+        "codex": held([p / "auth.json" for p in (default, home / ".codex", *slots(".codex"))], codex),
+        "zcode": held(list(config.glob("claude-glm*.env")), assigns("GLM_API_KEY")),
+        "opencode": held([p / "opencode" / "auth.json" for p in (data, *slots(".opencode"))], opencode),
+        "devin": held([p / "devin" / "credentials.toml" for p in (data, *(s / "data" for s in slots(".devin")))],
+                      devin),
+        "antigravity": None,
+    }
+
+
+def list_harnesses() -> int:
+    found = signed_in_harnesses(Path.home())
+    print(json.dumps({"signed_in": found, "suggested": [h for h in HARNESSES if found[h]]}))
+    return 0
+
+
+def record_harnesses(console: str, token: str, door: str, approval: str | None, asked: str,
+                     chosen: list[str]) -> None:
+    """Record, for the machine `approval` enrolled, the harnesses the person says it runs. `asked` is
+    the key the approval was asked under, which proves this run enrolled it. One the platform does not
+    record is said with where to make it, and the install goes on: a run stopped here would admit the
+    machine a second time."""
+    def unrecorded(why: str) -> None:
+        say("harnesses", f"{why}; which harnesses it runs is set in this machine's panel at {door}")
+
+    try:
+        status, got = waited("POST", f"{console}{credential.routes(door)}/api/v1/device-approvals/{approval}/harnesses",
+                             time.monotonic() + 300, {"approval_key": asked, "harnesses": chosen}, token,
+                             key=str(uuid.uuid4()))
+    except Stop as stop:
+        unanswered = getattr(stop, "unanswered", None)
+        if unanswered is not None and not unanswered.status:
+            unrecorded(f"no answer, so it may not be recorded ({unanswered})")
+        else:
+            unrecorded(f"not recorded ({unanswered or stop})")
+        return
+    if status == 200:
+        say("harnesses", f"this machine runs {', '.join(chosen) or 'no harness'}")
+        return
+    why = got.get("code") or got.get("error") or status
+    if why == "approval-not-exchanged":
+        # The enrolment finished an earlier run's exchange, on that run's approval, which this sign-in
+        # cannot choose for. Spending this run's would issue the machine a second credential.
+        unrecorded("not changed: an earlier run's approval admitted this machine")
+    elif why == "host-owner-required":
+        unrecorded("not changed: another account owns this machine's settings; only its owner changes them")
+    else:
+        if why == "route-unknown":
+            why = "coordination does not take a harness choice yet"
+        said = " ".join(str(got[k]) for k in ("field", "detail") if got.get(k))
+        unrecorded(f"not recorded ({why}{f': {said}' if said else ''})")
 
 
 def end_session(console: str, token: str) -> None:
@@ -3124,7 +3510,7 @@ def main(argv: list[str]) -> int:
     if args[:1] == ["retire"]:
         return verb_help.error("install", "`retire` is gone: `install.py delete <team>/<workspace>` "
                                           "retires the workspace for every machine")
-    action = args[0] if args[:1] in (["uninstall"], ["lanes"], ["desk"], ["create"], ["delete"]) else "install"
+    action = args[0] if args[:1] in (["uninstall"], ["lanes"], ["desk"], ["create"], ["delete"], ["harnesses"]) else "install"
     if action != "install":
         args.pop(0)
     merge = False
@@ -3132,11 +3518,13 @@ def main(argv: list[str]) -> int:
     machine = False
     move_root = False
     tracks = False
+    harnesses = None
     team = None
     gh_account = None
     invite = None
     login = None
     machine_only = None
+    clone = None
     door = None
     paths: list[str] = []
     i = 0
@@ -3164,6 +3552,19 @@ def main(argv: list[str]) -> int:
             if action != "install":
                 return verb_help.error("install", "--tracks is only for install")
             tracks = True; i += 1; continue
+        if arg == "--harnesses":
+            if action != "install":
+                return verb_help.error("install", "--harnesses is only for install")
+            if i + 1 >= len(args) or args[i + 1].startswith("-"):
+                return verb_help.error("install", "missing harnesses value (names, or none)")
+            if harnesses is not None:
+                return verb_help.error("install", "harnesses may appear once")
+            harnesses = [] if args[i + 1] == "none" else [h.strip() for h in args[i + 1].split(",")]
+            if not all(harnesses):
+                return verb_help.error("install", "harnesses takes names, or the word none")
+            if unknown := [h for h in harnesses if h not in HARNESSES]:
+                return verb_help.error("install", f"unknown harness {unknown[0]!r}; one of {', '.join(HARNESSES)}")
+            i += 2; continue
         if arg == "--move-root":
             if action != "install":
                 return verb_help.error("install", "--move-root is only for install")
@@ -3210,6 +3611,14 @@ def main(argv: list[str]) -> int:
             if machine_only is not None:
                 return verb_help.error("install", "machine-only may appear once")
             machine_only = args[i + 1]; i += 2; continue
+        if arg == "--clone":
+            if action != "install":
+                return verb_help.error("install", "--clone is only for install")
+            if i + 1 >= len(args) or not REPO.fullmatch(args[i + 1]):
+                return verb_help.error("install", "--clone takes the repository as owner/name")
+            if clone is not None:
+                return verb_help.error("install", "clone may appear once")
+            clone = args[i + 1]; i += 2; continue
         if arg.startswith("-"):
             return verb_help.error("install", f"unknown option {arg!r}")
         # An invitation code is taken as one wherever it stands, so `/2mw2lt:install <code>` runs as typed.
@@ -3223,6 +3632,10 @@ def main(argv: list[str]) -> int:
         return verb_help.error("install", f"{action} does not accept install options")
     if len(paths) > 1:
         return verb_help.error("install", "too many workspace paths")
+    if action == "harnesses":
+        if paths:
+            return verb_help.error("install", "harnesses takes no path")
+        return list_harnesses()
     if action == "create" and (len(paths) != 1 or not workspace_address(paths[0])):
         return verb_help.error("install", "create takes one explicit `<team>/<workspace>` address")
     if action == "delete" and (len(paths) != 1 or not (workspace_address(paths[0]) or team_slug(paths[0]))):
@@ -3231,7 +3644,7 @@ def main(argv: list[str]) -> int:
                                           "or the checkout's binding")
     if machine_only is not None:
         # Each its own refusal: a served root is made, not a checkout named, and no gh login is read.
-        if paths:
+        if paths or clone is not None:
             return verb_help.error("install", "--machine-only makes its own served root and takes no workspace path")
         if gh_account is not None:
             return verb_help.error("install", "--machine-only reads no GitHub login, so it takes no --gh-account")
@@ -3246,6 +3659,9 @@ def main(argv: list[str]) -> int:
         door = held_door(door)
         if not os.environ.get("STEERING_PLATFORM", "").split():
             os.environ["STEERING_PLATFORM"] = door_mod.split(door)[0]
+    if clone is not None:
+        target = Path(paths[0]) if paths else Path.cwd() / clone.split("/")[1]
+        paths = [str(clone_checkout(clone, target.absolute()))]
     root = None
     if action not in ("create", "delete") and machine_only is None:
         anchor = Path(paths[0]) if paths else Path.cwd()
@@ -3277,7 +3693,8 @@ def main(argv: list[str]) -> int:
         if action == "desk":
             return open_desk(root)
         return uninstall(root, machine) if action == "uninstall" else install(root, codex, team, gh_account, invite,
-                                                                              login, machine_only, move_root, door, tracks)
+                                                                              login, machine_only, move_root, door, tracks,
+                                                                              harnesses, **({"cloned": True} if clone else {}))
     except KeyboardInterrupt:
         raise Stop(f"stopped at {_at or action}; run {action} again to resume") from None
     except LocalReadTimeout as e:

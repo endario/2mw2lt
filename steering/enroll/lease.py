@@ -188,7 +188,7 @@ _BURN_USAGE = {
 }
 _INTERVENED_CAUSES = ("unheard", "stalled", "dead", "conflict", "queue-red", "ceiling", "stale-card", "release-red", "other")
 # Every lease verb `go_say` sends to Go, so a refusal of another names what this client takes.
-GO_VERBS = tuple(sorted({"answer-ask", "authorship", "backlog", "cancel", "close", "dispose", "floor", "gate-cancel", "hand-back", "intervened", "launch", "lift", "out-of-band", "production", "promote", "propose-close", "relay", "roster", "spend-mode",
+GO_VERBS = tuple(sorted({"aim", "answer-ask", "authorship", "backlog", "cancel", "close", "dispose", "floor", "gate-cancel", "hand-back", "intervened", "launch", "lift", "out-of-band", "production", "promote", "propose-close", "relay", "roster", "spend-mode",
                          "withdraw", "answer", "regroup", *_BURN_USAGE, *_ACTION, *_KEEP_USAGE, *_PEAK}))
 # The paths `go_post` takes: each is the seat's own command, translated to the route Go serves.
 POST_TARGETS = ("/steering/seat/read", "/steering/brain/reply", "/steering/brain/attach",
@@ -209,6 +209,9 @@ _ABANDON = re.compile(r"^authorship:\s*token\s+@lease\s+abandon\s+(?P<session>\S
 _FLOOR = re.compile(r"^floor:\s*token\s+@lease\s+(?P<kind>review|critic)\b(?P<rest>.*)$", re.S)
 _FLOOR_AT = {"review": re.compile(r"\s+(?P<repo>\S+)\s+pr\s+(?P<at>[0-9]{1,9})\s+(?P<floor>uncommon|rare|epic|legendary)\s+(?P<reason>\S.*)$", re.S),
              "critic": re.compile(r"\s+(?P<repo>\S+)\s+branch\s+(?P<at>\S+)\s+(?P<floor>uncommon|rare|epic|legendary)\s+(?P<reason>\S.*)$", re.S)}
+# `aim:` of a review series' next round at a machine, by the name a launch's `on` gives one.
+_AIM = re.compile(r"^aim:\s*token\s+@lease\s+review\s+(?P<repo>\S+)\s+pr\s+(?P<pr>[0-9]{1,9})"
+                  r"\s+on\s+(?:\"(?P<quoted>[^\"\n]{1,64})\"|(?P<machine>[^\s\"]{1,64}))\s+because\s+(?P<why>\S.*)$", re.S)
 _LIFT_AT = {"review": re.compile(r"\s+(?P<repo>\S+)\s+pr\s+(?P<at>[0-9]{1,9})\s+(?P<reason>\S.*)$", re.S),
             "critic": re.compile(r"\s+(?P<repo>\S+)\s+branch\s+(?P<at>\S+)\s+(?P<reason>\S.*)$", re.S)}
 
@@ -257,6 +260,8 @@ def go_say(rec: dict, line: str, key: str) -> tuple[int, str, bool]:
         return _go_intervened(rec, line, key)
     if verb == "production":
         return _go_production(rec, line, key)
+    if verb == "aim":
+        return _go_aim(rec, line, key)
     lift = _LIFT.match(line)
     if lift:
         return _go_lift(rec, lift, key)
@@ -680,16 +685,16 @@ def _go_action(rec: dict, verb: str, line: str, key: str) -> tuple[int, str, boo
     body = {"kind": verb, "to": m["to"], "reason": " ".join(m["reason"].split())}
     if verb == "respond":
         # A label is written as the question drew it, but the sentence's own separators it may
-        # carry are percent-encoded (doc 212): a `;` is %3B, a space `because` touches %20, and a
-        # `%` is %25. Only those escapes decode — a bare `%`, or another escape a mistyped literal
+        # carry are percent-encoded (doc 212): a `;` is %3B, a space `because` touches %20, a line
+        # break or tab %0A, %0D or %09, and a `%` is %25. Only those escapes decode — a bare `%`, or another escape a mistyped literal
         # left behind, is refused rather than silently answer with a label no seat wrote.
         raw = [" ".join(l.split()) for l in m["labels"].split(";")] if m["labels"] else []
         if any(not l for l in raw):
             return 2, refusal.use(verb, f"an empty option label: on Go it is `{_ACTION_USAGE[verb]}`"), False
-        if any(re.search(r"%(?!3B|20|25)", l, re.IGNORECASE) for l in raw):
+        if any(re.search(r"%(?!3B|20|25|09|0A|0D)", l, re.IGNORECASE) for l in raw):
             return 2, refusal.use(verb, "a label encodes only the sentence's separators: a ; is %3B, "
-                                       "a space `because` touches is %20, and its own % is %25 — a bare "
-                                       f"% or another escape is refused: on Go it is `{_ACTION_USAGE[verb]}`"), False
+                                       "a space `because` touches is %20, a line break or tab %0A, %0D or %09, "
+                                       f"and its own % is %25 — a bare % or another escape is refused: on Go it is `{_ACTION_USAGE[verb]}`"), False
         labels = [unquote(l) for l in raw]
         # The command is kept byte for byte, its own whitespace with it: the deciding hook allows only
         # a call running exactly it. Its escapes are a label's, and whitespace the sentence would take
@@ -1004,6 +1009,32 @@ def _go_floor(rec: dict, floor: re.Match, key: str) -> tuple[int, str, bool]:
             return 1, GO_NOT_SEATED.format(why=e), False
         if session_routes.settled(e):
             return 1, refusal.answered("floor", e), False
+        return 1, refusal.retry(str(e)), True
+    return 0, said, False
+
+
+def _go_aim(rec: dict, line: str, key: str) -> tuple[int, str, bool]:
+    """`aim:` on Go: a review series' next round goes to the machine the seat names.
+    `key` is the line's occurrence, so a resend under `--retry` is answered from the first."""
+    import refusal
+    import session_routes
+    m = _AIM.match(line)
+    if not m:
+        return 2, refusal.use("aim", "malformed aim: invocation"), False
+    try:
+        said = session_routes.series_aim(rec["session"], rec["token"], m["repo"], int(m["pr"]), m["quoted"] or m["machine"],
+                                         " ".join(m["why"].split()), key)
+    except session_routes.Unsent as e:
+        return 1, refusal.retry(str(e)), True
+    except session_routes.Refused as e:
+        if (stale := session_routes.unrepairable(e, rec["session"])) is not None:
+            return 1, stale, False
+        if e.code in SEAT_LOST:
+            return 1, GO_NOT_SEATED.format(why=e), False
+        if e.code in ("aim-machine-unknown", "aim-machine-ambiguous"):
+            return 1, refusal.use("aim", f"{e}; {session_routes.machines_here(rec['token'])}"), False
+        if session_routes.settled(e):
+            return 1, refusal.answered("aim", e), False
         return 1, refusal.retry(str(e)), True
     return 0, said, False
 

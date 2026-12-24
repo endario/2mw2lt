@@ -90,17 +90,17 @@ test('every seat tool and timer tool answers a call in its own name', async ($, 
 })
 
 // The seat's allow carries the command byte for byte, for the session's hook to match against the
-// call (doc 212 §3): its sentence is built with the command as given, and a command is refused
+// call (doc 212 §3): its sentence carries the command as given, encoded, and a command is refused
 // without an allow, as an allow is without one.
 test('respond builds an allow with its command, and pairs a command with allow alone', async ($, on) => {
   const w = world(on, { rounds: [{ lines: [], code: 0, hold: never }] })
   await begin($)
   await w.clock.settle()
   const need = '07595200-1740-53dd-9fdf-b1ede1b7b027'
-  const command = "printf '%25s'  a%0A"
+  const command = "printf '%s'  a\n"
   const got = await $.tool.call({ tool: 'mcp__2mw2lt__respond', session: 'teal', need, choice: 'allow', command, reason: 'the card runs it' } as never) as { deny?: unknown }
   expect(got.deny).toBe(undefined)
-  expect(w.stdins.at(-1)).toBe(`respond: token @lease teal ${need} allow ${command} because the card runs it`)
+  expect(w.stdins.at(-1)).toBe(`respond: token @lease teal ${need} allow printf '%25s'  a%0A because the card runs it`)
   const before = w.stdins.length
   for (const args of [{ choice: 'deny', command }, { choice: 'allow' }, { choice: 'allow', command: '' }]) {
     const refused = await $.tool.call({ tool: 'mcp__2mw2lt__respond', session: 'teal', need, reason: 'r', ...args } as never) as { deny?: unknown }
