@@ -1630,8 +1630,11 @@ def record(root: Path, door: str, authority: str) -> None:
 
 # What install writes into a checkout, relative to its root, and where its sessions' worktrees go:
 # a rescue's `git add -A` in a repository that does not ignore them would commit each as a gitlink.
-LOCAL_FILES = (".env", ".claude/settings.local.json", ".claude/.settings.local.json.lock", ".claude/steering-launch.py",
-               ".claude/steering-workspace", ".claude/steering-tokens", ".claude/steering-titles", ".claude/worktrees")
+LOCAL_FILES = (".env", ".claude/settings.local.json", ".claude/.settings.local.json.lock", ".claude/steering-*",
+               ".claude/worktrees")
+# What install itself writes under the steering pattern, which older installs listed one by one.
+STEERING_FILES = (".claude/steering-launch.py", ".claude/steering-workspace", ".claude/steering-tokens",
+                  ".claude/steering-titles")
 
 
 EXCLUDE_MARK = "# 2mw2lt install: this machine's own files, never committed"
@@ -1644,12 +1647,12 @@ def _exclude_block(text: str) -> set[str]:
     if EXCLUDE_MARK in lines:
         block = []
         for line in lines[lines.index(EXCLUDE_MARK) + 1:]:
-            if line.removeprefix("/") not in LOCAL_FILES or not line.startswith("/"):
+            if line.removeprefix("/") not in LOCAL_FILES + STEERING_FILES or not line.startswith("/"):
                 break
             block.append(line)
     else:
         block = lines
-    return {line[1:] for line in block if line.startswith("/") and line[1:] in LOCAL_FILES}
+    return {line[1:] for line in block if line.startswith("/") and line[1:] in LOCAL_FILES + STEERING_FILES}
 
 
 def exclude_local(root: Path) -> None:
@@ -1664,7 +1667,8 @@ def exclude_local(root: Path) -> None:
         if _exclude_block(held) != set(LOCAL_FILES):
             # One marked block, which `uninstall --machine` reads as this install's: entries an older
             # install wrote bare are moved into it.
-            rest = [line for line in held.splitlines() if line not in ours and line != EXCLUDE_MARK]
+            written = {*ours, *(f"/{f}" for f in STEERING_FILES), EXCLUDE_MARK}
+            rest = [line for line in held.splitlines() if line not in written]
             while rest and not rest[-1].strip():
                 rest.pop()
             exclude.parent.mkdir(exist_ok=True)
@@ -2742,7 +2746,7 @@ def _served_git_holds(root: Path, git: Path) -> str | None:
                     return f".git/info/{p.relative_to(entry)}"
                 for line in p.read_text(errors="replace").splitlines():
                     line = line.strip()
-                    if line and not line.startswith("#") and line.lstrip("/") not in LOCAL_FILES:
+                    if line and not line.startswith("#") and line.lstrip("/") not in LOCAL_FILES + STEERING_FILES:
                         return ".git/info/exclude"
         else:
             return f".git/{n}"

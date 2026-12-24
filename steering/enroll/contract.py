@@ -428,23 +428,23 @@ if typing.TYPE_CHECKING:
     AccountPolicy = typing.TypedDict("AccountPolicy", {
         "off_at": "str",
         "off": "dict[str, str | None] | None",
-        "uses": "typing.NotRequired[dict[str, list[str] | None]]",
-        "declared_uses": "typing.NotRequired[dict[str, list[str] | None]]",
-        "native_uses": "typing.NotRequired[dict[str, list[str] | None]]",
+        "uses": "typing.NotRequired[dict[str, list[str]]]",
+        "declared_uses": "typing.NotRequired[dict[str, list[str]]]",
+        "native_uses": "typing.NotRequired[dict[str, list[str]]]",
     })
 
     AccountReadingsBody = typing.TypedDict("AccountReadingsBody", {
         "uplink": "str",
-        "readings": "list[typing.Any] | None",
+        "readings": "list[typing.Any]",
     })
 
     AccountPolicyBody = typing.TypedDict("AccountPolicyBody", {
         "uplink": "str",
-        "readings": "list[typing.Any] | None",
+        "readings": "list[typing.Any]",
         "off": "typing.NotRequired[dict[str, str | None]]",
-        "uses": "typing.NotRequired[dict[str, list[str] | None]]",
-        "declared_uses": "typing.NotRequired[dict[str, list[str] | None]]",
-        "native_uses": "typing.NotRequired[dict[str, list[str] | None]]",
+        "uses": "typing.NotRequired[dict[str, list[str]]]",
+        "declared_uses": "typing.NotRequired[dict[str, list[str]]]",
+        "native_uses": "typing.NotRequired[dict[str, list[str]]]",
         "off_at": "str",
     })
 
@@ -4013,7 +4013,7 @@ if typing.TYPE_CHECKING:
     # its repository's owner/name with its list of worktrees, empty or not; an unreadable one says why
     # and carries none, absent or null, since it is not the same answer as a checkout that holds none. WorktreesDropped counts those the machine
     # held and did not carry. LFS is whether the repository's HEAD sets filter=lfs in a .gitattributes
-    # (#9701), null when its own probe failed: unknown, never unused, and an unreadable checkout
+    # (#9701), absent when its own probe failed: unknown, never unused, and an unreadable checkout
     # carries none.
     CheckoutCensus = typing.TypedDict("CheckoutCensus", {
         "state": "str",
@@ -4022,7 +4022,7 @@ if typing.TYPE_CHECKING:
         "why": "typing.NotRequired[str]",
         "worktrees": "list[CheckoutWorktree] | None",
         "worktrees_dropped": "typing.NotRequired[int]",
-        "lfs": "typing.NotRequired[bool | None]",
+        "lfs": "typing.NotRequired[bool]",
     })
 
     # CheckoutWorktree is one worktree. Dirty and OnOrigin are each null when their own probe failed,
@@ -6292,11 +6292,11 @@ if typing.TYPE_CHECKING:
         "processless": "typing.NotRequired[int]",
         "unattributed": "int",
         "complete": "bool",
-        "gaps": "list[str] | None",
+        "gaps": "list[str]",
         "draining": "typing.NotRequired[bool]",
         "owner_drained": "typing.NotRequired[bool | None]",
-        "runtimes": "typing.NotRequired[list[CensusRuntime] | None]",
-        "unaccounted": "typing.NotRequired[list[str] | None]",
+        "runtimes": "typing.NotRequired[list[CensusRuntime]]",
+        "unaccounted": "typing.NotRequired[list[str]]",
         "rehomes": "typing.NotRequired[list[str] | None]",
         "places_by_repository": "typing.NotRequired[bool]",
         "serves_folders": "typing.NotRequired[bool]",
@@ -6396,7 +6396,7 @@ if typing.TYPE_CHECKING:
         "why": "typing.NotRequired[str]",
         "worktrees": "list[CheckoutWorktree] | None",
         "worktrees_dropped": "typing.NotRequired[int]",
-        "lfs": "typing.NotRequired[bool | None]",
+        "lfs": "typing.NotRequired[bool]",
         "registration": "str",
     })
 
@@ -11483,11 +11483,11 @@ if typing.TYPE_CHECKING:
         "processless": "typing.NotRequired[int]",
         "unattributed": "int",
         "complete": "bool",
-        "gaps": "list[str] | None",
+        "gaps": "list[str]",
         "draining": "typing.NotRequired[bool]",
         "owner_drained": "typing.NotRequired[bool | None]",
-        "runtimes": "typing.NotRequired[list[CensusRuntime] | None]",
-        "unaccounted": "typing.NotRequired[list[str] | None]",
+        "runtimes": "typing.NotRequired[list[CensusRuntime]]",
+        "unaccounted": "typing.NotRequired[list[str]]",
         "rehomes": "typing.NotRequired[list[str] | None]",
         "places_by_repository": "typing.NotRequired[bool]",
         "serves_folders": "typing.NotRequired[bool]",
@@ -11527,25 +11527,25 @@ if typing.TYPE_CHECKING:
         "closed_version": "typing.NotRequired[str]",
         "uplink": "str",
         "worker_census": "WorkerCensus",
-        "interactive": "typing.NotRequired[list[LauncherAccount] | None]",
-        "profile_offers": "typing.NotRequired[dict[str, list[ProfileOffer] | None] | None]",
-        "signed_out": "typing.NotRequired[list[LauncherAccount] | None]",
-        "spends": "typing.NotRequired[list[HarnessSpend] | None]",
+        "interactive": "typing.NotRequired[list[LauncherAccount]]",
+        "profile_offers": "typing.NotRequired[dict[str, list[ProfileOffer]]]",
+        "signed_out": "typing.NotRequired[list[LauncherAccount]]",
+        "spends": "typing.NotRequired[list[HarnessSpend]]",
         "harness_commands": "typing.NotRequired[dict[str, str]]",
-        "harness_models": "typing.NotRequired[dict[str, dict[str, list[str] | None] | None]]",
-        "harness_levels": "typing.NotRequired[dict[str, dict[str, dict[str, list[str] | None] | None] | None]]",
-        "launches": "typing.NotRequired[list[str] | None]",
+        "harness_models": "typing.NotRequired[dict[str, dict[str, list[str]]]]",
+        "harness_levels": "typing.NotRequired[dict[str, dict[str, dict[str, list[str]]]]]",
+        "launches": "typing.NotRequired[list[str]]",
         "fresh_proofs": "typing.NotRequired[list[str] | None]",
         "harness_preferences": "typing.NotRequired[dict[str, str]]",
-        "no_account": "typing.NotRequired[list[LauncherNoAccount] | None]",
-        "unlaunchable": "typing.NotRequired[list[HarnessUnlaunchable] | None]",
-        "checkout": "typing.NotRequired[CheckoutCensus | None]",
-        "machine_name": "typing.NotRequired[str | None]",
-        "forge_login": "typing.NotRequired[ForgeLogin | None]",
-        "session_kit": "typing.NotRequired[list[KitTool] | None]",
+        "no_account": "typing.NotRequired[list[LauncherNoAccount]]",
+        "unlaunchable": "typing.NotRequired[list[HarnessUnlaunchable]]",
+        "checkout": "typing.NotRequired[CheckoutCensus]",
+        "machine_name": "typing.NotRequired[str]",
+        "forge_login": "typing.NotRequired[ForgeLogin]",
+        "session_kit": "typing.NotRequired[list[KitTool]]",
         "sandbox": "typing.NotRequired[MachineSandbox]",
         "rehome_protocol": "typing.NotRequired[int]",
-        "rehome_imports": "typing.NotRequired[list[str] | None]",
+        "rehome_imports": "typing.NotRequired[list[str]]",
         "rehome_harness": "typing.NotRequired[int]",
         "nested": "typing.NotRequired[list[str] | None]",
         "nested_omitted": "typing.NotRequired[int]",
@@ -11566,7 +11566,7 @@ if typing.TYPE_CHECKING:
     # never its command or path; an empty model list says that profile maps no model.
     ProfileOffer = typing.TypedDict("ProfileOffer", {
         "profile": "str",
-        "models": "list[str] | None",
+        "models": "list[str]",
     })
 
     # LauncherAccount is an account one of a machine's launchers is signed in to.
@@ -11602,7 +11602,7 @@ if typing.TYPE_CHECKING:
     HarnessUnlaunchable = typing.TypedDict("HarnessUnlaunchable", {
         "harness": "str",
         "cause": "str",
-        "causes": "typing.NotRequired[list[str] | None]",
+        "causes": "typing.NotRequired[list[str]]",
     })
 
 # The names a door `/<team>/<workspace>` is read by: a team's slug, at most TEAM_SLUG_MAX long and

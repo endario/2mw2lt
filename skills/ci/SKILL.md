@@ -196,7 +196,7 @@ for each served root, and last the login, the mount with its `fstab` line and th
 On a branch, as a pull request:
 
 1. `runs-on: ubuntu-latest` becomes `runs-on: [self-hosted, Linux, 2mw2lt-linux]`, or the labels step 1 read.
-   A workflow that asks for the legacy label, which the default still lists beside `2mw2lt-linux`, moves to
+   A workflow that asks for the legacy label, which the default no longer lists, moves to
    `2mw2lt-linux`; a workspace that set its own `ci.labels.linux` adds `2mw2lt-linux` to it first, so no job
    waits with no set to take it.
    A job that needs one processor asks for `runs-on: 2mw2lt-x64` or `runs-on: 2mw2lt-arm64`, with no other
