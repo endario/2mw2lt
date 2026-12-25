@@ -4511,7 +4511,7 @@ if typing.TYPE_CHECKING:
     })
 
     # CollaboratorList is a team's collaborators as its members manage them, each with the grants it
-    # was given in the team's workspaces, live or ended.
+    # was given, live or ended.
     CollaboratorList = typing.TypedDict("CollaboratorList", {
         "collaborators": "list[CollaboratorDTO] | None",
     })
@@ -4522,6 +4522,7 @@ if typing.TYPE_CHECKING:
         "title": "str | None",
         "disabled": "str | None",
         "grants": "list[CollaborationGrantDTO] | None",
+        "team_grants": "list[TeamGrantDTO] | None",
         "chat": "bool",
     })
 
@@ -4539,6 +4540,18 @@ if typing.TYPE_CHECKING:
         "revoked": "str | None",
     })
 
+    # TeamGrantDTO is a grant on one of the team's own rooms.
+    TeamGrantDTO = typing.TypedDict("TeamGrantDTO", {
+        "id": "str",
+        "revision": "int",
+        "room": "str",
+        "room_name": "str",
+        "room_default": "bool",
+        "rights": "str",
+        "expires_at": "str",
+        "revoked": "str | None",
+    })
+
     # CollaboratorCreateBody makes a collaborator of the team, with what it reaches when it names grants:
     # all of them, until one date, or no collaborator at all.
     CollaboratorCreateBody = typing.TypedDict("CollaboratorCreateBody", {
@@ -4549,9 +4562,9 @@ if typing.TYPE_CHECKING:
     })
 
     # GuestGrant is one thing a guest is given: a room to read or post in, or the board or the fleet to
-    # read, in the workspace its uuid names.
+    # read, in the workspace its uuid names. One that names no workspace is on a room of the team's own.
     GuestGrant = typing.TypedDict("GuestGrant", {
-        "workspace": "str",
+        "workspace": "typing.NotRequired[str | None]",
         "scope": "str",
         "room": "str | None",
         "rights": "str",
@@ -4563,16 +4576,17 @@ if typing.TYPE_CHECKING:
         "revision": "int",
     })
 
-    # GuestReachBody makes a guest's live grants in the team's workspaces exactly Grants, until one date. Seen
-    # is every live grant the page was drawn from.
+    # GuestReachBody makes a guest's live grants, on the team's rooms and in its workspaces, exactly Grants,
+    # until one date. Seen is every live grant the page was drawn from.
     GuestReachBody = typing.TypedDict("GuestReachBody", {
         "grants": "list[GuestGrant] | None",
         "expires_at": "str",
         "seen": "list[GuestGrantSeen] | None",
     })
 
-    # GuestOptions is what a team's owner may let a guest into.
+    # GuestOptions is what a team's owner may let a guest into: Rooms are the team's own.
     GuestOptions = typing.TypedDict("GuestOptions", {
+        "rooms": "list[GuestRoom] | None",
         "workspaces": "list[GuestWorkspace] | None",
     })
 
@@ -4582,7 +4596,7 @@ if typing.TYPE_CHECKING:
         "rooms": "list[GuestRoom] | None",
     })
 
-    # GuestRoom is a room a guest may be let into. Default is whether it is the workspace's own room.
+    # GuestRoom is a room a guest may be let into. Default is whether it is the main room of its workspace or team.
     GuestRoom = typing.TypedDict("GuestRoom", {
         "id": "str",
         "name": "str",
@@ -4595,9 +4609,10 @@ if typing.TYPE_CHECKING:
     })
 
     # CollaborationGrantBody grants reach in one of the team's workspaces, named by its uuid, the id
-    # access names it by: a room to read or post in, or the board or the fleet to read.
+    # access names it by: a room to read or post in, or the board or the fleet to read. One that names no
+    # workspace is on a room of the team's own.
     CollaborationGrantBody = typing.TypedDict("CollaborationGrantBody", {
-        "workspace": "str",
+        "workspace": "typing.NotRequired[str | None]",
         "scope": "str",
         "room": "str | None",
         "rights": "str",
@@ -4651,6 +4666,13 @@ if typing.TYPE_CHECKING:
     ConnectionWorkspaces = typing.TypedDict("ConnectionWorkspaces", {
         "workspaces": "list[str] | None",
         "named": "list[ConnectionWorkspace] | None",
+    })
+
+    # ConnectionRooms is GET /api/v1/connection/rooms on the private listener: the team a carried connection is
+    # of, by its uuid, and the grants its collaborator holds on that team's own rooms.
+    ConnectionRooms = typing.TypedDict("ConnectionRooms", {
+        "team": "str",
+        "rooms": "list[RoomGrantDTO] | None",
     })
 
     ConnectionWorkspace = typing.TypedDict("ConnectionWorkspace", {
