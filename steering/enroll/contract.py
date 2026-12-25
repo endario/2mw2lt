@@ -3877,6 +3877,21 @@ if typing.TYPE_CHECKING:
         "backfill": "typing.NotRequired[BindBackfill | None]",
     })
 
+    # BoundRoom answers a bind: the room, and the names of the guests whose reach of it the bind ended.
+    BoundRoom = typing.TypedDict("BoundRoom", {
+        "id": "str",
+        "name": "str",
+        "default": "bool",
+        "archived": "typing.NotRequired[bool]",
+        "created_by": "typing.Any",
+        "created_at": "str",
+        "head": "int",
+        "kind": "typing.NotRequired[str]",
+        "channel": "typing.NotRequired[RoomChannel | None]",
+        "instructions_revision": "typing.NotRequired[str]",
+        "guests_ended": "list[str] | None",
+    })
+
     # BindBackfill is the history a bind asks for: the chat's last Days days, at most Messages of them, newest kept.
     BindBackfill = typing.TypedDict("BindBackfill", {
         "days": "int",
@@ -4418,6 +4433,41 @@ if typing.TYPE_CHECKING:
         "workspace": "str",
         "room_grants": "list[RoomGrantDTO] | None",
         "board": "bool",
+        "fleet": "bool",
+    })
+
+    # SharedFleet is the fleet as a fleet grant shows it: whether it is held, its sessions and its
+    # machines. Every field is copied here by name, so what a member's reads gain a guest's does not.
+    SharedFleet = typing.TypedDict("SharedFleet", {
+        "hold": "SharedHold | None",
+        "sessions": "list[SharedSession] | None",
+        "machines": "list[SharedMachine] | None",
+    })
+
+    # SharedHold is a standing fleet hold, by whom and since when: never its reason.
+    SharedHold = typing.TypedDict("SharedHold", {
+        "by": "str",
+        "since": "str",
+    })
+
+    # SharedSession is one session of the fleet. ID is this view's own, which no other route takes. State
+    # is working, waiting, idle or dark, Since when it began, Card the name of the card it executes.
+    SharedSession = typing.TypedDict("SharedSession", {
+        "id": "str",
+        "name": "str",
+        "harness": "str",
+        "state": "str",
+        "since": "str | None",
+        "card": "str | None",
+    })
+
+    # SharedMachine is one machine of the fleet, by the label its owner gave it and never by a hostname:
+    # where none was given it has only its kind. Sessions is how many of the listed sessions run on it.
+    SharedMachine = typing.TypedDict("SharedMachine", {
+        "label": "str | None",
+        "kind": "str | None",
+        "connected": "bool",
+        "sessions": "int",
     })
 
     # SharedBoard is the board as a board grant shows it: the lanes and their live cards.
@@ -4446,7 +4496,7 @@ if typing.TYPE_CHECKING:
         "open": "bool",
     })
 
-    # CollaboratorList is a team's collaborators as its members manage them, each with every grant it
+    # CollaboratorList is a team's collaborators as its members manage them, each with the grants it
     # was given, live or ended.
     CollaboratorList = typing.TypedDict("CollaboratorList", {
         "collaborators": "list[CollaboratorDTO] | None",
@@ -4458,23 +4508,71 @@ if typing.TYPE_CHECKING:
         "title": "str | None",
         "disabled": "str | None",
         "grants": "list[CollaborationGrantDTO] | None",
+        "chat": "bool",
     })
 
     CollaborationGrantDTO = typing.TypedDict("CollaborationGrantDTO", {
         "id": "str",
+        "revision": "int",
         "workspace_id": "str",
         "workspace_name": "str",
         "scope": "str",
         "room": "str | None",
+        "room_name": "str | None",
+        "room_default": "bool",
         "rights": "str",
         "expires_at": "str",
         "revoked": "str | None",
     })
 
-    # CollaboratorCreateBody makes a collaborator of the team.
+    # CollaboratorCreateBody makes a collaborator of the team, with what it reaches when it names grants:
+    # all of them, until one date, or no collaborator at all.
     CollaboratorCreateBody = typing.TypedDict("CollaboratorCreateBody", {
         "name": "str",
         "title": "str | None",
+        "grants": "typing.NotRequired[list[GuestGrant] | None]",
+        "expires_at": "typing.NotRequired[str | None]",
+    })
+
+    # GuestGrant is one thing a guest is given: a room to read or post in, or the board or the fleet to
+    # read, in the workspace its uuid names.
+    GuestGrant = typing.TypedDict("GuestGrant", {
+        "workspace": "str",
+        "scope": "str",
+        "room": "str | None",
+        "rights": "str",
+    })
+
+    # GuestGrantSeen is a live grant as a page drew it. A grant narrowed since has another revision.
+    GuestGrantSeen = typing.TypedDict("GuestGrantSeen", {
+        "id": "str",
+        "revision": "int",
+    })
+
+    # GuestReachBody makes a guest's live grants exactly Grants, until one date. Seen is every live grant
+    # the page was drawn from.
+    GuestReachBody = typing.TypedDict("GuestReachBody", {
+        "grants": "list[GuestGrant] | None",
+        "expires_at": "str",
+        "seen": "list[GuestGrantSeen] | None",
+    })
+
+    # GuestOptions is what a team's owner may let a guest into.
+    GuestOptions = typing.TypedDict("GuestOptions", {
+        "workspaces": "list[GuestWorkspace] | None",
+    })
+
+    GuestWorkspace = typing.TypedDict("GuestWorkspace", {
+        "id": "str",
+        "name": "str",
+        "rooms": "list[GuestRoom] | None",
+    })
+
+    # GuestRoom is a room a guest may be let into. Default is whether it is the workspace's own room.
+    GuestRoom = typing.TypedDict("GuestRoom", {
+        "id": "str",
+        "name": "str",
+        "default": "bool",
     })
 
     # CollaboratorTitleBody sets a collaborator's title, or clears it with null.
@@ -4483,7 +4581,7 @@ if typing.TYPE_CHECKING:
     })
 
     # CollaborationGrantBody grants reach in one of the team's workspaces, named by its uuid, the id
-    # access names it by: a room to read or post in, or the board to read.
+    # access names it by: a room to read or post in, or the board or the fleet to read.
     CollaborationGrantBody = typing.TypedDict("CollaborationGrantBody", {
         "workspace": "str",
         "scope": "str",
@@ -10608,6 +10706,19 @@ if typing.TYPE_CHECKING:
         "ended": "typing.NotRequired[UnlinkedDTO | None]",
     })
 
+    # CardGoalDTO is a goal the card is or was part of. Title is the goal's sentence, absent for a goal of
+    # another workspace, which Workspace then names.
+    CardGoalDTO = typing.TypedDict("CardGoalDTO", {
+        "goal": "str",
+        "title": "typing.NotRequired[str]",
+        "workspace": "typing.NotRequired[str]",
+        "why": "str",
+        "source": "typing.NotRequired[str]",
+        "by": "WorkActor",
+        "at": "str",
+        "ended": "typing.NotRequired[UnlinkedDTO | None]",
+    })
+
     # CardDTO is a card's own recorded state. What other cards and the forge make of it is its Board.
     CardDTO = typing.TypedDict("CardDTO", {
         "id": "str",
@@ -10630,6 +10741,7 @@ if typing.TYPE_CHECKING:
         "aliases": "list[AliasDTO] | None",
         "executors": "list[ExecutorDTO] | None",
         "links": "list[LinkDTO] | None",
+        "part_of": "list[CardGoalDTO] | None",
         "corrections": "list[CorrectionDTO] | None",
         "conclusion": "typing.NotRequired[ConclusionDTO | None]",
         "board": "BoardDTO",
@@ -11913,9 +12025,11 @@ ROUTES = frozenset({
     "POST /api/v1/teams/{team}/billing/portal",
     "GET /api/v1/teams/{team}/collaborators",
     "POST /api/v1/teams/{team}/collaborators",
+    "GET /api/v1/teams/{team}/collaborators/reach",
     "POST /api/v1/teams/{team}/collaborators/{collaborator}/disable",
     "POST /api/v1/teams/{team}/collaborators/{collaborator}/disconnection",
     "POST /api/v1/teams/{team}/collaborators/{collaborator}/grants",
+    "PUT /api/v1/teams/{team}/collaborators/{collaborator}/grants",
     "POST /api/v1/teams/{team}/collaborators/{collaborator}/grants/{grant}/narrowing",
     "POST /api/v1/teams/{team}/collaborators/{collaborator}/grants/{grant}/revocation",
     "POST /api/v1/teams/{team}/collaborators/{collaborator}/title",

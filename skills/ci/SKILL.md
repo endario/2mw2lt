@@ -214,7 +214,17 @@ On a branch, as a pull request:
    ```
 4. A timer on someone's machine becomes a workflow with `on: schedule`. Turn the timer off only once a
    scheduled run has passed.
-5. Secrets the tests need become the repository's Actions secrets. They are test-only: no deploy token
+5. Download once what every job needs. A host may sit behind a metered line, and a job's VM starts empty but for the
+   cache disk, which keeps Go's modules and builds, pnpm's store, `~/.cache`, `~/.npm`, the tool cache, Docker's
+   images and the repository's last whole checkout between jobs.
+   - Point a tool that caches elsewhere at a folder under `~/.cache`. OpenTofu downloads a provider again for each
+     directory unless `TF_PLUGIN_CACHE_DIR` names a shared folder, and for a directory with no lock file unless
+     `TF_PLUGIN_CACHE_MAY_BREAK_DEPENDENCY_LOCK_FILE=1` is set too.
+   - A scheduled job that first asks whether there is anything to do checks out only the files that question reads
+     (`sparse-checkout`).
+   - Leave the other checkouts whole unless one still downloads much on its second run: a sparse one is not kept for the
+     next job.
+6. Secrets the tests need become the repository's Actions secrets. They are test-only: no deploy token
    and no production key.
 
 A job has the CPUs and memory of `ci.linux.cpus` and `ci.linux.memory`. One that needs more names a

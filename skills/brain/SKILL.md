@@ -704,8 +704,8 @@ memory or an earlier answer:
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/rest.py" /now </dev/null
 ```
 
-Say, in this order and only where there is something: each of `goals`, by its title, with its `standing`'s day or
-its `days` late or ahead; each of `needs` that waits for them; each item with `late`, and what you are doing about
+Say, in this order and only where there is something: each of `goals`, by its title, with the day it is expected (its
+`standing`'s `day`, plus `days` where that is above zero, never how late it is) or how many days ahead it is; each of `needs` that waits for them; each item with `late`, and what you are doing about
 it; the next thing in `coming` with an hour. What is on time is not said, only that the rest is. Use the
 titles as they are read, with no card, session or pull request number. End with the desk's address, which opens on
 Now. Where you know better than a line, put its record right first, so the desk and your answer say the same.

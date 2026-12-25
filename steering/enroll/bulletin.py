@@ -45,7 +45,6 @@ SATISFIES = {
     "bulletin-not-live": "no live line holds that key; post it first",
     "bulletin-credential": "the text carries a credential-shaped string; it is not posted",
     "bulletin-unscannable": "the credential scan could not run; send it again",
-    "bulletin-protected-name": "the text names another team or tenant; blank it or say it another way",
     "bulletin-history-window-invalid": "the history window spans at most the workspace's retention "
                                        "(the Kept for setting) and ends after it starts",
 }
