@@ -4497,7 +4497,7 @@ if typing.TYPE_CHECKING:
     })
 
     # CollaboratorList is a team's collaborators as its members manage them, each with the grants it
-    # was given, live or ended.
+    # was given in the team's workspaces, live or ended.
     CollaboratorList = typing.TypedDict("CollaboratorList", {
         "collaborators": "list[CollaboratorDTO] | None",
     })
@@ -4549,8 +4549,8 @@ if typing.TYPE_CHECKING:
         "revision": "int",
     })
 
-    # GuestReachBody makes a guest's live grants exactly Grants, until one date. Seen is every live grant
-    # the page was drawn from.
+    # GuestReachBody makes a guest's live grants in the team's workspaces exactly Grants, until one date. Seen
+    # is every live grant the page was drawn from.
     GuestReachBody = typing.TypedDict("GuestReachBody", {
         "grants": "list[GuestGrant] | None",
         "expires_at": "str",
