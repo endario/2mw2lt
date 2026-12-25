@@ -78,6 +78,7 @@ import platform
 import pwd
 import re
 import shutil
+import sqlite3
 import stat
 import signal
 import socket
@@ -2869,6 +2870,30 @@ def signed_in_harnesses(home: Path) -> dict[str, bool | None]:
                 return entry["key"] != ""  # an empty one here is read, not passed over for the next
         return False
 
+    def opencode_signin(directory: Path) -> str:
+        # As `usage.OpenCodeSignIn`: OpenCode 2's store once it has taken auth.json in, else auth.json.
+        store = directory / "opencode.db"
+        if store.exists():
+            try:
+                # bound: how long a writer may hold the store before it reads as unknown
+                db = sqlite3.connect(store.absolute().as_uri() + "?mode=ro", uri=True, timeout=2)
+                try:
+                    if db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'migration'").fetchone() and \
+                       db.execute("SELECT 1 FROM migration WHERE id = '20260805200742_import_legacy_credentials'").fetchone():
+                        held = {}
+                        # The last row of a provider is kept: the active one, else the newest.
+                        for provider, value in db.execute("SELECT integration_id, value FROM credential "
+                                                          "WHERE integration_id IN ('opencode-go', 'opencode') "
+                                                          "ORDER BY COALESCE(active, 0), time_created"):
+                            entry = json.loads(value)
+                            held[provider] = {"type": "api", "key": entry.get("key")} if entry.get("type") == "key" else {}
+                        return json.dumps(held)
+                finally:
+                    db.close()
+            except sqlite3.Error as e:
+                raise ValueError(store.name) from e
+        return (directory / "auth.json").read_text()
+
     def devin(body: str) -> bool:
         # The typed reader rejects the whole file over a field of another type.
         got = tomllib.loads(body)
@@ -2891,7 +2916,7 @@ def signed_in_harnesses(home: Path) -> dict[str, bool | None]:
         "claude": True if token or stored else None if named or token is None or stored is None else False,
         "codex": held([p / "auth.json" for p in (default, home / ".codex", *slots(".codex"))], codex),
         "zcode": held(list(config.glob("claude-glm*.env")), assigns("GLM_API_KEY")),
-        "opencode": held([p / "opencode" / "auth.json" for p in (data, *slots(".opencode"))], opencode),
+        "opencode": held([p / "opencode" for p in (data, *slots(".opencode"))], opencode, opencode_signin),
         "devin": held([p / "devin" / "credentials.toml" for p in (data, *(s / "data" for s in slots(".devin")))],
                       devin),
         "antigravity": None,
