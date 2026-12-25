@@ -718,10 +718,9 @@ the owner reads twice.
 
 ## Discover the goals
 
-When the owner asks what the work should achieve, or the console's Explore or Discuss sends you a
-request, follow `/2mw2lt:discover`: bring a sourced position, not a questionnaire. When the owner
-says what they want, that is already a goal: open it, without another conversation
-([Run a goal](#run-a-goal)).
+When the owner asks what the work should achieve, or says something about a goal from Now, follow
+`/2mw2lt:discover`: bring a sourced position, not a questionnaire. When the owner says what they
+want, that is already a goal: open it, without another conversation ([Run a goal](#run-a-goal)).
 
 ## Post the bulletin, not a repeated say
 
@@ -1131,9 +1130,9 @@ it (the connect skill teaches the command), and never let it live only in the co
 **Finished, live and done are three facts.** A concluded card is work declared finished. A merged
 pull request is not yet live. Only the owner says a goal is done, once they have tried it.
 
-**A goal made with criteria** is from before goals had days. Write it no new plan. End it on the
-owner's word with the `prepare judge` and `submit` forms in `goal.py --help`: `withdrawn` settles no
-criterion, and `accepted` needs each one accepted or dismissed first.
+**A goal made with criteria** is from before goals had days. Write it no new plan. The
+owner ends it on Now with Done or Not now; where they say it to you, `goal.py --lease done` or `drop`
+with their words does the same, whatever its criteria were judged.
 
 **Appoint a steward when relaying the goal is the work.** A goal whose cards keep coming back to
 you for each launch, retier, rescue and directive runs better under a steward: a session you
@@ -1970,8 +1969,9 @@ dispose the row once you have answered what needs it.
 2. **Connect.** When you delegate work from a plan, link each prerequisite the plan states
    (`requires`) and the goal it names (`part-of`), with the plan's sentence as `--source`. Then
    read the live cards (`rest.py --lease "/cards?state=live"`, every page) and take each one that has
-   no `board.deps`, is named by no other card's, and is in no open goal's `/goals/<goal>/execution`.
-   For each that waits on or serves another, link it; standalone work stays as it is.
+   no `board.deps`, is named in no other card's `board.deps`, and is in no open goal's
+   `/goals/<goal>/execution`. A goal whose `omitted.units` is not zero has cards that read does not
+   name: take none as unlinked until its cards are known. For each that waits on or serves another, link it; standalone work stays as it is.
    A card that `advances` an issue another card resolves, or that an epic's steps share, is the
    usual missing `part-of`. Sharing an issue is evidence to judge, never an edge by itself.
 3. **Amend.** Two live cards holding one branch, or a `shares-resolution` row, is usually a

@@ -7417,6 +7417,8 @@ if typing.TYPE_CHECKING:
         "moved_at": "typing.NotRequired[str | None]",
         "expected_at": "typing.NotRequired[str | None]",
         "usual": "typing.NotRequired[NowUsualDTO | None]",
+        "stages": "typing.NotRequired[list[NowStageDTO] | None]",
+        "working": "typing.NotRequired[bool]",
         "usual_end_at": "typing.NotRequired[str | None]",
         "late": "typing.NotRequired[str]",
         "late_at": "typing.NotRequired[str | None]",
@@ -7431,6 +7433,24 @@ if typing.TYPE_CHECKING:
         "number": "typing.NotRequired[int]",
         "card": "typing.NotRequired[str]",
         "session": "typing.NotRequired[str]",
+    })
+
+    # NowStageDTO is one stage of a card's way: `spec`, `critic`, `build`, `review`, `passed` while it waits to merge,
+    # or `queue` in the merge queue. To is absent on the one the card is in. Rounds is a gate's, oldest first.
+    NowStageDTO = typing.TypedDict("NowStageDTO", {
+        "key": "str",
+        "from": "str",
+        "to": "typing.NotRequired[str | None]",
+        "rounds": "typing.NotRequired[list[NowRoundDTO] | None]",
+    })
+
+    # NowRoundDTO is one round of a gate, from when it was asked for until its verdict. Outcome is `pass`, `fail` for
+    # one sent back, `other` for one that ended without a verdict, or `waiting`.
+    NowRoundDTO = typing.TypedDict("NowRoundDTO", {
+        "round": "int",
+        "from": "str",
+        "to": "typing.NotRequired[str | None]",
+        "outcome": "str",
     })
 
     # NowUsualDTO is what a step usually takes, over the finished runs of it the platform recorded.
@@ -10804,7 +10824,8 @@ if typing.TYPE_CHECKING:
 
     # GoalMarkBody adds one event to a goal, after the event its sender last saw, seq: opened, day, parked,
     # resumed, dropped, done and not-yet are the owner's word, said quoting it where the brain writes; shown and
-    # reason are the seat's. A day and its zone go with day, and may go with opened.
+    # reason are the seat's. A day and its zone go with day, and may go with opened. A goal made before goals had
+    # a day has no event to follow: done or dropped, with no seq, ends it.
     GoalMarkBody = typing.TypedDict("GoalMarkBody", {
         "seq": "int",
         "kind": "str",

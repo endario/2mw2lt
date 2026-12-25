@@ -175,8 +175,9 @@ def mark(held: dict, verb: str, rest: list[str], retry: str | None) -> int:
         raise ValueError(f"{verb} is not given its words; goal.py --help shows its form")
     if not opts.get("--seq", "1").isdecimal():
         raise ValueError(f"--seq {opts['--seq']!r} is not a number")
-    goal = _standing(held["token"], left[0])
-    body = {"seq": int(opts["--seq"]) if "--seq" in opts else goal["standing"]["seq"], "kind": MARKS[verb], "said": opts.get("--said")}
+    # A goal made with criteria has no event to follow, and takes its owner's word that ends it.
+    goal = _standing(held["token"], left[0], undated=verb in ("done", "drop"))
+    body = {"seq": int(opts["--seq"]) if "--seq" in opts else (goal.get("standing") or {}).get("seq", 0), "kind": MARKS[verb], "said": opts.get("--said")}
     if verb == "day":
         body |= {"day": left[1], "zone": opts.get("--zone") or goal["standing"]["zone"]}
     elif verb == "start":
@@ -185,11 +186,11 @@ def mark(held: dict, verb: str, rest: list[str], retry: str | None) -> int:
         body |= {"note": left[1]}
     elif verb == "show":
         body |= {"url": left[1], "note": left[2] if len(left) > 2 else None}
-    return _send(held, f"/goals/{goal['id']}/marks", {k: v for k, v in body.items() if v}, retry)
+    return _send(held, f"/goals/{goal['id']}/marks", {k: v for k, v in body.items() if v or k == "seq"}, retry)
 
 
-def _standing(token: str, named: str) -> dict:
-    """The one goal an id or the start of one names, with where it stands."""
+def _standing(token: str, named: str, undated: bool = False) -> dict:
+    """The one goal an id or the start of one names, with where it stands. Only `undated` takes one with no day."""
     import session_routes
     found, after = [], None
     while True:
@@ -200,8 +201,8 @@ def _standing(token: str, named: str) -> dict:
             break
     if len(found) != 1:
         raise ValueError(f"{len(found) or 'no'} goal{'s' if len(found) > 1 else ''} here start{'' if len(found) > 1 else 's'} with {named}")
-    if not found[0].get("standing"):
-        raise ValueError(f"goal {found[0]['id']} was made with criteria and has no agreed day: prepare a judgment of it instead")
+    if not found[0].get("standing") and not undated:
+        raise ValueError(f"goal {found[0]['id']} was made with criteria and has no agreed day: it takes only done or drop")
     return found[0]
 
 

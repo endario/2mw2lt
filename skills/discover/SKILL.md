@@ -11,17 +11,15 @@ cards ([Run a goal](../brain/SKILL.md#run-a-goal)). There is nothing else to fil
 
 ## When it starts
 
-- The owner asks. The console's **Explore the work already under way** sends exactly:
-  *"Explore the work already under way in this workspace and bring me a position on what its goals
-  should be, using the discover skill."*
+- The owner asks what the work should achieve.
 - A delegated onboarding or catch-up task, or a material contradiction you meet while steering.
 
 Never on a page load, a timer or a schedule: there is no goal-report ceremony. A repeated request
 joins the conversation already open rather than starting a second. When the owner says what they
 want, that is already a goal: open it, and do not start here.
 
-A message opening *"About the goal “…” (goal <id>, revision <n>):"* or *"About plan <n> of the goal
-“…” (goal <id>):"* comes from the console's **Discuss** buttons. It is about that goal: apply
+A message opening *"About “…” (goal <id>; …):"*, *"About the goal “…” (goal <id>):"* or *"About the
+goal you proposed, “…” (goal <id>):"* comes from that goal on Now. Apply
 [Catch up and change](#catch-up-and-change), not a new discovery.
 
 ## Read before you ask
