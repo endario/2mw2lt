@@ -191,6 +191,9 @@ export function interrupting(body: unknown): { id: string; from: string; turn: s
 // platform's stuck-turn recovery (#8251), which no person pressed.
 export const PLATFORM_FROM = "the platform's own"
 
+// How coordination opens the from: line of a guest's stop (`GuestName`).
+const GUEST_FROM = 'the guest '
+
 // How coordination ends the from: line of an act made on the phone (`fromPhone`).
 const FROM_PHONE = ', from the phone'
 
@@ -207,8 +210,9 @@ export function interruptNote(from: string, stopped: number, unstopped: number, 
   if (from === PLATFORM_FROM) {
     return `from: ${from}\n\nYour turn was ended because it had taken no step for a while; nobody at the desk stopped it.${ended}${left}${unknown} Carry on with your card: re-check whatever you were waiting on, and do not wait to be asked.`
   }
-  const where = from.endsWith(FROM_PHONE) ? 'phone' : 'desk'
-  return `from: ${from}\n\nYour turn was interrupted from the ${where}.${ended}${left}${unknown} Do not carry on with it; wait for what you are asked next.`
+  // A guest stops it from an assistant of its own, and the from: line already names it.
+  const where = from.startsWith(GUEST_FROM) ? '' : from.endsWith(FROM_PHONE) ? ' from the phone' : ' from the desk'
+  return `from: ${from}\n\nYour turn was interrupted${where}.${ended}${left}${unknown} Do not carry on with it; wait for what you are asked next.`
 }
 
 // The first text a stored row holds: the words a submitted prompt was stored with.

@@ -560,6 +560,7 @@ test('interruptNote names the desk or the phone for a held stop, and neither for
   }
   const phone = 'console user alice, member of the team, from the phone'
   expect(desk(phone)).toBe(`from: ${phone}\n\n${held.replace('the desk', 'the phone')}`)
+  expect(desk('the guest Ada')).toBe(`from: the guest Ada\n\n${held.replace(' from the desk', '')}`)
   const platform = interruptNote(PLATFORM_FROM, 2, 1, true)
   expect(platform).toBe(`from: the platform's own\n\nYour turn was ended because it had taken no step for a while; nobody at the desk stopped it. The 2 commands it was running were ended. A command it was running could not be ended and may still be running. A command it was running may not have been ended. Carry on with your card: re-check whatever you were waiting on, and do not wait to be asked.`)
 })

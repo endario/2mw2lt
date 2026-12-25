@@ -5,7 +5,7 @@ A PreToolUse hook on the shell tool, for Claude Code, Codex and Devin alike, bes
 read a command through `shell_words.py`. Each rule matches one shape at the command's own position
 and names where it is written: `pkill -f` by a pattern that names neither the worktree nor a
 temporary directory, starting `2mw2lt-follow`, an auto or admin merge of a pull request, and a merge
-sent through `gh api`.
+sent through `gh api`. `credential_check.py` refuses a command that holds a credential or would print one.
 A command it cannot read, and its own failure, let the call through: these stop a reflex, they are
 not a control.
 
@@ -33,8 +33,9 @@ from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import app_hook  # noqa: E402
-from shell_words import (ASSIGNMENT, SHELLS, Unresolvable, assigned, command_name, expand, heredocs,  # noqa: E402
-                         mark_quoted, plain, readings, segments, shell_script)
+import credential_check  # noqa: E402
+from shell_words import (ASSIGNMENT, SHELLS, Unresolvable, assigned, command_at, command_name, expand, heredocs,  # noqa: E402
+                         mark_quoted, plain, readings, segments, shell_script, ssh_command)
 
 # This process's start, from which a hook's reads share the budget the hook is registered with (local_workspace.Budget):
 # python_floor's, taken before this module's own imports, so they count against the hook's timeout.
@@ -98,11 +99,6 @@ STARTS = {"start", "restart", "enable", "reenable", "try-restart", "reload-or-re
 # systemctl's options that take their value as the next word.
 SYSTEMCTL_VALUED = {"-H", "--host", "-M", "--machine", "-p", "--property", "-t", "--type", "-s", "--signal",
                     "-n", "--lines", "-o", "--output", "--root", "--state", "--job-mode", "--what"}
-# ssh's single-letter options that take a value: the host is the first word after them.
-SSH_VALUED = set("BbcDEeFIiJLlmOoPpQRSWw")
-# Words that run the word after them, with options of their own: the command is further along.
-WRAPPERS = {"sudo", "env", "timeout", "nice", "nohup", "exec", "command", "time", "doas"}
-WRAPPER_VALUED = {"-u", "-g", "-n", "-s", "-k", "-C", "-D", "-p", "-r", "-t", "-U", "-h"}
 DEPTH = 3
 
 
@@ -191,34 +187,6 @@ def _gh(args: list[str], env: Known, _ground: list[str]) -> str | None:
 RULES = {"pkill": _pkill, "systemctl": _systemctl, "gh": _gh}
 
 
-def _ssh_command(args: list[str]) -> str | None:
-    """The remote command of `ssh [options] host command...`, or None."""
-    i = 0
-    while i < len(args) and args[i].startswith("-"):
-        flags = args[i][1:]
-        i += 2 if len(flags) == 1 and flags in SSH_VALUED else 1
-    rest = args[i + 1:]
-    return " ".join(rest) if rest else None
-
-
-def _command(words: list[str], env: Known) -> int | None:
-    """Where the command is among a segment's words, past any wrapper and its options."""
-    i = 0
-    while i < len(words):
-        name = command_name(words[i], env)
-        if name not in WRAPPERS:
-            return i
-        i += 1
-        if name == "timeout":
-            while i < len(words) and words[i].startswith("-"):
-                i += 2 if words[i] in ("-k", "-s", "--kill-after", "--signal") else 1
-            i += 1                                   # the duration
-            continue
-        while i < len(words) and (words[i].startswith("-") or (name == "env" and ASSIGNMENT.match(words[i]))):
-            i += 2 if words[i] in WRAPPER_VALUED else 1
-    return None
-
-
 def refusal(command: str, env: Known, ground: list[str], depth: int = 0) -> str | None:
     """The sentence that refuses `command`, or None."""
     if depth > DEPTH:
@@ -235,14 +203,14 @@ def refusal(command: str, env: Known, ground: list[str], depth: int = 0) -> str 
             name, value = ASSIGNMENT.match(words[0]).groups()
             env[name] = assigned(value, env)
             words, marked = words[1:], marked[1:]
-        at = _command(words, env)
+        at = command_at(words, env)
         if at is None:
             continue
         name, args = command_name(words[at], env), words[at + 1:]
         if name == "eval":
             why = refusal(" ".join(args), env, ground, depth + 1)
         elif name in SHELLS or name == "ssh":
-            nested = shell_script(args) if name in SHELLS else _ssh_command(args)
+            nested = shell_script(args) if name in SHELLS else ssh_command(args)
             why = refusal(nested, env, ground, depth + 1) if nested is not None else None
         else:
             rule = RULES.get(name)
@@ -327,6 +295,11 @@ def verdict(payload: dict, env: dict | None = None) -> str | None:
         command = shlex.join(str(part) for part in command)
     if not isinstance(command, str):
         return None
+    try:
+        if why := credential_check.refusal(command):
+            return why
+    except Exception as e:   # the check's own failure lets the other rules judge; its words may quote the command
+        print(f"trap_guard: the credential check did not run ({type(e).__name__})", file=sys.stderr)
     for reading in readings(command):
         try:
             if why := refusal(reading, Known(os.environ if env is None else env), ground(payload.get("cwd"))):

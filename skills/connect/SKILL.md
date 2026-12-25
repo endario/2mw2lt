@@ -417,7 +417,8 @@ Prefer pushed forge frames over polling. Never watch a run or pass `--watch`.
 If a wait-loop check is necessary, check no faster than every 5 minutes.
 
 For repository-scoped App credentials, `${CLAUDE_PLUGIN_ROOT}/steering/enroll/ghtoken.py` is
-optional. Capture its stdout in `GH_TOKEN`, never print it; request a fresh token when it expires.
+optional. Capture its stdout in `GH_TOKEN`, never print it; request a fresh token when it expires. The same holds for
+`gh auth token`: take it by substitution, and never write a token's value into a command. The command hook refuses both.
 
 ## Gate your work
 

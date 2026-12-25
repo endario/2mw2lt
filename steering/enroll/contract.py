@@ -3883,6 +3883,7 @@ if typing.TYPE_CHECKING:
         "name": "str",
         "default": "bool",
         "archived": "typing.NotRequired[bool]",
+        "scope": "typing.NotRequired[str]",
         "created_by": "typing.Any",
         "created_at": "str",
         "head": "int",
@@ -4434,6 +4435,7 @@ if typing.TYPE_CHECKING:
         "room_grants": "list[RoomGrantDTO] | None",
         "board": "bool",
         "fleet": "bool",
+        "fleet_control": "bool",
     })
 
     # SharedFleet is the fleet as a fleet grant shows it: whether it is held, its sessions and its
@@ -4450,7 +4452,19 @@ if typing.TYPE_CHECKING:
         "since": "str",
     })
 
-    # SharedSession is one session of the fleet. ID is this view's own, which no other route takes. State
+    # SharedHeld is the answer to a guest's hold: the hold as it stands, a member's where one already held
+    # the fleet, and null where a member has released it since.
+    SharedHeld = typing.TypedDict("SharedHeld", {
+        "hold": "SharedHold | None",
+    })
+
+    # SharedStop is the answer to a guest's stop: the session whose machine was asked to end its turn.
+    SharedStop = typing.TypedDict("SharedStop", {
+        "id": "str",
+        "name": "str",
+    })
+
+    # SharedSession is one session of the fleet. ID is this view's own, which only a guest's stop takes. State
     # is working, waiting, idle or dark, Since when it began, Card the name of the card it executes.
     SharedSession = typing.TypedDict("SharedSession", {
         "id": "str",
@@ -8638,6 +8652,7 @@ if typing.TYPE_CHECKING:
         "name": "str",
         "default": "bool",
         "archived": "typing.NotRequired[bool]",
+        "scope": "typing.NotRequired[str]",
         "created_by": "typing.Any",
         "created_at": "str",
         "head": "int",
@@ -9974,7 +9989,7 @@ if typing.TYPE_CHECKING:
         "feeds": "list[StreamFeed] | None",
     })
 
-    # SnapshotFeed is a feed as a client names it, `workspace` or `room:<rm_…>`, and its head.
+    # SnapshotFeed is a feed as a client names it, `workspace`, a team's `rooms` or `room:<rm_…>`, and its head.
     SnapshotFeed = typing.TypedDict("SnapshotFeed", {
         "feed": "str",
         "position": "int",
@@ -9997,8 +10012,7 @@ if typing.TYPE_CHECKING:
         "read_at": "str",
     })
 
-    # StreamEvent is a fact event's data on the workspace feed (`GET …/events`): one entry of a feed,
-    # rendered as /facts renders it.
+    # StreamEvent is a fact event's data (`GET …/events`): one entry of a feed, rendered as /facts renders it.
     StreamEvent = typing.TypedDict("StreamEvent", {
         "feed": "str",
         "position": "int",
@@ -10031,7 +10045,7 @@ if typing.TYPE_CHECKING:
         "now": "str",
     })
 
-    # Snapshot is the workspace's state and the cursor that resumes after it, read in one transaction.
+    # Snapshot is a workspace's state, or a team's rooms, and the cursor that resumes after it, read in one transaction.
     Snapshot = typing.TypedDict("Snapshot", {
         "sections": "SnapshotSections",
         "feeds": "list[SnapshotFeed] | None",
@@ -12038,6 +12052,7 @@ ROUTES = frozenset({
     "PUT /api/v1/teams/{team}/delegations/{workspace}",
     "DELETE /api/v1/teams/{team}/delegations/{workspace}/inheritance",
     "PUT /api/v1/teams/{team}/delegations/{workspace}/inheritance",
+    "GET /api/v1/teams/{team}/events",
     "GET /api/v1/teams/{team}/installations",
     "POST /api/v1/teams/{team}/installations",
     "POST /api/v1/teams/{team}/installations/{installation}/release",
@@ -12053,9 +12068,23 @@ ROUTES = frozenset({
     "DELETE /api/v1/teams/{team}/members/{subject}",
     "POST /api/v1/teams/{team}/name",
     "POST /api/v1/teams/{team}/retirement",
+    "GET /api/v1/teams/{team}/rooms",
+    "POST /api/v1/teams/{team}/rooms",
+    "GET /api/v1/teams/{team}/rooms/{room}",
+    "PATCH /api/v1/teams/{team}/rooms/{room}",
+    "POST /api/v1/teams/{team}/rooms/{room}/archive",
+    "POST /api/v1/teams/{team}/rooms/{room}/attachments",
+    "GET /api/v1/teams/{team}/rooms/{room}/messages",
+    "POST /api/v1/teams/{team}/rooms/{room}/messages",
+    "GET /api/v1/teams/{team}/rooms/{room}/messages/{message}",
+    "GET /api/v1/teams/{team}/rooms/{room}/messages/{message}/attachments/{attachment}",
+    "POST /api/v1/teams/{team}/rooms/{room}/messages/{message}/redaction",
+    "GET /api/v1/teams/{team}/rooms/{room}/requests",
+    "GET /api/v1/teams/{team}/rooms/{room}/search",
     "GET /api/v1/teams/{team}/settings",
     "POST /api/v1/teams/{team}/settings/{key}",
     "POST /api/v1/teams/{team}/slug",
+    "GET /api/v1/teams/{team}/snapshot",
     "POST /api/v1/teams/{team}/workspaces",
     "GET /api/v1/teams/{team}/workspaces/{id}/repositories",
     "POST /billing/hook",
@@ -12451,6 +12480,8 @@ ROUTES = frozenset({
 })
 
 PAGINATION = {
+    "GET /api/v1/teams/{team}/rooms": {"parameter":"cursor","collection":"items"},
+    "GET /api/v1/teams/{team}/rooms/{room}/messages": {"parameter":"cursor","collection":"items","stop":"head","drop_query":["before"]},
     "GET /{team}/{workspace}/api/v1/brain/transcript": {"parameter":"cursor","collection":"items","stop":"head"},
     "GET /{team}/{workspace}/api/v1/cards": {"parameter":"next","collection":"cards","if_query":"state"},
     "GET /{team}/{workspace}/api/v1/facts": {"parameter":"cursor","collection":"items","stop":"exhausted","drop_query":["before","latest"]},
@@ -12472,7 +12503,12 @@ PAGINATION = {
 
 # Every query parameter a route reads, by its pattern: the values it takes, or None for any.
 QUERY = {
+    "GET /api/v1/teams/{team}/events": {"cursor": None},
     "GET /api/v1/teams/{team}/installations": {"repository": None},
+    "GET /api/v1/teams/{team}/rooms": {"limit": None, "cursor": None, "archived": frozenset({"true"})},
+    "GET /api/v1/teams/{team}/rooms/{room}/messages": {"limit": None, "cursor": None, "before": None, "wait": None},
+    "GET /api/v1/teams/{team}/rooms/{room}/search": {"q": None, "since": None, "until": None, "limit": None, "before_seq": None},
+    "GET /api/v1/teams/{team}/snapshot": {"feed": None},
     "GET /{team}/{workspace}/api/v1/accounts/matrix": {"purpose": frozenset({"seat", "work", "gate", "model", "understudy"})},
     "GET /{team}/{workspace}/api/v1/accounts/move": {"vendor": None, "account_id": None},
     "GET /{team}/{workspace}/api/v1/brain/digest": {"limit": None},

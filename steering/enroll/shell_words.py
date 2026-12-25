@@ -12,6 +12,12 @@ VARIABLE = re.compile(r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)(?::?-([^}]*))?\}|([A-Za-
 ASSIGNMENT = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$", re.S)
 SHELLS = {"sh", "bash", "zsh", "dash", "ksh"}
 
+# ssh's single-letter options that take a value: the host is the first word after them.
+SSH_VALUED = set("BbcDEeFIiJLlmOoPpQRSWw")
+# Words that run the word after them, with options of their own: the command is further along.
+WRAPPERS = {"sudo", "env", "timeout", "nice", "nohup", "exec", "command", "time", "doas"}
+WRAPPER_VALUED = {"-u", "-g", "-n", "-s", "-k", "-C", "-D", "-p", "-r", "-t", "-U", "-h"}
+
 
 class Unresolvable(Exception):
     pass
@@ -214,3 +220,31 @@ def _ssh_reads(line: str, at: int) -> bool:
     end = re.search(r";|&&|\|\|", line[at:])
     pipeline = line[begin: at + end.start() if end else len(line)]
     return next(("ssh" in readers for part in pipeline.split("|") if (readers := _readers(part))), False)
+
+
+def ssh_command(args: list[str]) -> str | None:
+    """The remote command of `ssh [options] host command...`, or None."""
+    i = 0
+    while i < len(args) and args[i].startswith("-"):
+        flags = args[i][1:]
+        i += 2 if len(flags) == 1 and flags in SSH_VALUED else 1
+    rest = args[i + 1:]
+    return " ".join(rest) if rest else None
+
+
+def command_at(words: list[str], env: dict) -> int | None:
+    """Where the command is among a segment's words, past any wrapper and its options."""
+    i = 0
+    while i < len(words):
+        name = command_name(words[i], env)
+        if name not in WRAPPERS:
+            return i
+        i += 1
+        if name == "timeout":
+            while i < len(words) and words[i].startswith("-"):
+                i += 2 if words[i] in ("-k", "-s", "--kill-after", "--signal") else 1
+            i += 1                                   # the duration
+            continue
+        while i < len(words) and (words[i].startswith("-") or (name == "env" and ASSIGNMENT.match(words[i]))):
+            i += 2 if words[i] in WRAPPER_VALUED else 1
+    return None
