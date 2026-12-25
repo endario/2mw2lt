@@ -1969,8 +1969,9 @@ dispose the row once you have answered what needs it.
 1. **Classify.** Work the `placement:` row, as [Triage the band](#triage-the-band) says.
 2. **Connect.** When you delegate work from a plan, link each prerequisite the plan states
    (`requires`) and the goal it names (`part-of`), with the plan's sentence as `--source`. Then
-   open the desk's Map: its **Not linked** shelf lists every held card with no relationship, by
-   lane. For each card that waits on or serves another, link it; standalone work stays as it is.
+   read the live cards (`rest.py --lease "/cards?state=live"`, every page) and take each one that has
+   no `board.deps`, is named by no other card's, and is in no open goal's `/goals/<goal>/execution`.
+   For each that waits on or serves another, link it; standalone work stays as it is.
    A card that `advances` an issue another card resolves, or that an epic's steps share, is the
    usual missing `part-of`. Sharing an issue is evidence to judge, never an edge by itself.
 3. **Amend.** Two live cards holding one branch, or a `shares-resolution` row, is usually a
