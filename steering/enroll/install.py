@@ -366,10 +366,8 @@ def repository(root: Path) -> str:
     return repo
 
 
-# The shape of a checkout the product keeps (machine/internal/partial), so a new one never fetches
-# what the agent would then take out of its working tree.
+# The filter of a checkout the product keeps (machine/internal/partial).
 CLONE_FILTER = "blob:limit=256k"
-CLONE_SPARSE = ("/*", "!/documentation/**/*.png", "!/documentation/**/*.jpg", "!/documentation/**/*.webp")
 GH_LOGIN = "gh auth login -h github.com -p https -w"
 # A first clone or an LFS pull takes as long as the repository and the link make it.
 TRANSFER_SECONDS = 3600
@@ -448,15 +446,14 @@ def clone_checkout(repo: str, target: Path) -> Path:
     # A clone made here, or one stopped before its files were written.
     if not _git("-C", str(target), "ls-files").stdout:
         branch = _git("-C", str(target), "symbolic-ref", "--short", "HEAD").stdout.strip()
-        for args in (["sparse-checkout", "set", "--no-cone", *CLONE_SPARSE], ["checkout", branch]):
-            # Pointers for now: a machine whose git already names git-lfs may not have it until the
-            # agent's tool kit is in, which hydrate_lfs comes after.
-            done = _git("-C", str(target), "-c", "filter.lfs.smudge=", "-c", "filter.lfs.process=",
-                        "-c", "filter.lfs.required=false", *args)
-            if done.returncode:
-                lock = target / ".git" / "index.lock"
-                left = f"; where no git is still running there, remove {lock}" if lock.exists() else ""
-                raise Stop(f"could not check {repo} out at {target}: {_said(done)}{left}; run install again")
+        # Pointers for now: a machine whose git already names git-lfs may not have it until the
+        # agent's tool kit is in, which hydrate_lfs comes after.
+        done = _git("-C", str(target), "-c", "filter.lfs.smudge=", "-c", "filter.lfs.process=",
+                    "-c", "filter.lfs.required=false", "checkout", branch)
+        if done.returncode:
+            lock = target / ".git" / "index.lock"
+            left = f"; where no git is still running there, remove {lock}" if lock.exists() else ""
+            raise Stop(f"could not check {repo} out at {target}: {_said(done)}{left}; run install again")
     say("checkout", str(target))
     return target
 
@@ -510,9 +507,7 @@ def hydrate_lfs(root: Path, cloned: bool) -> None:
         # git-lfs installs its hooks as it pulls, core.hooksPath's directory included, so it is given
         # one to throw away: the hook that uploads is already arranged.
         with tempfile.TemporaryDirectory() as nowhere:
-            # What the sparse checkout leaves out stays out.
-            left_out = ",".join(p.removeprefix("!/") for p in CLONE_SPARSE if p.startswith("!/"))
-            step("-C", str(root), "-c", f"core.hooksPath={nowhere}", "lfs", "pull", f"--exclude={left_out}")
+            step("-C", str(root), "-c", f"core.hooksPath={nowhere}", "lfs", "pull")
     if not failed:
         say("git-lfs", "set up")
     if not on_path:

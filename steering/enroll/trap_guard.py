@@ -366,6 +366,10 @@ FORGE_VERBS = {
 FORGE_REQUIRED = {("pr", "create"): {"-d", "--draft"}}
 # A verb that passes only on the session's own pull request, one whose head is the checkout's branch.
 FORGE_OWN = {("pr", "edit")}
+# The verbs granted only in a session the agent launched. In one a person opened they are that
+# session's own permission to ask for: a merge or a workflow can reach production, and nobody there
+# handed the session a card (#14963).
+FORGE_LAUNCHED = {("pr", "merge"), ("workflow", "run")}
 # The enrolment clients the connect, gate and checkpoint skills have a worker run; ghtoken.py,
 # which prints a credential, and the seat's own are not among them.
 FORGE_CLIENTS = {"ack", "bulletin", "checkpoint", "connect", "declare", "disconnect", "edge", "gate", "rest", "say",
@@ -623,6 +627,8 @@ def forge_grant(payload, environ=None) -> dict | None:
     if words and environ.get("STEERING_PYTHON") == words[0]:
         words[0] = "python3"
     if not words or len(words) < 2 or words[0] not in ("gh", "python3"):
+        return None
+    if words[0] == "gh" and tuple(words[1:3]) in FORGE_LAUNCHED and not environ.get(FORGE_GRANT_ENV):
         return None
     global _grant_wanted
     _grant_wanted = words[0] == "gh" and tuple(words[1:3]) in FORGE_VERBS
