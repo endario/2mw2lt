@@ -245,9 +245,9 @@ install_zcode() {  # <prefix> <dir holding package.json and package-lock.json>
 # that carries it, so a person's own opencode on PATH is never what a worker runs. The pin is
 # machine/internal/opencode/install.PinnedVersion's twin, and its test holds the two together. A
 # review's judge still runs the opencode on PATH.
-OPENCODE_VERSION=2.5.1
-OPENCODE_LINUX_X64_SHA256=1619d2272a1431b2fe3404a630d916b358979af24de908b1edf01048f849e308
-OPENCODE_DARWIN_ARM64_SHA256=fec6baef922b37ce0e6f9b8bc01fa15a745091ac4ca780d2edde19173070ea47
+OPENCODE_VERSION=2.6.7
+OPENCODE_LINUX_X64_SHA256=fdde270813c51927d3b1344f91465c253b92141c476639b72048be7a4448a1ab
+OPENCODE_DARWIN_ARM64_SHA256=bf2b1383856fdc248da80b46602680db66fd9f6dc65dc72b74f397792b5daddd
 
 install_opencode() {  # <prefix>
   local prefix=$1 platform digest stage left
