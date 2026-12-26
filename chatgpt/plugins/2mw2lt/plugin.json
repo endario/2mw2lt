@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "2mw2lt-chatgpt",
-  "version": "0.10.74",
+  "version": "0.10.75",
   "description": "Rooms, the board and the fleet of a 2mw2lt workspace, as the collaborator the connection acts for.",
   "author": {
     "name": "Endario Ltd",
