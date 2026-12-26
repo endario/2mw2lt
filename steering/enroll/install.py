@@ -2501,8 +2501,10 @@ def install(root: Path | None, codex: bool = False, team: str | None = None,
         # invitation to decide it, the account that signs in decides the team the workspace lands in, so
         # the approval page refuses any other: a team of another account's is chosen with --login.
         named = login is not None or invite is None
-        # --team rides the scope so the approval page names the team, not a guess (#9989).
-        token = sign_in(console, f"install {repo} on {label}" + (f" in team {team}" if team else ""),
+        # --team rides the scope so the approval page names the team, not a guess (#9989), and --door's
+        # address so it offers only an account that can reach that workspace (#14931).
+        token = sign_in(console, f"install {repo} on {label}" + (f" in team {team}" if team else "")
+                        + (f" at {door_mod.split(door_named)[1]}" if door_named else ""),
                         invite, login or name, named=named)
         try:
             access = go_access(console, token)

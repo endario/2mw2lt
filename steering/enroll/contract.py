@@ -5253,6 +5253,7 @@ if typing.TYPE_CHECKING:
     ForemanCard = typing.TypedDict("ForemanCard", {
         "id": "str",
         "name": "str",
+        "title": "typing.NotRequired[str]",
     })
 
     ForemanSeen = typing.TypedDict("ForemanSeen", {
@@ -5450,6 +5451,7 @@ if typing.TYPE_CHECKING:
     GateCard = typing.TypedDict("GateCard", {
         "id": "str",
         "name": "str",
+        "title": "typing.NotRequired[str]",
     })
 
     # GateReviewer is who the commission's attempt was given to: the route and effort it was offered
@@ -7236,6 +7238,7 @@ if typing.TYPE_CHECKING:
     MomentumCard = typing.TypedDict("MomentumCard", {
         "id": "str",
         "name": "str | None",
+        "title": "typing.NotRequired[str]",
         "lane": "str | None",
         "st": "str | None",
         "since": "str | None",
@@ -7286,6 +7289,7 @@ if typing.TYPE_CHECKING:
     MomentumRounds = typing.TypedDict("MomentumRounds", {
         "id": "str",
         "name": "str | None",
+        "title": "typing.NotRequired[str]",
         "pr": "int",
         "rounds": "int",
         "ceiling": "int | None",
@@ -7367,6 +7371,7 @@ if typing.TYPE_CHECKING:
     MovingCard = typing.TypedDict("MovingCard", {
         "id": "str",
         "name": "str",
+        "title": "typing.NotRequired[str]",
         "done": "bool",
     })
 
@@ -7528,10 +7533,12 @@ if typing.TYPE_CHECKING:
     })
 
     # NowChangeDTO is one merged change: a card by its name with the first of its pull requests, or a pull
-    # request no card holds by its title without the conventional prefix.
+    # request no card holds by its title without the conventional prefix. Issue is the card's, as
+    # NowItemDTO's is.
     NowChangeDTO = typing.TypedDict("NowChangeDTO", {
         "title": "str",
         "url": "str",
+        "issue": "typing.NotRequired[str]",
     })
 
     # NowItemDTO is one thing on Now, in one of its parts. Key names the thing and not its state, so a card
@@ -7566,6 +7573,7 @@ if typing.TYPE_CHECKING:
         "repository": "typing.NotRequired[str]",
         "number": "typing.NotRequired[int]",
         "card": "typing.NotRequired[str]",
+        "issue": "typing.NotRequired[str]",
         "session": "typing.NotRequired[str]",
     })
 
@@ -10759,6 +10767,7 @@ if typing.TYPE_CHECKING:
     CardDTO = typing.TypedDict("CardDTO", {
         "id": "str",
         "name": "str",
+        "title": "typing.NotRequired[str]",
         "major": "bool",
         "repo": "str",
         "priority": "str",
@@ -11479,6 +11488,7 @@ if typing.TYPE_CHECKING:
     GoalPieceDTO = typing.TypedDict("GoalPieceDTO", {
         "card": "str",
         "name": "typing.NotRequired[str]",
+        "issue": "typing.NotRequired[str]",
         "workspace": "typing.NotRequired[str]",
         "merged_at": "typing.NotRequired[str | None]",
         "live_at": "typing.NotRequired[str | None]",
@@ -12028,7 +12038,7 @@ if typing.TYPE_CHECKING:
 TEAM_SLUG = r"[a-z0-9](?:-?[a-z0-9]){0,38}"
 TEAM_SLUG_MAX = 39
 WORKSPACE_SLUG = r"[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?"
-RESERVED_TEAM_SLUGS = frozenset({"alpha", "api", "billing", "connect", "consent", "device", "forge", "healthz", "install", "internal", "mcp", "operator", "sign-in", "sign-out", "steering", "t", "w"})
+RESERVED_TEAM_SLUGS = frozenset({"about", "account", "accounts", "admin", "alpha", "api", "app", "apps", "assets", "auth", "billing", "blog", "brand", "careers", "changelog", "community", "connect", "consent", "contact", "dashboard", "demo", "device", "docs", "download", "downloads", "enterprise", "events", "explore", "features", "feedback", "forge", "guide", "guides", "healthz", "help", "home", "install", "integrations", "interest", "internal", "invitation", "invite", "invites", "join", "legal", "login", "logout", "mcp", "me", "new", "news", "notifications", "onboarding", "operator", "organizations", "plugins", "press", "pricing", "privacy", "product", "profile", "public", "register", "releases", "root", "search", "security", "settings", "sign-in", "sign-out", "sign-up", "signin", "signout", "signup", "static", "status", "steering", "store", "support", "system", "t", "teams", "terms", "user", "users", "w", "welcome", "workspace", "workspaces", "www"})
 
 # Every route serve mounts, by its pattern.
 ROUTES = frozenset({

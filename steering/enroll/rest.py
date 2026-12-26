@@ -80,8 +80,8 @@ ACTOR_TOKEN_TYPE = "urn:2mw2lt:machine"
 # lapses in flight.
 EXPIRY_MARGIN = 60.0
 
-# The console's refusal, by RFC 8693's error, in what it means for the seat. When coordination
-# refused the claims, or the console could not get them, its `error_description` names which, said in
+# The console's refusal, by RFC 8693's error, in what it means for the seat. When the workspace was
+# refused, coordination refused the claims, or the console could not get them, its `error_description` names which, said in
 # CLAIMS_REFUSALS.
 EXCHANGE_REFUSALS: dict[str, str] = {
     "invalid_grant": "coordination refused the seat's claims: this session does not hold the seat, no grant "
@@ -94,6 +94,12 @@ EXCHANGE_REFUSALS: dict[str, str] = {
     "server_error": "the console could not sign the token; send again in a minute",
 }
 CLAIMS_REFUSALS: dict[str, str] = {
+    # The console's own, before it asks coordination.
+    "workspace-missing": "the request named no workspace; run /2mw2lt:connect, then send again",
+    "workspace-malformed": "the workspace this session names is not a <team>/<workspace> address; run /2mw2lt:connect, "
+                           "then send again",
+    "workspace-team-reserved": "the workspace this session names begins with a name kept for the console's own pages, "
+                               "which no team can have; check the address in the desk, then run /2mw2lt:connect",
     "seat-not-holder": "this session does not hold the seat; only the seated session acts for the owner",
     "delegation-none": "the owner has granted the seat nothing for this workspace; they grant it in Team settings",
     "inheritance-holds-none": "the member who started the seat gives it no setting, and the owner has granted it "

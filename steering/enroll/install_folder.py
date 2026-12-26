@@ -262,16 +262,17 @@ def label(folder: Path) -> str:
     return re.sub(r"[\s/]+", "-", folder.name.strip().lower())
 
 
-def scope(name: str, picks: list[Pick], machine: str, into: str | None = None, team: str | None = None) -> str:
+def scope(name: str, picks: list[Pick], machine: str, into: str | None = None, team: str | None = None,
+          at: str | None = None) -> str:
     """What the /device page reads the approval from (install-folder.ts): every repository by GitHub's ids, account
-    by account, and the workspace they are added to where one stands."""
+    by account, and the workspace they are added to where one stands, or that `--door` names by its address."""
     accounts: dict[str, list[Pick]] = {}
     for p in picks:
         accounts.setdefault(_account(p.fact.slug), []).append(p)
     of = ";".join(f"{login}:{of[0].fact.owner_id}:{'o' if of[0].fact.organization else 'u'}/"
                   + ",".join(f"{_name(p.fact.slug)}:{p.fact.id}" for p in of) for login, of in accounts.items())
     return (f"install folder {name} of {of}" + (f" into {into}" if into else "") + f" on {machine}"
-            + (f" in team {team}" if team else ""))
+            + (f" in team {team}" if team else "") + (f" at {at}" if at else ""))
 
 
 def wanted(rows: list[dict] | None, p: Pick) -> bool:
@@ -532,7 +533,8 @@ def install(e, folder: Path, asked: Asked) -> int:
         approved = of
         if token is not None:
             e.end_session(console, token)
-        token = e.sign_in(console, scope(name, of, machine, into, asked.team), asked.invite, asked.login or login, named=by)
+        at = e.door_mod.split(asked.door)[1] if asked.door and into is None else None
+        token = e.sign_in(console, scope(name, of, machine, into, asked.team, at), asked.invite, asked.login or login, named=by)
         access = e.go_access(console, token)
         e.checked_login(access, asked.login or login, by)
         return access
