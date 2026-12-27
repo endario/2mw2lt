@@ -111,7 +111,7 @@ IN_HOOK = False
 
 def _sentence(found: tuple) -> str:
     return (f"2mw2lt needs Python {NEEDS[0]}.{NEEDS[1]} or later; this is {found[0]}.{found[1]}. "
-            "Install a newer one (`brew install python` on macOS) and run it again.")
+            "Install a newer one (Homebrew has one for macOS) and run it again.")
 
 
 def installed() -> str | None:
@@ -166,7 +166,7 @@ def require(found=None) -> None:
     except ImportError as e:
         # Seen 2026-10-17: a Homebrew Python whose OpenSSL belongs to another login on the Mac.
         sys.exit(f"2mw2lt needs a Python that can speak HTTPS; {sys.executable} cannot load `ssl` ({e}). "
-                 "Use another, such as `uv python install 3.13 --default`, and run it again.")
+                 "Use another, such as one uv installs, and run it again.")
 
 
 def hook(*, blocking: bool, found=None) -> None:
@@ -225,10 +225,10 @@ def path_why(found: tuple | None, exe: str, again: str) -> str:
     form = f"`${{{ENV}:-python3}}`"
     if found is None:
         return (f"2mw2lt's hooks run {form}, and {exe}; install Python {need} or later "
-                f"(`brew install python` on macOS), then {again}.")
+                f"(Homebrew has one for macOS), then {again}.")
     return (f"2mw2lt's hooks run {form}, which here resolves to {exe} at "
             f"{'.'.join(str(v) for v in found)}, and the workspace needs Python {need} or later. "
-            f"Install a newer one (`brew install python` on macOS), then {again}.")
+            f"Install a newer one (Homebrew has one for macOS), then {again}.")
 
 
 def on_path_refusal(again: str = "run this again") -> str | None:

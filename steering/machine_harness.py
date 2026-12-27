@@ -188,6 +188,9 @@ class Harness:
     # connect has anything to repin (#340). Only the harness that produces observations
     # through workspace hooks has.
     hooks: bool = False
+    # Whether the workspace's settings are where those hooks are wired, and so whether one can be missing
+    # from them. ZCode's ship in the plugin.
+    settings_hooks: bool = False
     # Whether connect shows that this harness's plugin gives its sessions the `frames` tool, from the
     # plugin's own server config, which the agent takes with the reach (frames-ownership D4).
     frames_shown: bool = False
@@ -1126,7 +1129,7 @@ HARNESSES = {h.provider: h for h in (
             transcript_root="projects",
             session_id=_session_of("claude"), harness_pid=_claude_pid,
             transcript=_claude_transcript, version=_cli_version("claude", "--version"),
-            shape=_claude_shape, workspace=_claude_workspace, hooks=True,
+            shape=_claude_shape, workspace=_claude_workspace, hooks=True, settings_hooks=True,
             reading=_claude_reading, process_kind=_claude_process, live_workers=_claude_live_workers,
             dialogs=(("AskUserQuestion", "question"), ("EnterPlanMode", "plan"), ("ExitPlanMode", "plan"))),
     Harness("codex", agent="codex", config=".codex", config_env="CODEX_HOME",

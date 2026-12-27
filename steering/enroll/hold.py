@@ -947,6 +947,12 @@ def main(argv: list[str]) -> int:
             return error("hold", f"no such flag: {args[2]}")
         return workspace_answer(args[:2], "provider session", lambda ws, ps: minted_name(
             {name: rec for name, rec in records(ws).items() if len(args) == 2 or name == args[2]}, ps))
+    if args[:1] == ["--harness-pid"]:
+        # The process that ran this client directly, which is the harness when its module does (#13468).
+        if len(args) != 1:
+            return error("hold", "--harness-pid takes nothing")
+        print(os.getppid())
+        return 0
     if args[:1] == ["--frame-path"]:
         return frame_path_answer(args)
     if args[:1] == ["--took-through"]:

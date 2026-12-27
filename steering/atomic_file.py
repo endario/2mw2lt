@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import stat
+import sys
 from pathlib import Path
 
 
@@ -70,3 +71,9 @@ def write_atomic_at(dir_fd: int, name: str, data: str | bytes, mode: int | None 
             pass
         raise
     os.fsync(dir_fd)
+
+
+if __name__ == "__main__":   # atomic_file.py <path>: publishes stdin there, readable by its owner alone
+    if len(sys.argv) != 2 or sys.argv[1].startswith("-"):
+        sys.exit("usage: atomic_file.py <path>, with the text on stdin")
+    write_atomic(Path(sys.argv[1]), sys.stdin.read(), 0o600)

@@ -45,7 +45,7 @@ test('restricted startup publishes effective compose evidence before restoring t
   expect(published).toBeGreaterThanOrEqual(0)
   expect(restored).toBeGreaterThan(published)
   expect(w.files.has(`${DIR}/accepted.json`)).toBe(false)
-  expect(w.runs.some(argv => argv[1] === '-c' && argv[4] === path)).toBe(true)
+  expect(w.runs.some(argv => argv[1]?.endsWith('/steering/atomic_file.py') && argv[2] === path)).toBe(true)
   expect(w.writes.some(write => write.path === path)).toBe(false)
 })
 

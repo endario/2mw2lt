@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/social-preview.png" alt="2mw2lt: for the relentlessly ambitious" width="720" /></p>
+![2mw2lt: for the relentlessly ambitious](assets/social-preview.png)
 
 # 2mw2lt
 
@@ -86,8 +86,8 @@ and token counts.
   a line saying messages are waiting, which the `frames` tool returns; reminders, such as to write a
   checkpoint or update the plugin; the workspace's bulletin; for the steering session, its rulings;
   and, at a compaction, what to keep.
-- **Runs** the clients, with `python3` or the interpreter `STEERING_PYTHON` names; `/bin/sh`, to check
-  that interpreter and learn its own process id; and `mktemp` and `rm`, for a temporary file. It calls
+- **Runs** the clients, with `python3` or the interpreter `STEERING_PYTHON` names; `test`, to check that
+  interpreter; and `mktemp` and `rm`, for a temporary file. It calls
   Claude's `Read` on a marker file of its own, to wake an idle session, and `TaskStop`, to end what a
   stop from the desk left running.
 - **Sends** only to the agent, at `127.0.0.1`: the session's state, its list of slash commands, the
@@ -137,8 +137,8 @@ and token counts.
 
 These are the main places it and the agent write, not every file.
 
-- **Writes** in the workspace: your desk's address in `.env`; the hooks that send events and wait for
-  answers, in `.claude/settings.local.json`; `steering-…` files, a launcher among them, in `.claude/`;
+- **Writes** in the workspace: your desk's address in `.env`; the hooks that send events, wait for
+  answers and refuse the steering session's permission dialogs, in `.claude/settings.local.json`; `steering-…` files, a launcher among them, in `.claude/`;
   and lines in `.git/info/exclude` that keep these out of your commits.
 - **Writes** in your home: the agent and its tools, in `~/.local/share/2mw2lt-agent/`; its settings and
   credentials, in `~/.config/2mw2lt/`; its state and logs, in `~/.local/state/2mw2lt/` and, on a Mac,
@@ -166,17 +166,22 @@ too.
   list of running processes; and the environment of some of them, to tell which session each belongs to.
   Of a conversation, your desk is sent the short texts above, what a watched session shows, and what
   the session itself writes to it. Its latest part can also be read by the foreman, if you gave it an
-  OpenAI key, and then goes to OpenAI. A session your team moves to another machine travels with its
-  conversation and files, and an account with its key and its provider's settings, sealed so that your
-  desk cannot read them.
+  OpenAI key, and then goes to OpenAI. A session your team moves to another machine travels sealed, so that
+  your desk cannot read it: its conversation; the other files its AI tool keeps for it, which can
+  hold its environment variables and copies of files it worked on; the names of its branch, commit and
+  folder; and the credential it uses with the desk. An account travels sealed too, with its key and its provider's
+  settings. Work a moved session has not pushed goes through your repository instead, on a branch whose
+  name starts with `wip/rehome-`.
 - **Reports** on the machine to your desk, every few minutes or sooner: its name, a one-way hash of its
   hardware identity, and the login it runs under; its model, processor, memory, operating system and
   measured speed; its load, disk and battery; its AI tools, the accounts signed in to them, and each
   account's plan and use of its limits; the sessions running and their folders; and each working copy's
-  branch and commit, and whether it holds work not yet pushed. It also sends the opening of some command
-  lines, with the credentials it recognizes removed: of processes left running in any linked worktree
-  and, while the machine is overloaded, of the busiest processes that belong to a session or a review.
-  Of any other busy process it sends only the program's name.
+  branch and commit, and whether it holds work not yet pushed. It also sends some of the machine's running
+  processes: those left running in any linked worktree and, while the machine is overloaded, the
+  busiest. Each goes with its process number, when it started or how much of the processor it uses, what
+  it belongs to where the agent can tell, and the opening of its command line, with the credentials it
+  recognizes removed. A busy process that belongs to none of the workspace's sessions or reviews goes
+  with its program's name instead of its command line.
 - **Launches** sessions your team or the steering session asks for on this machine, under the accounts
   signed in here. **By default these sessions run without asking permission for each action**; the
   hooks' refusals still apply. A setting of the machine can have Claude's own classifier judge the

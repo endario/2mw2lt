@@ -137,7 +137,8 @@ over ssh, checking each step before the next.
    ```
 4. **Enrol it.** Install and its hooks need Python 3.12 or later. Ubuntu 24.04 supplies it.
    Where `python3` is older (3.10 on Ubuntu 22.04), install a newer Python for `_2mw2lt` first.
-   For example, run `uv python install 3.13` as `_2mw2lt` and replace `/usr/bin/python3` below
+   For example, install 3.13 as `_2mw2lt` with
+   [uv](https://docs.astral.sh/uv/guides/install-python/) and replace `/usr/bin/python3` below
    with the absolute path that `uv python find --managed-python 3.13` prints for that user.
    Install prints a page and a code. Give both to the team's owner, who approves in their own
    browser. Never open or approve it yourself.

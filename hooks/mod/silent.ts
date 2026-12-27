@@ -1,5 +1,3 @@
-import type { On } from 'claude-code'
-
 // A silent turn draws nothing (the owner, 2026-12-12). A brain or worker with nothing to say ends
 // its turn with only NO_REPLY, or Antigravity's markdown comment, where its harness must end a turn
 // with text. Such a block is drawn here as nothing, in every Claude Code surface that raises the
@@ -17,14 +15,8 @@ export const SILENT: readonly string[] = ['NO_REPLY', '<!-- no reply -->']
 // ("NO_") is never hidden: it could be a finished message.
 export const silent = (text: unknown): boolean => typeof text === 'string' && SILENT.includes(text.trim())
 
-export function registerSilent(on: On): void {
-  // A build that refuses the matcher loses this drawing alone, never the module.
-  try {
-    on('ui.render', { component: 'AssistantMessage' }, ($, e, next) => {
-      const props = e.props as { text?: unknown; isSummary?: true } | undefined
-      if (!props || props.isSummary || !silent(props.text)) return next(e)
-      const { Box } = $.ui.resolve(e)
-      return Box({})
-    })
-  } catch { /* an older build: the engine draws its own rows */ }
+// Whether an assistant block is drawn as nothing. A summary block never is.
+export function drawsNothing(props: unknown): boolean {
+  const p = props as { text?: unknown; isSummary?: true } | undefined
+  return !!p && !p.isSummary && silent(p.text)
 }

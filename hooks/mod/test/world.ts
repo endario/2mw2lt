@@ -306,8 +306,8 @@ export function world(on: On, { version = '2.1.290', rounds = [] as Round[], rec
     w.actions.push(`run:${e.argv.join(' ')}`)
     w.cwds.push(e.init?.cwd)
     w.envs.push(e.init?.env)
-    if (e.argv[1] === '-c' && e.argv[2]?.includes('atomic_file')) {
-      const path = e.argv[4]!
+    if (String(e.argv[1]).endsWith('/steering/atomic_file.py')) {
+      const path = e.argv[2]!
       w.files.set(path, e.init?.stdin ?? '')
       w.actions.push(`write:${path}`)
       return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
@@ -327,10 +327,10 @@ export function world(on: On, { version = '2.1.290', rounds = [] as Round[], rec
     // py()'s executability probe of the interpreter STEERING_PYTHON names (#10540): a dead
     // answer makes the python children fall back to python3.
     // harnessPid's read of the process the module runs in, the parent of a child it runs (#13468).
-    if (e.argv[0] === '/bin/sh' && e.argv[1] === '-c' && e.argv[2] === 'echo $PPID') {
+    if (e.argv.includes('--harness-pid')) {
       return { value: { exitCode: 0, stdout: '4242\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
     }
-    if (e.argv[0] === '/bin/sh' && e.argv[1] === '-c' && e.argv[2] === 'test -x "$1"') {
+    if (e.argv[0] === 'test' && e.argv[1] === '-x') {
       return { value: { exitCode: pyX ? 0 : 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
     }
     if (e.argv[0] === 'mktemp') {

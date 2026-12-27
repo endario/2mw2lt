@@ -2,8 +2,8 @@ import type { Register, EngineInterface, Timer, HookStream, ProcessSpawnChunk, P
 import { lines, atLeast, pick, lacking, unrecorded, invokes, retryDelay, lifecycle, tokensOf, due, owed, pointing, quiet, framesEntry, obsoleteSeatRefusal, nextSeat, asksSeat, seatCall, seatSchema, resendId, entryRefusal, checkpointCall, FRAMES_TOOL, CHECKPOINT_ENTRY, CHECKPOINT_TOOL, refusalTurn, bypassTurn, bypassSay, BYPASS_WHY, classicHold, unansweredFrames, framesCalls, stampFramesResult, capBulletin, moduleLine, sectionRevision, READ_KEPT, installs, behind, packsDiff, staleTurn, POINTER, CHECKPOINT, SEAT_SECTION, BULLETIN_SECTION, SEAT_TOOLS, TIMER_TOOLS, timerCall, timerSchema, TIMER_ENTRY } from './frames'
 import type { Install, Line, SeatCall } from './frames'
 import * as surface from './surface'
-import { registerSilent } from './silent'
-import { ARRIVES_MS, MARKER, isWake, registerWakeRow } from './wake'
+import { drawsNothing } from './silent'
+import { ARRIVES_MS, MARKER, isWake, isWakeRow } from './wake'
 import type { CommandReceipt } from './types'
 
 // The plugin's hooks module (#3872): it holds a connected Claude session's steering stream, wakes
@@ -125,7 +125,9 @@ async function publishModelProof($: EngineInterface): Promise<void> {
 
 // Always this plugin version's own clients, never the launcher: it resolves the recorded install,
 // which may be an older hold.py that refuses `--wake plugin`.
-const script = ($: EngineInterface, name: string) => `${$.plugin.root}/steering/enroll/${name}`
+function script($: EngineInterface, name: string): string {
+  return `${$.plugin.root}/steering/enroll/${name}`
+}
 
 // Every row the module writes goes through here, and its text is one of the fixed texts in
 // frames.ts, a desk prompt's words under the from: line naming who said them, or the note of a
@@ -182,10 +184,10 @@ const own = (ps: string) => ({ CLAUDE_CODE_SESSION_ID: ps })
 // which a PATH prepend does not. A variable naming nothing executable is treated as absent — the
 // read every other resolution of the variable gives it — or a dead path would spawn-fail every
 // python child it should have let fall back.
-const py = async ($: EngineInterface): Promise<string> => {
+async function py($: EngineInterface): Promise<string> {
   const v = await $.env.get('STEERING_PYTHON')
   if (!v) return 'python3'
-  const r = await $.process.run(['/bin/sh', '-c', 'test -x "$1"', 'sh', v], { cwd: (await here($)).cwd }).catch(() => undefined)
+  const r = await $.process.run(['test', '-x', v], { cwd: (await here($)).cwd }).catch(() => undefined)
   return r?.exitCode === 0 ? v : 'python3'
 }
 
@@ -199,8 +201,7 @@ async function runOwn($: EngineInterface, argv: string[], stdin?: string, timeou
 }
 
 async function writeProofAtomic($: EngineInterface, path: string, raw: string): Promise<void> {
-  const code = 'import sys;from pathlib import Path;sys.path.insert(0,sys.argv[1]);from atomic_file import write_atomic;write_atomic(Path(sys.argv[2]),sys.stdin.read(),0o600)'
-  const r = await runOwn($, [await py($), '-c', code, `${$.plugin.root}/steering`, path], raw)
+  const r = await runOwn($, [await py($), `${$.plugin.root}/steering/atomic_file.py`, path], raw)
   if (r.exitCode !== 0) throw new Error(`atomic model proof publication failed: ${r.stderr}`)
 }
 
@@ -489,7 +490,7 @@ async function report($: EngineInterface, route: string, session: string, id: st
   try {
     const at = agent
     if (!at) throw new Error('no agent to report to')
-    const r = await $.http.fetch(`${at.base}/steering/surface/${route}`,
+    const r = await $.http.fetch(`http://127.0.0.1:${at.port}/steering/surface/${route}`,
       { method: 'POST', headers: agentHeaders(at), body: JSON.stringify({ session, producer: await $.session.id(), id, ...outcome }) })
     if (!r.ok) throw new Error(`the agent answered ${r.status}: ${r.text.slice(0, 200)}`)
     return true
@@ -561,7 +562,7 @@ async function tellTurn($: EngineInterface) {
   const seq = turnSaid
   const { value: turn = '' } = await $.state.get(TURN)
   try {
-    const r = await $.http.fetch(`${at.base}/steering/surface/turn`,
+    const r = await $.http.fetch(`http://127.0.0.1:${at.port}/steering/surface/turn`,
       { method: 'POST', headers: agentHeaders(at), body: JSON.stringify({ session: watched, producer: await $.session.id(), turn, seq }) })
     if (!r.ok) throw new Error(`the agent answered ${r.status}: ${r.text.slice(0, 200)}`)
   } catch (err) {
@@ -695,7 +696,7 @@ let watching = false
 let busyNow: boolean | undefined
 let watched = ''                     // the session the channel follows: what its events are sent as
 let sending: Promise<void> = Promise.resolve()
-let agent: { base: string; key: string; workspace: string; bearer?: string; pid?: string } | undefined
+let agent: { port: string; key: string; workspace: string; bearer?: string; pid?: string } | undefined
 
 // The harness process this module runs in, read once as the parent of a child it runs: the module
 // spawns its children directly, as hold.py's plugin_pid relies on too. The hold names it, so the agent
@@ -704,7 +705,7 @@ let agent: { base: string; key: string; workspace: string; bearer?: string; pid?
 let ownPid: string | undefined
 async function harnessPid($: EngineInterface): Promise<string> {
   if (ownPid) return ownPid
-  const r = await $.process.run(['/bin/sh', '-c', 'echo $PPID'], { cwd: (await here($)).cwd }).catch(() => undefined)
+  const r = await runOwn($, [await py($), script($, 'hold.py'), '--harness-pid'], undefined, PATH_MS).catch(() => undefined)
   const said = r && r.exitCode === 0 ? String(r.stdout).trim() : ''
   if (/^[1-9][0-9]*$/.test(said)) ownPid = said
   return ownPid ?? ''
@@ -727,11 +728,9 @@ function surfaceRefused($: EngineInterface, why: string) {
 
 // launchBearer is this launch's bearer as its agent keeps it now, '' for a session that is no launch,
 // and null for a launch whose bearer file cannot be read, which is sent on nothing in its place.
-// STEERING_LAUNCH_BEARER, the bearer itself, is read only where no file is named: an agent before
-// #11546 set it, and none does now.
 async function launchBearer($: EngineInterface, env: (read: () => Promise<string | undefined>) => Promise<string | undefined>) {
   const file = await env(() => $.env.get('STEERING_LAUNCH_BEARER_FILE'))
-  if (!file) return await env(() => $.env.get('STEERING_LAUNCH_BEARER')) ?? ''
+  if (!file) return ''
   const held = await $.fs.read(file).then(t => String(t).trim(), () => '')
   if (held) return held
   debug($, `2mw2lt: this launch's bearer file ${file} could not be read`)
@@ -753,6 +752,9 @@ async function agentOf($: EngineInterface, workspace: string) {
     xdg: await env(() => $.env.get('XDG_CONFIG_HOME')),
     home,
   })
+  // The port is written after the loopback address, so anything but digits could name another host,
+  // and the key would go there.
+  if (!/^[0-9]{1,5}$/.test(port)) return undefined
   const config = async () => await env(() => $.env.get('CLAUDE_CONFIG_DIR')) || (home ? `${home}/.claude` : '')
   // A sandboxed launch's cage is denied the agent's key (#10265): its hold rides the launch's
   // bearer, which the agent holds to this session alone, and never the key beside it. The agent
@@ -761,13 +763,13 @@ async function agentOf($: EngineInterface, workspace: string) {
   // next one sent.
   const bearer = await launchBearer($, env)
   if (bearer === null) return undefined
-  if (bearer) return { base: `http://127.0.0.1:${port}`, key: '', bearer, workspace, config: await config(), cwd: await $.session.root() }
+  if (bearer) return { port, key: '', bearer, workspace, config: await config(), cwd: await $.session.root() }
   for (const file of keyFiles) {
     const key = await $.fs.read(file).then(t => String(t).trim(), () => '')
     // The hold's poll rides this agent too (#7838), so it carries what its frames route asks
     // beyond the key: the harness's configuration directory, under which the agent reads the
     // session's own registry, and the project this session runs in, which a hand-over names.
-    if (key) return { base: `http://127.0.0.1:${port}`, key, workspace, config: await config(), cwd: await $.session.root(), pid: await harnessPid($) }
+    if (key) return { port, key, workspace, config: await config(), cwd: await $.session.root(), pid: await harnessPid($) }
   }
   return undefined
 }
@@ -813,7 +815,7 @@ async function forward($: EngineInterface, text: string) {
       }
     }
     const { value: session = '' } = await $.state.get(SESSION)
-    const r = await $.http.fetch(`${agent.base}/steering/module/log`, { method: 'POST', headers: agentHeaders(agent),
+    const r = await $.http.fetch(`http://127.0.0.1:${agent.port}/steering/module/log`, { method: 'POST', headers: agentHeaders(agent),
       body: JSON.stringify({ session, producer: await $.session.id(), line: moduleLine(text) }) })
     if (r.status === 401) agent = undefined
   } catch { /* dropped: it is debug */ }
@@ -837,7 +839,7 @@ function sendBatch($: EngineInterface) {
         // The producer is this conversation, whose state keeps the seq: another conversation of the
         // session's name numbers afresh, and the door tells the two numberings apart by it.
         const producer = await $.session.id()
-        const r = await $.http.fetch(`${at.base}/steering/surface/events`,
+        const r = await $.http.fetch(`http://127.0.0.1:${at.port}/steering/surface/events`,
           { method: 'POST', headers: agentHeaders(at), body: JSON.stringify({ session: first.session, producer, events: batch }) })
         if (!r.ok) throw new Error(`the agent answered ${r.status}: ${r.text.slice(0, 200)}`)
       } catch (err) {
@@ -875,7 +877,7 @@ async function pollSurface($: EngineInterface, workspace: string, session: strin
       // The producer, as the events name it: the agent advertises this session's rows only while
       // the conversation its hold pins is the one polling.
       const producer = await $.session.id()
-      const r = await $.http.fetch(`${agent.base}/steering/surface/poll?session=${encodeURIComponent(session)}&producer=${encodeURIComponent(producer)}&after=${encodeURIComponent(cursor)}`,
+      const r = await $.http.fetch(`http://127.0.0.1:${agent.port}/steering/surface/poll?session=${encodeURIComponent(session)}&producer=${encodeURIComponent(producer)}&after=${encodeURIComponent(cursor)}`,
         { headers: agentHeaders(agent) })
       if (gen !== following) return
       if (!r.ok) {
@@ -931,7 +933,7 @@ async function tellCommands($: EngineInterface, session: string) {
     if (text === listSent) return
     const at = agent
     if (!at) throw new Error('no agent to tell')
-    const r = await $.http.fetch(`${at.base}/steering/surface/commands`,
+    const r = await $.http.fetch(`http://127.0.0.1:${at.port}/steering/surface/commands`,
       { method: 'POST', headers: agentHeaders(at), body: JSON.stringify({ session, producer: await $.session.id(), commands: list }) })
     if (!r.ok) throw new Error(`the agent answered ${r.status}: ${r.text.slice(0, 200)}`)
     listSent = text
@@ -1148,8 +1150,9 @@ async function dropHeldBulletins($: EngineInterface, rendered: number) {
   })
 }
 
-const askSeat = ($: EngineInterface, refresh: boolean) =>
-  void refreshSeat($, refresh).catch(err => debug($, `2mw2lt: the seat check broke: ${String(err)}`))
+function askSeat($: EngineInterface, refresh: boolean): void {
+  refreshSeat($, refresh).catch(err => debug($, `2mw2lt: the seat check broke: ${String(err)}`))
+}
 
 // The bulletin's changes reach the model as one message appended into the turn that just started
 // (plan unit 7b): an idle session is spent nothing, and a working one reads them at its next
@@ -1364,7 +1367,7 @@ async function readHandover($: EngineInterface, session: string): Promise<{ word
   const at = agent
   if (!at) return { refused: 'No agent serves this workspace, so the hand-over could not be read' }
   try {
-    const r = await $.http.fetch(`${at.base}/steering/surface/handover?session=${encodeURIComponent(session)}`, { headers: agentHeaders(at) })
+    const r = await $.http.fetch(`http://127.0.0.1:${at.port}/steering/surface/handover?session=${encodeURIComponent(session)}`, { headers: agentHeaders(at) })
     if (!r.ok) return { refused: `The hand-over could not be read: the agent answered ${r.status}: ${r.text.slice(0, 200)}` }
     const words = handoverWords(JSON.parse(r.text) as Handover)
     return words ? { words } : { refused: `The agent's hand-over names no conversation or folder: ${r.text.slice(0, 200)}` }
@@ -1393,7 +1396,7 @@ let root = ''
 // longer exists fails before it runs, and the clients anchor on CLAUDE_PROJECT_DIR before their
 // working directory, so a session that removed the worktree it stood in, as a finished card asks,
 // read no frame again (#13075).
-const here = async ($: EngineInterface): Promise<{ cwd: string; env?: Record<string, string> }> => {
+async function here($: EngineInterface): Promise<{ cwd: string; env?: Record<string, string> }> {
   if (await $.fs.exists(root).catch(() => true)) return { cwd: root }
   const workspace = workspaceOf() ?? (await $.state.get(WORKSPACE)).value
   return workspace ? { cwd: workspace, env: { CLAUDE_PROJECT_DIR: workspace } } : { cwd: root }
@@ -1533,8 +1536,8 @@ async function framePath($: EngineInterface, session: string): Promise<Recording
 // the frames route asks beyond the key and workspace: the harness's configuration directory, where
 // the agent reads the session's own registry, and the project this session runs in, which a
 // hand-over's targeting names. The agent has no other way to know either.
-const framesRoute = (a: NonNullable<typeof agent>, session: string, held: string) =>
-  `${a.base}/steering/session/${encodeURIComponent(session)}/frames${held ? `?hold=${encodeURIComponent(held)}` : ''}`
+const framesRoute = (session: string, held: string) =>
+  `/steering/session/${encodeURIComponent(session)}/frames${held ? `?hold=${encodeURIComponent(held)}` : ''}`
 
 const holdHeaders = (a: NonNullable<typeof agent>, ps: string) => ({
   ...(a.bearer ? { Authorization: `Bearer ${a.bearer}` } : { 'X-Steering-Agent-Key': a.key }),
@@ -1554,7 +1557,7 @@ async function letGo($: EngineInterface, session: string, held: string) {
 
 async function releaseHold($: EngineInterface, a: NonNullable<typeof agent>, session: string, held: string) {
   try {
-    const r = await $.http.fetch(framesRoute(a, session, held), { method: 'DELETE', headers: holdHeaders(a, await $.session.id()) })
+    const r = await $.http.fetch(`http://127.0.0.1:${a.port}${framesRoute(session, held)}`, { method: 'DELETE', headers: holdHeaders(a, await $.session.id()) })
     if (r.status !== 204) debug($, `2mw2lt: letting go of hold ${held} was answered ${r.status}`)
   } catch (err) {
     debug($, `2mw2lt: the hold ${held} was not let go: ${String(err)}`)
@@ -1656,7 +1659,7 @@ async function holdPolled($: EngineInterface, ps: string, session: string, gen: 
     const { value: bulletins = [] } = await $.state.get(BULLETINS)
     // A pid the agent was cached without is read again, so one failed read does not stand.
     if (!a.bearer && !a.pid) a.pid = await harnessPid($)
-    const r = await $.http.fetch(framesRoute(a, admitted ?? session, held),
+    const r = await $.http.fetch(`http://127.0.0.1:${a.port}${framesRoute(admitted ?? session, held)}`,
       { headers: { ...holdHeaders(a, ps), 'X-Steering-Frames-Delivery': '2', 'X-Steering-Frames-Through': String(through),
         'X-Steering-Frames-Pending': JSON.stringify([...new Set([...pending, ...bulletins])]),
         ...(yielding.on && !held ? { 'X-Steering-Hold-Yield': '1' } : {}) } })
@@ -1974,8 +1977,21 @@ async function tellStale($: EngineInterface, turn: string) {
 }
 
 export const register: Register = on => {
-  registerSilent(on)
-  registerWakeRow(on)
+  // A build that refuses a matcher loses that drawing alone, never the module: the engine draws its own rows.
+  try {
+    on('ui.render', { component: 'AssistantMessage' }, ($, e, next) => {
+      if (!drawsNothing(e.props)) return next(e)
+      const { Box } = $.ui.resolve(e)
+      return Box({})
+    })
+  } catch { /* an older build */ }
+  try {
+    on('ui.render', { component: 'UserMessage' }, ($, e, next) => {
+      if (!isWakeRow(e.props)) return next(e)
+      const { Box } = $.ui.resolve(e)
+      return Box({})
+    })
+  } catch { /* an older build */ }
 
   on('session.start', async ($, e, next) => {
     const started = await next(e)

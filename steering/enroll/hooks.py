@@ -168,6 +168,14 @@ def observe_wired(workspace: Path) -> bool:
     return any(wired_by(entry) for entries in settings.get("hooks", {}).values() for entry in entries)
 
 
+def decides(workspace: Path) -> bool:
+    """Whether the workspace's settings run the deciding hook, which denies the seat's permission dialogs."""
+    groups = load(settings_path(workspace)).get("hooks", {}).get("PermissionRequest")
+    return any(Path(script).name == LAUNCH_NAME and shlex.split(h["command"])[2:] == ["decide"]
+               for e in (groups if isinstance(groups, list) else []) if isinstance(e, dict)
+               for h in e.get("hooks", []) if (script := _command_path(h)))
+
+
 def stale_pins(doc: dict, sender: Path = SENDER) -> set[str]:
     """The directories of this install's pack that are not this sender's: what a plugin
     update left pinned under the version directory it replaced (#340)."""

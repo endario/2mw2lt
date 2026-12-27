@@ -2692,16 +2692,15 @@ test('a sandboxed launch whose bearer file is unread asks its agent nothing', as
   expect(w.fetches.some(f => 'Authorization' in f.headers || 'X-Steering-Agent-Key' in f.headers)).toBe(false)
 })
 
-// A launch an agent before #11546 started holds the bearer itself, read only where no file is named.
-test("an older launch's bearer, in its environment, still holds", async ($, on) => {
-  const bearer = 'legacy-bearer'
-  const w = world(on, { agent: true, holdRoute: true, proofEnv: { STEERING_LAUNCH_BEARER: bearer }, holdPolls: [admitted()] })
-  w.agentKey = undefined
+// The port follows the loopback address in each URL, so one that is not digits could name another host
+// for the key to go to: such a session asks no agent.
+test('a port that is not digits is sent nothing', async ($, on) => {
+  const w = world(on, { agent: true, holdRoute: true, holdPolls: [admitted()],
+    proofEnv: { STEERING_AGENT_PORT: '1@example.com', STEERING_LAUNCH_BEARER_FILE: BEARER_FILE } })
+  w.files.set(BEARER_FILE, 'launch-bearer-stand-in\n')   // readable, so the port alone withholds it
   await begin($)
   await w.clock.settle()
-  const mine = framesFetches(w)
-  expect(mine.length).toBeGreaterThan(0)
-  expect(mine.every(f => f.headers.Authorization === `Bearer ${bearer}`)).toBe(true)
+  expect(w.fetches).toEqual([])
 })
 
 test('a workspace naming an agent is held as polls: the first admits, and a waking frame points', async ($, on) => {

@@ -114,6 +114,21 @@ def read_terminal(ws: Path, session: str, psession: str, provider: str) -> str:
         return f"no terminal read: {type(e).__name__}: {e}"
 
 
+def undecided(pack: Path, harness: "machine_harness.Harness") -> str:
+    """What to tell a seat whose hook pack, at `local_workspace.hooks_root`, lacks the deciding hook; "" where
+    it has one, or its harness reads none from the workspace's settings."""
+    if not harness.settings_hooks:
+        return ""
+    try:
+        if hooks.decides(pack):
+            return ""
+        why = f"{hooks.settings_path(pack)} runs no deciding hook"
+    except Exception as e:  # unreadable settings run no hook of ours either
+        why = f"the workspace's hooks could not be read ({e})"
+    return (f"No hook here denies this seat a permission dialog: {why}. One left open stops your turn, and "
+            "the fleet waits with it. Run /2mw2lt:install, which writes the hook.")
+
+
 def main(argv: list[str]) -> int:
     if sorted(argv) == ["--take-over", "--vacant"]:
         print("refused: --vacant takes only a vacant seat, so it never runs with --take-over", file=sys.stderr)
@@ -125,7 +140,10 @@ def main(argv: list[str]) -> int:
 
     # The enrolment `connect.py` stored for this session lives in the workspace this session
     # runs in.
-    ws = required_workspace_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()))
+    anchor = Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
+    ws = required_workspace_root(anchor)
+    # The hooks that fire for this session are a placed clone's own, though its workspace is the served root (#11130).
+    pack = local_workspace.hooks_root(anchor)
     # A brain can hold hold.py's `exec` for as long as it runs the fleet without ever running
     # connect again — the skill only requires it once, on enrolling (#1875 round 2). `repin` is
     # its own no-op on a workspace with no settings to repair, so this costs nothing where the
@@ -133,7 +151,7 @@ def main(argv: list[str]) -> int:
     # turn a refresh nobody asked for into the reason this attach dies before it says anything
     # (#1875 round 3) — connect.py already carries this exposure; best-effort here too.
     try:
-        hooks.repin(ws)
+        hooks.repin(pack)
     except Exception as e:
         print(f"launcher refresh skipped: {e}", file=sys.stderr)
     rec, harness = enrollment(ws)
@@ -158,6 +176,8 @@ def main(argv: list[str]) -> int:
                f"which reads the seat before taking it")
     print(f"SESSION={session}")
     print(f"\nSeated as {session}.")
+    if missing := undecided(pack, harness):
+        print(missing)
     if not harness.holds:
         print(f"{harness.provider} is reached by injection, so arm no hold.")
         return 0

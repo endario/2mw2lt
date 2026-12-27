@@ -69,7 +69,7 @@ Bare invocation and `--help` show usage without installing:
 ```
 
 It needs Python 3.12 or later. An older `python3` stops at once with a line saying so: the person
-installs a newer one (`brew install python` on macOS), then run it again.
+installs a newer one (Homebrew has one for macOS), then run it again.
 
 Its pauses outlast a foreground command: it waits up to 30 minutes for the sign-in and 15 for the
 grant. In Claude Code and ZCode, run it with Bash `run_in_background: true` and
@@ -391,9 +391,11 @@ login whose workers it will run; nothing is copied from this machine. Check each
 next, in one pass:
 
 1. **Python.** `python3 -c "import sys, ssl; assert sys.version_info >= (3, 12)"` must succeed.
-   When it fails, as it does where Homebrew belongs to another login on the Mac, run
-   `uv python install 3.13 --default` (uv from `curl -LsSf https://astral.sh/uv/install.sh | sh`
-   when it is missing), put `~/.local/bin` first on `PATH` for the steps below, and check again.
+   When it fails, as it does where Homebrew belongs to another login on the Mac, install Python 3.13
+   with uv as that login's default, following uv's own instructions for
+   [uv](https://docs.astral.sh/uv/getting-started/installation/) where it is missing and for
+   [Python](https://docs.astral.sh/uv/guides/install-python/). Put `~/.local/bin` first on `PATH` for
+   the steps below, and check again.
 2. **GitHub.** Run `gh auth login -h github.com -p https -w` in the background. It prints a
    one-time code for <https://github.com/login/device>; give the person the code and say which
    account to sign in as. Over ssh, `gh` cannot reach the macOS keychain

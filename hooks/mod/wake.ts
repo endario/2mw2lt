@@ -1,4 +1,3 @@
-import type { On } from 'claude-code'
 import { POINTER } from './frames'
 
 // The quiet wake (documentation/steering/plans/quiet-wake/design.md): the module reads MARKER,
@@ -22,14 +21,8 @@ const WAKE = new RegExp(`^\\s*<task-notification>\\s*<summary>[^<]*</summary>\\s
 
 export const isWake = (origin: { kind: string } | undefined, text: string) => origin?.kind === 'task-notification' && WAKE.test(text)
 
-export function registerWakeRow(on: On): void {
-  // A build that refuses the matcher draws the line, and loses nothing else.
-  try {
-    on('ui.render', { component: 'UserMessage' }, ($, e, next) => {
-      const props = e.props as { text?: unknown; origin?: { kind?: string } } | undefined
-      if (props?.origin?.kind !== 'task-notification' || props.text !== SUMMARY) return next(e)
-      const { Box } = $.ui.resolve(e)
-      return Box({})
-    })
-  } catch { /* an older build: the engine draws its own rows */ }
+// Whether a user row is the wake's own line, which is drawn as nothing.
+export function isWakeRow(props: unknown): boolean {
+  const p = props as { text?: unknown; origin?: { kind?: string } } | undefined
+  return p?.origin?.kind === 'task-notification' && p.text === SUMMARY
 }

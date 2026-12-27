@@ -14,6 +14,9 @@ and the agent answers one of
   {"decision": "deny", "message": "...", "interrupt": true}   interrupt is the terminal's "No"
   {"decision": "answer", "answers": {"<question>": "<answer>"}}   AskUserQuestion only
 
+A session that holds the seat is denied first, in question_guard.py's words, and never polls: its turn
+would read no frame while the dialog stood (#14963).
+
 Anything else, an agent that does not answer and the wait running out included, exits 0 with no
 output, which leaves the dialog to the person. Never exit 2 here: for this event it denies.
 """
@@ -38,6 +41,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE / "enroll"))
 import local_workspace  # noqa: E402
 import pretool  # noqa: E402
+import question_guard  # noqa: E402
 import supervision  # noqa: E402
 import verb_help  # noqa: E402
 import urllib.error  # noqa: E402
@@ -236,6 +240,10 @@ def main() -> int:
         ws = workspace_root(anchor, timeout=2.0)
     except Exception as e:
         record("decide", f"no workspace at {anchor}: {type(e).__name__}: {e}", anchor)
+        return 0
+    # The seat is only ever denied here: where this cannot tell, the desk is asked as for any session.
+    if why := question_guard.refusal(hook):
+        sys.stdout.write(json.dumps(question_guard.denial(why)) + "\n"); sys.stdout.flush()
         return 0
     # The request carries no tool id (#7837); the observe hook's record of the thread's PreToolUse
     # names the call, and an ask it cannot name is not polled for.

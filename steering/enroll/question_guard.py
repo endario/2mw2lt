@@ -8,7 +8,8 @@ deny ends a permission dialog at once and lets the turn go on. A worker keeps ev
 only itself, and the brain answers it (doc 212).
 
 Claude Code's `askUserQuestionTimeout` can close an unanswered dialog, but it is the person's own
-user setting, never set here. When the hook cannot tell who holds the seat it lets the call through.
+user setting, never set here. The workspace's deciding hook, decide.py, gives the same denial before it
+asks the desk, so a seat is covered by either (#14963). When the hook cannot tell who holds the seat it lets the call through.
 """
 from __future__ import annotations
 
@@ -90,23 +91,36 @@ def verdict(payload: dict) -> str | None:
         signal.signal(signal.SIGALRM, was)
 
 
+def refusal(raw: object) -> str | None:
+    """`verdict` on a hook's own input, or None where it cannot tell."""
+    try:
+        return verdict(app_hook.claude(raw)) if isinstance(raw, dict) else None
+    except (Exception, SystemExit) as e:  # a checkout that is no workspace exits rather than raises
+        print(f"question_guard: let through, could not tell ({type(e).__name__}: {e})", file=sys.stderr)
+        return None
+
+
+def denial(why: str) -> dict:
+    """A PermissionRequest's deny: Claude Code reads no exit 2 there as one (measured on 2.1.339). Codex
+    and Devin are given the same object, unmeasured live."""
+    return {"hookSpecificOutput": {"hookEventName": "PermissionRequest",
+                                   "decision": {"behavior": "deny", "message": why}}}
+
+
 def main(argv: list[str]) -> int:
     if help_requested("question_guard", argv, bare=False):
         print(script_help("question_guard"))
         return 0
     try:
         raw = json.load(sys.stdin)
-        why = verdict(app_hook.claude(raw)) if isinstance(raw, dict) else None
-    except (Exception, SystemExit) as e:  # a checkout that is no workspace exits rather than raises
+    except ValueError as e:
         print(f"question_guard: let through, could not tell ({type(e).__name__}: {e})", file=sys.stderr)
         return 0
+    why = refusal(raw)
     if not why:
         return 0
     if raw.get("hook_event_name") == "PermissionRequest":
-        # A PermissionRequest's deny is this object: Claude Code reads no exit 2 there as one (measured on
-        # 2.1.339). Codex and Devin are given the same object, unmeasured live.
-        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PermissionRequest",
-                                                 "decision": {"behavior": "deny", "message": why}}}))
+        print(json.dumps(denial(why)))
         return 0
     return app_hook.refuse(raw, why)
 

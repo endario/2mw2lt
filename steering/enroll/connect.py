@@ -1178,8 +1178,7 @@ def main(argv: list[str]) -> int:
     repinned = hooks.repin(pack) if h.hooks else None
     if repinned:
         print(f"repinned: {repinned}")
-    # Claude's hooks are wired in the workspace's settings; zcode's ship in the plugin.
-    if h.hooks and h.provider == "claude":
+    if h.settings_hooks:
         if not hooks.observe_wired(pack):
             print(f"this workspace has no observe hook; run /2mw2lt:install in {pack} to wire it",
                   file=sys.stderr)
