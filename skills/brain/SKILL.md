@@ -418,6 +418,11 @@ hear first — see [Read the blocked-on line, the ledger and escalations](#read-
   way counts. With no `machine`, or when the aim is
   refused or the round passes it over (one model vendor, two logins sharing a host name), leave it.
   Never make work up to prove a machine.
+- **`judge-unproven`**, a signal: a review was refused because its run's record named another model than
+  the one asked for, or none (`signals.judge_unproven.enabled`). Told once per `provider` and `model` until a
+  verdict from the two stands; `found` says what the record showed and `named` the model it gave. The round
+  has gone to another judge, so nothing is owed for it. Where the provider serves another model under
+  that name, ask the account's owner to untick it.
 - **`card-closed`**, a signal: a live card's work landed, or every issue it resolves was closed with no
   branch or closing pull request, an hour ago (`signals.card_closed.*`), once per closing. Routed
   `escalate`, the default, its executor was told at 15 minutes to say done and record its unit-done,

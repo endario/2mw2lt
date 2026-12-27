@@ -956,11 +956,28 @@ def edge_card(card: str, unlink: bool, kind: str, to: dict, why: str, token: str
     return f"{verb}ed: {card} {kind}"
 
 
-def get(path: str, token: str, timeout: float = 10.0) -> dict:
+# The most the platform keeps of one file, and the most the agent's relay passes on.
+FILE_MAX = 20 << 20
+
+
+def _file(r) -> bytes:
+    """The bytes of the file a route gives, whole: a 200 of its own media type, as long as it said.
+    Raises ValueError for any other answer."""
+    kind, stated = r.headers.get_content_type(), r.headers.get("Content-Length", "")
+    if r.status != 200 or kind != "application/octet-stream" or not stated.isdecimal() or int(stated) > FILE_MAX:
+        raise ValueError(f"no file in the answer: {r.status} {kind}, {stated or 'no'} bytes stated")
+    data = r.read()
+    if len(data) != int(stated):
+        raise ValueError(f"the file broke off at {len(data)} of {stated} bytes")
+    return data
+
+
+def get(path: str, token: str, timeout: float = 10.0, raw: bool = False):
     """One read on the session's carrier, asked again while Go answers 429 or 503, under the
     bounded backoff a write uses and honouring Retry-After: a read repeats safely, and a wait
     Go names is waited out before the answer is called refused. A read the wire lost is asked
-    again within one budget the call owns, one line of progress per ask (#5974). Raises
+    again within one budget the call owns, one line of progress per ask (#5974). The answer is its
+    JSON object, or for a route that gives a file's own bytes, `raw`, those bytes (`_file`). Raises
     `Refused` or `Unsent` as a write does."""
     started, attempts = time.monotonic(), 0
     again = door.resender(started, f"session: {path}", action="asking again")
@@ -969,7 +986,7 @@ def get(path: str, token: str, timeout: float = 10.0) -> dict:
         req = urllib.request.Request(_base() + path, headers=session_headers(token))
         try:
             with door.open_direct(req, timeout) as r:
-                return json.loads(r.read() or b"{}")
+                return _file(r) if raw else json.loads(r.read() or b"{}")
         except urllib.error.HTTPError as e:
             problem = _problem(e)
             if not renewed and _renewed(e, problem, req.get_header(MACHINE_CARRIER.capitalize())):

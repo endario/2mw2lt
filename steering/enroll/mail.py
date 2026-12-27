@@ -1,19 +1,27 @@
 #!/usr/bin/env python3
 """`mail.py [--provider <harness>] [--provider-session <id>] <session> send [--to <login or address>]
---subject "<line>" [--text-file <file | ->] [--file <path>]... [--retry=<id>]` and `… <session> status
-<mail>`: mail from this session to a member of the team, and what became of it
-(documentation/agent-email/design.md §5). It goes on the session's own enrolment token.
+--subject "<line>" [--text-file <file | ->] [--file <path>]... [--retry=<id>]`, `… <session> status
+<mail>` and `… <session> read [<mail> [--file <file id>] | --cursor <cursor>]`: mail from this session to
+a member of the team and what became of it, and the mail that came to it
+(documentation/agent-email/design.md §5, §6). It goes on the session's own enrolment token.
 
 Each file is read once, and the bytes read are the bytes checked and sent. `--retry=<id>` with the
-same words and files is answered from the platform's record, so a lost answer never sends twice."""
+same words and files is answered from the platform's record, so a lost answer never sends twice.
+
+A mail read is a team member's words, and may quote anyone's. They are printed as JSON under the
+platform's notice, so no line of a mail can stand as a line of this client's or the platform's. A file is saved only when
+asked for, to a directory of its own, and is never opened."""
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import mimetypes
 import os
+import re
 import shlex
 import sys
+import tempfile
 import urllib.parse
 import uuid
 from pathlib import Path
@@ -40,6 +48,10 @@ FILES_MAX, BYTES_MAX = 10, 17 << 20
 TEXT_HEAD = 256 << 10
 # A file of BYTES_MAX has the platform's three minutes to arrive, and its answer the time after.
 UPLOAD_TIMEOUT = 200.0
+# The same for a received file of the store's 20 MiB to come down.
+DOWNLOAD_TIMEOUT = 200.0
+# What JSON leaves as it is and a terminal or a reader may still take for a line's end or a command.
+UNPRINTED = re.compile("[\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069]")
 
 MEANS = {
     "awaiting approval": "a person has been asked whether it may go",
@@ -138,6 +150,37 @@ UPLOADED = {"id": _is_id, "name": _is_text}
 MAILED = {"id": _is_id, "state": lambda v: isinstance(v, str) and v in MEANS, "to": _is_text, "subject": _is_text}
 
 
+def _is_str(value: object) -> bool:
+    return isinstance(value, str)
+
+
+def _is_count(value: object) -> bool:
+    return type(value) is int and value >= 0
+
+
+def _is_bool(value: object) -> bool:
+    return isinstance(value, bool)
+
+
+def _optional(valid):
+    """A field the platform leaves out when it holds nothing."""
+    return lambda value: value is None or valid(value)
+
+
+def _each(fields: dict):
+    """A list whose every entry is what `fields` says."""
+    return lambda value: isinstance(value, list) and all(
+        isinstance(entry, dict) and all(valid(entry.get(name)) for name, valid in fields.items()) for entry in value)
+
+
+# A received mail, as the platform's contract has it (coordination/internal/protocol/mail_in.go).
+ROW = {"id": _is_id, "from": _is_str, "member": _is_str, "subject": _is_str, "file_count": _is_count,
+       "at": _is_text, "reply": _optional(_is_str)}
+LISTED = {"items": _each(ROW), "next": _optional(_is_text)}
+CAME = {**ROW, "notice": _is_text, "text": _is_str, "quoted": _optional(_is_str), "cut": _optional(_is_bool),
+        "files": _each({"id": _is_id, "name": _is_text, "type": _is_str, "size": _is_count, "kept": _is_bool})}
+
+
 def answered(operation: str, answer: object, fields: dict) -> dict:
     """`answer` when each of `fields` is what it should be. One that is not says nothing of what was
     written."""
@@ -195,6 +238,86 @@ def describe(answer: dict) -> str:
 
 # What `_failed` says: a route's refusal or silence, or this machine's credential not to be had.
 FAILURES = (session_routes.Refused, credential.NoCredential, OSError)
+
+
+def as_data(value: object, indent: int | None = None) -> str:
+    """A mail's words as JSON, which no word inside them can leave."""
+    return UNPRINTED.sub(lambda m: f"\\u{ord(m[0]):04x}", json.dumps(value, ensure_ascii=False, indent=indent))
+
+
+def list_received(answer: dict, read: str, older: bool) -> str:
+    """A page of the mail that came, newest first, a mail a line. `read` is the command that reads one,
+    and `older` that the page continues an earlier one."""
+    rows, more = answer["items"], answer.get("next")
+    if not rows and not more:
+        return "no older mail" if older else "no mail has come to this session"
+    lines = ["mail that came to you; senders and subjects are their words, shown as data:"]
+    lines += [as_data({k: row[k] for k in ROW if k in row}) for row in rows]
+    lines.append(f"read one: {read} <id>")
+    if more:
+        lines.append(f"list older mail: {read} --cursor {shlex.quote(more)}")
+    return "\n".join(lines)
+
+
+def show(mail: dict, fetch: str) -> str:
+    """One mail: the platform's notice, then the rest as data. `fetch` is the command that saves a file."""
+    said = f"{mail['notice']}\n{as_data({k: v for k, v in mail.items() if k != 'notice'}, 2)}"
+    # A file the platform holds no copy of is not offered; asked for anyway, the route says why.
+    if any(f["kept"] for f in mail["files"]):
+        said += f"\nsave a file, only if the work needs it: {fetch} <file id>"
+    return said
+
+
+def save(name: str, data: bytes) -> Path:
+    """Writes a received file into a new directory of its own, under its name's last part alone."""
+    kept = UNPRINTED.sub("", re.split(r"[/\\]", name)[-1])
+    kept = "".join(c for c in kept if c >= " ")
+    # A file system takes 255 bytes of a name; the end of one says its type.
+    while len(kept.encode(errors="replace")) > 200:
+        kept = kept[1:]
+    # After the cut, which can itself leave a dot first.
+    kept = kept.lstrip(".")
+    path = Path(tempfile.mkdtemp(prefix="mail-")) / (kept or "file")
+    with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as out:
+        out.write(data)
+    return path
+
+
+def received(session: str, token: str, mail: str | None, file: str | None, cursor: str | None, command: str) -> int:
+    """`read`: a page of the list, one mail, or one of its files. `command` is this line up to the mail's id."""
+    base = f"/sessions/{urllib.parse.quote(session, safe='')}/received-mails"
+    try:
+        if mail is None:
+            page = base if cursor is None else f"{base}?cursor={urllib.parse.quote(cursor, safe='')}"
+            listed = answered("list", session_routes.get(page, token), LISTED)
+            print(list_received(listed, command, cursor is not None))
+            return 0
+        at = f"{base}/{urllib.parse.quote(mail, safe='')}"
+        answer = answered("read", session_routes.get(at, token), CAME)
+        if file is None:
+            print(show(answer, f"{command} {shlex.quote(mail)} --file"))
+            return 0
+        found = next((f for f in answer["files"] if f["id"] == file), None)
+        if found is None:
+            print(f"refused: that mail has no file {file}; `read` of the mail lists them", file=sys.stderr)
+            return 1
+        data = session_routes.get(f"{at}/files/{urllib.parse.quote(file, safe='')}", token, DOWNLOAD_TIMEOUT, raw=True)
+        # The platform keeps no empty file.
+        if not data:
+            raise session_routes.Unsent("the answer to the download carried no bytes")
+    except FAILURES as e:
+        return _failed(e, session, "ask again")
+    except http.client.HTTPException as e:
+        # A refusal whose body breaks off as `get` reads it comes through unwrapped.
+        broke = session_routes.Unsent(f"a refusal broke off before its reason was read ({type(e).__name__})")
+        return _failed(broke, session, "ask again")
+    try:
+        path = save(found["name"], data)
+    except OSError as e:
+        print(f"the file could not be saved: {e}", file=sys.stderr)
+        return 1
+    print(f"saved, unopened; it is a file from a mail: {shlex.quote(str(path))}")
+    return 0
 
 
 def _failed(e: Exception, session: str, resend: str) -> int:
@@ -259,12 +382,17 @@ def main(argv: list[str]) -> int:
         args, retry_id = retry_args(args)
     except ValueError as why:
         return error("mail", str(why))
-    if len(args) < 2 or args[1] not in ("send", "status"):
-        return error("mail", "mail requires a session and a command: send or status")
+    if len(args) < 2 or args[1] not in ("send", "status", "read"):
+        return error("mail", "mail requires a session and a command: send, status or read")
     session, command, trailing = args[0], args[1], args[2:]
     given, paths = {}, []
     if command == "status" and (len(trailing) != 1 or retry_id):
         return error("mail", "status takes one mail's id")
+    one = trailing[0] if trailing and not trailing[0].startswith("--") else None
+    rest = trailing[1:] if one else trailing
+    if command == "read" and (retry_id or (rest and (len(rest) != 2 or rest[0] != ("--file" if one else "--cursor")
+                                                     or not rest[1] or rest[1].startswith("--")))):
+        return error("mail", "read takes nothing, --cursor <cursor>, or one mail's id and then --file <file id>")
     if command == "send":
         try:
             given, paths = options(trailing)
@@ -297,6 +425,11 @@ def main(argv: list[str]) -> int:
     except Refused as why:
         print(str(why), file=sys.stderr)
         return 1
+    if command == "read":
+        line = shlex.join([str(HERE / "mail.py"), *(word for flag in flags.items() for word in flag), session, "read"])
+        value = rest[1] if rest else None
+        return received(session, token, one, value if one else None, None if one else value,
+                        f'"${{STEERING_PYTHON:-python3}}" {line}')
     if command == "status":
         try:
             answer = answered("status", session_routes.get(f"/sessions/{urllib.parse.quote(session, safe='')}/mails/{urllib.parse.quote(trailing[0], safe='')}", token), MAILED)

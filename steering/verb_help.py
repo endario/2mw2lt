@@ -282,6 +282,7 @@ TOOLS = {
         {"topic": "send", "usage": _SPEAKER_USAGE + " <session> send [--to <login or address>] --subject \"<line>\" [--text-file <file | ->] [--file <path>]... [--retry=<id>]",
          "example": "mail violet send --subject \"Tonight's report\" --file report.pdf"},
         {"topic": "status", "usage": _SPEAKER_USAGE + " <session> status <mail>", "example": "mail violet status 1b6f6a8e-3c1d-4f7e-9a2b-5d4c3b2a1f00"},
+        {"topic": "read", "usage": _SPEAKER_USAGE + " <session> read [<mail> [--file <file id>] | --cursor <cursor>]", "example": "mail violet read 1b6f6a8e-3c1d-4f7e-9a2b-5d4c3b2a1f00"},
     ]},
     "rest": {"forms": [
         {"topic": None, "usage": _SPEAKER_USAGE + " [--lease] [--root] [--delegated [--workspace <team>/<workspace>]] [--post [--json <body>] [--key <key>] | --put --json <body> --key <key> | --delete --key <key>] <api-v1-path> [--all]", "example": "rest /openapi.json"},
