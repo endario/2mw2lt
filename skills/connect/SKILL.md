@@ -399,7 +399,7 @@ it. If the answer is lost, run the same line with `--retry=<the id it printed>`:
 A reply, or other mail to you, waits where the platform receives mail, and `read` prints it. Without
 an id it lists the mail that came to you, newest first; where there is more, the last line is the
 command for the older mail. Mail comes only from a current member of the team, at an address proved to
-be theirs; the rest is dropped before it is stored.
+be theirs; the platform drops the rest and shows it to no session and no person.
 
 ```bash
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/mail.py" <session> read [<mail> [--file <file id>] | --cursor <cursor>]

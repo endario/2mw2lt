@@ -14,7 +14,6 @@ asked for, to a directory of its own, and is never opened."""
 from __future__ import annotations
 
 import hashlib
-import http.client
 import json
 import mimetypes
 import os
@@ -289,11 +288,11 @@ def received(session: str, token: str, mail: str | None, file: str | None, curso
     try:
         if mail is None:
             page = base if cursor is None else f"{base}?cursor={urllib.parse.quote(cursor, safe='')}"
-            listed = answered("list", session_routes.get(page, token), LISTED)
+            listed = answered("list", session_routes.get(page, token, keep_status=True), LISTED)
             print(list_received(listed, command, cursor is not None))
             return 0
         at = f"{base}/{urllib.parse.quote(mail, safe='')}"
-        answer = answered("read", session_routes.get(at, token), CAME)
+        answer = answered("read", session_routes.get(at, token, keep_status=True), CAME)
         if file is None:
             print(show(answer, f"{command} {shlex.quote(mail)} --file"))
             return 0
@@ -301,16 +300,12 @@ def received(session: str, token: str, mail: str | None, file: str | None, curso
         if found is None:
             print(f"refused: that mail has no file {file}; `read` of the mail lists them", file=sys.stderr)
             return 1
-        data = session_routes.get(f"{at}/files/{urllib.parse.quote(file, safe='')}", token, DOWNLOAD_TIMEOUT, raw=True)
+        data = session_routes.get(f"{at}/files/{urllib.parse.quote(file, safe='')}", token, DOWNLOAD_TIMEOUT, raw=True, keep_status=True)
         # The platform keeps no empty file.
         if not data:
             raise session_routes.Unsent("the answer to the download carried no bytes")
     except FAILURES as e:
         return _failed(e, session, "ask again")
-    except http.client.HTTPException as e:
-        # A refusal whose body breaks off as `get` reads it comes through unwrapped.
-        broke = session_routes.Unsent(f"a refusal broke off before its reason was read ({type(e).__name__})")
-        return _failed(broke, session, "ask again")
     try:
         path = save(found["name"], data)
     except OSError as e:

@@ -961,8 +961,7 @@ FILE_MAX = 20 << 20
 
 
 def _file(r) -> bytes:
-    """The bytes of the file a route gives, whole: a 200 of its own media type, as long as it said.
-    Raises ValueError for any other answer."""
+    """The bytes of the file a route gives, whole: a 200 of its own media type, as long as it said."""
     kind, stated = r.headers.get_content_type(), r.headers.get("Content-Length", "")
     if r.status != 200 or kind != "application/octet-stream" or not stated.isdecimal() or int(stated) > FILE_MAX:
         raise ValueError(f"no file in the answer: {r.status} {kind}, {stated or 'no'} bytes stated")
@@ -972,13 +971,14 @@ def _file(r) -> bytes:
     return data
 
 
-def get(path: str, token: str, timeout: float = 10.0, raw: bool = False):
+def get(path: str, token: str, timeout: float = 10.0, raw: bool = False, keep_status: bool = False):
     """One read on the session's carrier, asked again while Go answers 429 or 503, under the
     bounded backoff a write uses and honouring Retry-After: a read repeats safely, and a wait
     Go names is waited out before the answer is called refused. A read the wire lost is asked
     again within one budget the call owns, one line of progress per ask (#5974). The answer is its
     JSON object, or for a route that gives a file's own bytes, `raw`, those bytes (`_file`). Raises
-    `Refused` or `Unsent` as a write does."""
+    `Refused` or `Unsent` as a write does. With `keep_status`, a refusal whose body cannot be read is
+    raised at once as that refusal; without it the read's own failure is raised."""
     started, attempts = time.monotonic(), 0
     again = door.resender(started, f"session: {path}", action="asking again")
     renewed = False
@@ -988,7 +988,13 @@ def get(path: str, token: str, timeout: float = 10.0, raw: bool = False):
             with door.open_direct(req, timeout) as r:
                 return _file(r) if raw else json.loads(r.read() or b"{}")
         except urllib.error.HTTPError as e:
-            problem = _problem(e)
+            try:
+                problem = _problem(e)
+            except (OSError, http.client.HTTPException) as why:
+                if not keep_status:
+                    raise
+                # At once: an ask that then goes unanswered would report that in this refusal's place.
+                raise _refused(e, {"detail": f"its reason was not read ({type(why).__name__})"}) from None
             if not renewed and _renewed(e, problem, req.get_header(MACHINE_CARRIER.capitalize())):
                 renewed = True
                 continue
