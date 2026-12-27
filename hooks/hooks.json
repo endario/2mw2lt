@@ -5,27 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "if [ -n \"${STEERING_FORGEBIN:-}\" ] && [ -n \"${CLAUDE_ENV_FILE:-}\" ]; then q=$(printf %s \"$STEERING_FORGEBIN\" | sed \"s/'/'\\\\\\\\''/g\"); printf \"export PATH='%s':\\\"\\$PATH\\\"\\n\" \"$q\" >> \"$CLAUDE_ENV_FILE\"; fi; exit 0",
-            "timeout": 3
-          }
-        ]
-      },
-      {
-        "matcher": "compact",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "if [ -z \"${PLUGIN_ROOT:-}\" ] || [ -n \"${CLAUDE_PROJECT_DIR:-}\" ]; then exit 0; fi; exec \"${STEERING_PYTHON:-python3}\" \"${PLUGIN_ROOT}/steering/enroll/rebrief.py\"",
-            "timeout": 10,
-            "additionalContextLimit": 0
-          }
-        ]
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "if [ -z \"${STEERING_MODEL_PROOF:-}\" ]; then exit 0; fi; for R in \"${PLUGIN_ROOT:-}\" \"${CLAUDE_PLUGIN_ROOT:-}\"; do if [ -n \"$R\" ] && [ -f \"$R/hooks/session_model_proof.py\" ]; then exec \"${STEERING_PYTHON:-python3}\" \"$R/hooks/session_model_proof.py\"; fi; done; exit 0",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/forge_path.sh\"",
             "timeout": 3
           }
         ]
@@ -34,7 +14,16 @@
         "hooks": [
           {
             "type": "command",
-            "command": "for R in \"${PLUGIN_ROOT:-}\" \"${CLAUDE_PLUGIN_ROOT:-}\"; do if [ -n \"$R\" ] && [ -f \"$R/steering/enroll/title_hook.py\" ]; then exec \"${STEERING_PYTHON:-python3}\" \"$R/steering/enroll/title_hook.py\"; fi; done; exit 0",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/session_model_proof.py\"",
+            "timeout": 3
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" \"${CLAUDE_PLUGIN_ROOT}/steering/enroll/title_hook.py\"",
             "timeout": 5
           }
         ]
@@ -45,25 +34,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "if [ -z \"${PLUGIN_ROOT:-}\" ]; then exit 0; fi; exec \"${STEERING_PYTHON:-python3}\" \"${PLUGIN_ROOT}/steering/enroll/codex_observe.py\"",
-            "timeout": 3
-          }
-        ]
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "if [ -z \"${CLAUDE_PLUGIN_ROOT:-}\" ]; then exit 0; fi; exec \"${STEERING_PYTHON:-python3}\" \"${CLAUDE_PLUGIN_ROOT}/steering/enroll/armed.py\"",
-            "timeout": 5
-          }
-        ]
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "if [ -z \"${PLUGIN_ROOT:-}\" ] || [ -z \"${ANTIGRAVITY_CONVERSATION_ID:-}\" ]; then exit 0; fi; exec \"${STEERING_PYTHON:-python3}\" \"${PLUGIN_ROOT}/steering/enroll/armed.py\"",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" \"${CLAUDE_PLUGIN_ROOT}/steering/enroll/armed.py\"",
             "timeout": 5
           }
         ]
@@ -75,12 +46,12 @@
         "hooks": [
           {
             "type": "command",
-            "command": "for R in \"${PLUGIN_ROOT:-}\" \"${CLAUDE_PLUGIN_ROOT:-}\"; do if [ -n \"$R\" ] && [ -f \"$R/steering/enroll/delete_guard.py\" ]; then exec \"${STEERING_PYTHON:-python3}\" \"$R/steering/enroll/delete_guard.py\"; fi; done; exit 0",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" \"${CLAUDE_PLUGIN_ROOT}/steering/enroll/delete_guard.py\"",
             "timeout": 5
           },
           {
             "type": "command",
-            "command": "for R in \"${PLUGIN_ROOT:-}\" \"${CLAUDE_PLUGIN_ROOT:-}\"; do if [ -n \"$R\" ] && [ -f \"$R/steering/enroll/trap_guard.py\" ]; then exec \"${STEERING_PYTHON:-python3}\" \"$R/steering/enroll/trap_guard.py\"; fi; done; exit 0",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" \"${CLAUDE_PLUGIN_ROOT}/steering/enroll/trap_guard.py\"",
             "timeout": 5
           }
         ]
@@ -90,30 +61,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "for R in \"${PLUGIN_ROOT:-}\" \"${CLAUDE_PLUGIN_ROOT:-}\"; do if [ -n \"$R\" ] && [ -f \"$R/steering/enroll/question_guard.py\" ]; then exec \"${STEERING_PYTHON:-python3}\" \"$R/steering/enroll/question_guard.py\"; fi; done; exit 0",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" \"${CLAUDE_PLUGIN_ROOT}/steering/enroll/question_guard.py\"",
             "timeout": 10
-          }
-        ]
-      }
-    ],
-    "PermissionRequest": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "for R in \"${PLUGIN_ROOT:-}\" \"${CLAUDE_PLUGIN_ROOT:-}\"; do if [ -n \"$R\" ] && [ -f \"$R/steering/enroll/question_guard.py\" ]; then exec \"${STEERING_PYTHON:-python3}\" \"$R/steering/enroll/question_guard.py\"; fi; done; exit 0",
-            "timeout": 10
-          }
-        ]
-      }
-    ],
-    "PostToolUse": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "if [ -z \"${PLUGIN_ROOT:-}\" ] || [ -n \"${CLAUDE_PROJECT_DIR:-}\" ]; then exit 0; fi; exec \"${STEERING_PYTHON:-python3}\" \"${PLUGIN_ROOT}/steering/enroll/codex_pending.py\"",
-            "timeout": 3
           }
         ]
       }
@@ -123,7 +72,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "for R in \"${PLUGIN_ROOT:-}\" \"${CLAUDE_PLUGIN_ROOT:-}\"; do if [ -n \"$R\" ] && [ -f \"$R/steering/enroll/title_hook.py\" ]; then exec \"${STEERING_PYTHON:-python3}\" \"$R/steering/enroll/title_hook.py\"; fi; done; exit 0",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" \"${CLAUDE_PLUGIN_ROOT}/steering/enroll/title_hook.py\"",
             "timeout": 5
           }
         ]
@@ -132,7 +81,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "for R in \"${PLUGIN_ROOT:-}\" \"${CLAUDE_PLUGIN_ROOT:-}\"; do if [ -n \"$R\" ] && [ -f \"$R/steering/enroll/delete_yes.py\" ]; then exec \"${STEERING_PYTHON:-python3}\" \"$R/steering/enroll/delete_yes.py\"; fi; done; exit 0",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/python.sh\" \"${CLAUDE_PLUGIN_ROOT}/steering/enroll/delete_yes.py\"",
             "timeout": 5
           }
         ]

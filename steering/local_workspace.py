@@ -79,7 +79,7 @@ class Budget:
             raise LocalReadTimeout(read, self.seconds, f"{self.why} (this read was still running when it ended)") from None
 
 
-# What the guards are registered with: hooks/hooks.json, zcode/hooks/hooks.json and .claude/settings.json give
+# What the guards are registered with: hooks/hooks.json, codex/hooks.json, zcode/hooks/hooks.json and .claude/settings.json give
 # trap_guard and delete_guard five seconds each, which busy_host_reads_test.py reads back. A guard's reads end
 # a second before that, so it can still answer, refusing and saying why, instead of being killed unheard.
 GUARD_HOOK_SECONDS = 5.0
