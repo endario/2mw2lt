@@ -993,9 +993,8 @@ platform's rating again. Read the ladder before you rate it:
 When your team is the platform's, you also keep the platform's registry on the owner's word: the
 ratings every team's ladder starts from and the model cards, read and written as one document. A
 write names the `version` you read as its `base`; read again when it is refused `registry-stale`.
-Taking a model off a rung waits for the owner's nod, and that write carries ratings alone. A judge is
-catalogued with `judge.add`, naming the judge as `/platform/registry` lists one and the `evidence` its
-harness reported (`model`, `model_source`); ending one with `judge.end` is the owner's, as an operator:
+Taking a model off a rung waits for the owner's nod, and that write carries ratings alone. No one
+writes a judge: a rated model reviews wherever an account serves it and its owner ticks it:
 
 ```bash
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/rest.py" --lease /platform/registry
