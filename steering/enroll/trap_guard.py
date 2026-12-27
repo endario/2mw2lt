@@ -372,8 +372,8 @@ FORGE_OWN = {("pr", "edit")}
 FORGE_LAUNCHED = {("pr", "merge"), ("workflow", "run")}
 # The enrolment clients the connect, gate and checkpoint skills have a worker run; ghtoken.py,
 # which prints a credential, and the seat's own are not among them.
-FORGE_CLIENTS = {"ack", "bulletin", "checkpoint", "connect", "declare", "disconnect", "edge", "gate", "rest", "say",
-                 "taking", "verb"}
+FORGE_CLIENTS = {"ack", "bulletin", "checkpoint", "connect", "declare", "disconnect", "edge", "gate", "mail", "rest",
+                 "say", "taking", "verb"}
 # The one command shape the grant reads: words of literal text, separated by spaces, with nothing
 # a shell expands. Unquoted text holds no glob, brace, tilde, comment or separator; a single-quoted
 # run is literal; a double-quoted run holds no `$` or backquote and only the escapes the shell

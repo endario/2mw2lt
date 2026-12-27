@@ -41,6 +41,10 @@ class NoCredential(Exception):
         self.code = code
 
 
+# The `code` of a NoCredential that asking again cannot change: only a new enrolment can.
+ENROL_AGAIN = "enrol-again"
+
+
 class RefusedHere(NoCredential):
     """This machine's own files refused the step — a placement's enrolment at the door, a lock planted
     as a symlink, two credentials neither says came from the other — so coordination was not asked."""
@@ -443,7 +447,7 @@ def current(p: Path, clock=time.time) -> str:
             # `runtime_id` mints a new one if its file is lost, and a credential still naming the
             # old one would split this machine's census from its observations (doc 85 §3).
             raise NoCredential(f"this OS user's node is {os_node or 'unreadable'}, and the enrolment "
-                               f"is bound to {d['os_node']}: enrol again")
+                               f"is bound to {d['os_node']}: enrol again", code=ENROL_AGAIN)
         try:
             got = _exchange(d, os_node)
         except NoCredential:
@@ -724,7 +728,8 @@ def _native_current(p: Path, d: dict, clock) -> str:
         if d.get("refused"):
             if d.get("credential") and d.get("exp", 0) > clock():
                 return d["credential"]
-            raise NoCredential(f"{d['refused']}; its renewal stopped there: enrol this machine on the workspace again")
+            raise NoCredential(f"{d['refused']}; its renewal stopped there: enrol this machine on the workspace again",
+                               code=ENROL_AGAIN)
         exchanging = not d.get("credential")
         # A renewal states no hardware, so it measures none (doc 143 §4): the credential it carries
         # names the machine already, and the anchor is asked only where its answer is stated, at the
@@ -733,7 +738,7 @@ def _native_current(p: Path, d: dict, clock) -> str:
         holder = _holder() if exchanging else {"os_node": _own_os_node()}
         if d.get("os_node") and holder["os_node"] != d["os_node"]:
             raise NoCredential(f"this OS user's node is {holder['os_node'] or 'unreadable'}, and the enrolment "
-                               f"is bound to {d['os_node']}: enrol again")
+                               f"is bound to {d['os_node']}: enrol again", code=ENROL_AGAIN)
         replay = bool(d.get("pending"))
         if not replay:
             import uuid
@@ -772,7 +777,10 @@ def _native_current(p: Path, d: dict, clock) -> str:
                 _native_report(p, d, f"renewal deferred by coordination ({got.get('reason') or 'no reason given'}) "
                                      f"until {d['recheck_at']}")
                 return d["credential"]
-            raise NoCredential("coordination deferred the renewal of a credential that has expired")
+            until = d["recheck_at"]
+            when = f" until {time.strftime('%Y-%m-%dT%H:%MZ', time.gmtime(until))}" if isinstance(until, int) and until else ""
+            raise NoCredential("coordination deferred the renewal of a credential that has expired "
+                               f"({got.get('reason') or 'no reason given'}){when}")
         if not isinstance(got.get("credential"), str) or not isinstance(got.get("exp"), int) or not isinstance(got.get("renew_at"), int):
             raise NoCredential(f"coordination's answer to {path} carried no credential and times")
         d.update(credential=got["credential"], credential_id=got.get("credential_id"), iat=got.get("iat"), exp=got["exp"],

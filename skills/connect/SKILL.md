@@ -38,8 +38,8 @@ A harness without session exports needs its provider/session flags. Codex uses:
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/connect.py" --provider codex --provider-session <thread-id>
 ```
 
-When connect needed explicit provider/session flags, prefix `taking.py`, `holds.py`, `say.py`
-and `gate.py` with those same flags, immediately after the script path. Read the
+When connect needed explicit provider/session flags, prefix `taking.py`, `holds.py`, `say.py`,
+`gate.py` and `mail.py` with those same flags, immediately after the script path. Read the
 [explicit-identity recipes](stream-reference.md#explicit-speaker-identity) before using the
 commands below; those clients verify which provider session owns the enrollment. The named
 `verb.py`, `ack.py`, `declare.py`, `edge.py`, `checkpoint.py` and `disconnect.py` forms read the stored
@@ -379,6 +379,24 @@ settle.
 The `speak:` line `connect.py` printed is the say to the brain, with this harness's flags filled
 in. Add `--to <their session>` after `say.py` to reach a peer instead.
 
+## Mail
+
+Mail puts a file, a link or text in a team member's own mail app. Send one when a person asks for it
+by mail, or has to open something away from this machine: a picture or a PDF on their phone. It is
+not for the brain or a peer (`say.py`), a decision (`ask`), or a report nobody asked for.
+
+```bash
+"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/mail.py" <session> send --subject "<line>" [--to <login>] [--text-file <file | ->] [--file <path>]...
+"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/mail.py" <session> status <mail>
+```
+
+Without `--to` it goes to whoever last prompted the session, else the team's owner, at the address
+they added in the console; without `--text-file` the subject is the text. Files are 10 and 17 MiB at
+most. `held` means the platform has it and sends it without you, and you are told if it is refused
+or its outcome cannot be learned. `delivered` means their mail server took it, not that anyone read
+it. Replies are not read. If the answer is lost, run the same line with `--retry=<the id it printed>`:
+it never sends twice.
+
 ## Ask for a decision
 
 An ask reaches the brain first, which answers it or passes it to the owner; with no brain to take
@@ -421,6 +439,8 @@ optional. Capture its stdout in `GH_TOKEN`, never print it; request a fresh toke
 `gh auth token`: take it by substitution, and never write a token's value into a command. The command hook refuses both.
 
 ## Gate your work
+
+Ask `gate.py --priority high` when someone is waiting on the round, `low` when nobody is.
 
 The owner's standing authorization: open your card's draft pull request, and edit or comment on
 your own pull requests, without asking anyone. It covers your own branch in this workspace's

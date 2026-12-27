@@ -83,9 +83,12 @@ and token counts.
 - **Adds** tools named `mcp__2mw2lt__…`, for messages, checkpoints, timers and steering, and the
   `/rehome` command, which moves the conversation between a tab and a 2mw2lt pane.
 - **Puts in the conversation**, besides your team's words: a note of a stop or a command from the desk;
-  a line saying messages are waiting, which the `frames` tool returns; reminders, such as to write a
-  checkpoint or update the plugin; the workspace's bulletin; for the steering session, its rulings;
-  and, at a compaction, what to keep.
+  a line saying messages are waiting, which the `frames` tool returns; if the session's message stream
+  is refused for good, why, and to reconnect or to disconnect and end; if another plugin keeps Claude
+  from that tool, to run the plugin's client as a background Bash command and read and acknowledge the
+  messages there; reminders, such as to write a checkpoint or update the plugin; the workspace's
+  bulletin; for the steering session, its rulings; and, at a compaction, what to keep. Your team's
+  words, the line and those two notices start a turn when the session is idle.
 - **Runs** the clients, with `python3` or the interpreter `STEERING_PYTHON` names; `test`, to check that
   interpreter; and `mktemp` and `rm`, for a temporary file. It calls
   Claude's `Read` on a marker file of its own, to wake an idle session, and `TaskStop`, to end what a
@@ -119,7 +122,8 @@ and token counts.
   the `PATH`. The agent also points that session's `gh` and Git at the App's token over HTTPS, so
   neither uses your GitHub sign-in or SSH key for the workspace's repository.
 - In the steering session they refuse question, plan and permission dialogs, since one left open would
-  stall everyone else.
+  stall everyone else. If they cannot tell in time that it is that session, the dialog opens as in any
+  other.
 - They keep a connected session's turn from ending while it cannot be reached, put its short id in
   front of its title, and hand back its latest checkpoint after a compaction.
 

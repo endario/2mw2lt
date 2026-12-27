@@ -484,6 +484,11 @@ judgment was right. An answer to an older snapshot is recorded and answers nothi
 received and left unanswered space the next ones out, and a run of them raises the owner's phone
 and puts the alarm on their Needs You; answering the current snapshot ends both.
 
+A `release-live` signal asks you to review the goals: a release is live (`signals.release_live.*`).
+It is told once, as an inform, 15 minutes after the release goes live, so releases close together
+make one, of the newest; one whose commits are still being read waits up to an hour more.
+[Run a goal](#run-a-goal) says what to do; then answer its episode the same way.
+
 A `work-regroup` signal asks you to choose the next work again: once a day, ahead of each known
 peak window, or when you asked for one. Run it with `/2mw2lt:regroup` and answer its episode the
 same way. A regroup still pending shows in each snapshot's `act_on` until you answer it, a
@@ -1102,6 +1107,22 @@ is not joined to it is work the owner is not told about. Say `part-of <goal>` wh
 
 `show` hands it to the owner with the address where they can try it. They say done, or not yet and
 what is missing, on Now or to you (`done` and `not-yet`, with `--said`).
+
+**Review the goals after each release.** The `release-live` signal names the release, each open goal
+with the day it is expected, marked where every card of it is live and it has not been shown, where
+this release moved it, and where no card of it is under way, then the release's cards that serve no
+goal, and whether no goal is open. `cards_unread` names a release whose commits the platform could
+not read, so its cards are in no list, and `old_form` marks a goal made before goals carried a day,
+which `goal.py`'s words do not reach. A goal marked `waiting_on_owner` wants their answer, not another
+session. Before you answer it:
+
+- show each goal that is live, with the address and what to try (`show`);
+- join each listed card that serves a goal (`card.py --lease link <card> part-of <goal> "<why>"`);
+- put somebody on a goal with no card under way, or scope the card it lacks;
+- where a goal slipped, record why (`reason`), and give the owner its expected day, never that it is late;
+- where the work under way serves no goal, or none is open, propose the next one (`propose`).
+
+A goal's end, its day and its parking stay the owner's words.
 
 **Read before placing.** The execution read is the goal's bounded working set, one answer with no
 reconstruction from messages:
@@ -2330,6 +2351,10 @@ commissions: the next round takes the aim and spends it, and an open round is no
 the reviewer's independence hold as ever. A machine that can never take the round is passed over at
 once, one busy or away after ten minutes; the round then places as usual, and `gate.py <session>
 status <commission>` says why. Only the seat aims, never the author.
+
+A round takes its card's priority unless its asker states one (`gate.py --priority`): high takes a fast
+judge, normal one that is not slow, low any. Set a card high when someone waits on it, low when
+nobody does.
 
 To prove a new machine, launch a small card that was due anyway `on` it, and aim the next review round
 at it as above.

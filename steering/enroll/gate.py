@@ -37,24 +37,30 @@ MADE = re.compile(r"^(?:commit(?: \((?:amend|merge)\))?:|cherry-pick:|revert:|"
 
 
 RUNGS = ("uncommon", "rare", "epic", "legendary")
+PRIORITIES = ("high", "normal", "low")
 
 
 def gate_flags(argv: list[str]) -> tuple[list[str], dict] | None:
-    """The arguments without `--floor`, `--why`, `--judge`, `--effort`, `--final` and
+    """The arguments without `--floor`, `--why`, `--judge`, `--effort`, `--final`, `--priority` and
     `--fast`, `--resolution`, `--without-recorded`, and the commission fields they parse to (doc 127): the least
     rarity the round's judge may have and why it was asked for (#6499), a judge the owner or the brain asked for, repeated as a
     provider/model allowlist (5907 slice-2 D3), the effort the round runs at in place of its floor's
-    (#7851), a fast-lane request, a round declared final, a round on the resolution alone (#8286), and a
+    (#7851), the round's priority (`--fast` spells high), a round declared final, a round on the resolution alone (#8286), and a
     round without the workspace's recorded data (#10514; one scope, so not with `--resolution`). A floor
     needs its reason, and a reason its floor; an effort is named once, by `--effort` or a pin's `@effort`,
     or both agree. The flags stay structured here: a one-word reason can be a flag's own name without
     eating the flag."""
     rest, judge = [], []
-    commission = {"floor": "", "why": "", "effort": "", "fast": False,
+    commission = {"floor": "", "why": "", "effort": "", "fast": False, "priority": "",
                   "final": False, "resolution": False, "without-recorded": False}
     it = iter(argv)
     for a in it:
-        if a == "--fast":
+        if a == "--priority" or a.startswith("--priority="):
+            named = a.split("=", 1)[1] if "=" in a else next(it, "")
+            if named not in PRIORITIES or commission["priority"]:
+                return None
+            commission["priority"] = named
+        elif a == "--fast":
             if commission["fast"]:
                 return None
             commission["fast"] = True
@@ -92,6 +98,8 @@ def gate_flags(argv: list[str]) -> tuple[list[str], dict] | None:
             commission["effort"] = named
         else:
             rest.append(a)
+    if commission["fast"] and commission["priority"] not in ("", "high"):
+        return None
     if bool(commission["floor"]) != bool(commission["why"]) or commission["resolution"] and commission["without-recorded"]:
         return None
     pins = [parse_judge(spec) or {} for spec in judge]
@@ -243,7 +251,7 @@ def go_gate(ws: Path, session: str, flags, kind: str, what: str, extra: dict, re
         return go_carry(ws, session, flags, int(what.lstrip("#")), retry_id)
     if kind in ("status", "pr"):
         return go_read(ws, session, flags, kind, what)
-    fast = bool(extra.get("fast"))
+    fast, priority = bool(extra.get("fast")), extra.get("priority", "")
     floor, why, effort = extra.get("floor", ""), extra.get("why", ""), extra.get("effort", "")
     judge_specs = extra.get("judges", [])
     final = bool(extra.get("final"))
@@ -309,6 +317,8 @@ def go_gate(ws: Path, session: str, flags, kind: str, what: str, extra: dict, re
         body["final"] = True
     if fast:
         body["fast"] = True
+    if priority:
+        body["priority"] = priority
     this = retry_id or occurrence()
     print(f"id {this}", file=sys.stderr)
     uncertain, lever, request_ended, refused = False, "", False, False
@@ -472,6 +482,8 @@ def gate_row(r: dict) -> str:
     place = ""
     if r.get("phase") == "queued" and r.get("priority"):
         place = f" {r['priority']}, {r.get('ahead', 0)} ahead —"
+    elif r.get("priority") in ("high", "low"):
+        place = f" {r['priority']} priority"
     said = f"{r.get('phase')}: {r.get('id')}{place} {r.get('kind')} round {r.get('round')}/{r.get('cap')} at {str(r.get('sha') or '')[:12]}"
     if r.get("verdict"):
         said += f", {r['verdict']}"

@@ -36,6 +36,10 @@ For the client's forms and flag examples, without commissioning:
 a reviewer from a vendor that wrote none of the branch; there is no provider to pass. `status <id>`
 says who has it. A refusal you can act on is answered instead, and records no round.
 
+Every round has a priority: ask `--priority high` when someone is waiting on it (a fast judge) and
+`--priority low` when nobody is (any judge, cheap ones first, slow included). Not stated, it takes its
+card's, normal unless set, which takes any judge that is not slow. `--fast` is `high`.
+
 `--floor <rarity> --why "<reason>"` holds the series' judge to a rung of the ladder (`uncommon`,
 `rare`, `epic`, `legendary`): steering takes a judge at the floor, and one rung up only when none at
 it can take the round; a final round puts a vendor no earlier round used before either. Raise the

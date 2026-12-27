@@ -162,7 +162,7 @@ VERBS = {
 
 # Runnable entrypoints own client syntax once; wire forms reference these by script and topic.
 _SPEAKER_USAGE = "[--provider <harness>] [--provider-session <id>]"
-_COMMISSION_USAGE = "[--floor uncommon|rare|epic|legendary --why <reason>] [--judge <vendor>[/<model>][@<effort>] | --judge <vendor>/<model>[@<effort>]...] [--effort <effort>] [--fast] [--final] [--retry=<id>]"
+_COMMISSION_USAGE = "[--floor uncommon|rare|epic|legendary --why <reason>] [--judge <vendor>[/<model>][@<effort>] | --judge <vendor>/<model>[@<effort>]...] [--effort <effort>] [--priority high|normal|low] [--fast] [--final] [--retry=<id>]"
 TOOLS = {
     "ack": {"verb": "ack", "forms": [
         {"topic": "send", "usage": "<session> <directive id>", "example": "ack violet 1b6f6a8e-3c1d-4f7e-9a2b-5d4c3b2a1f00"},
@@ -277,6 +277,11 @@ TOOLS = {
         {"topic": "uninstall", "usage": "uninstall [workspace] [--machine]", "example": "install uninstall ."},
         {"topic": "create", "usage": "create <team>/<workspace>", "example": "install create example-org/example-repo"},
         {"topic": "delete", "usage": "delete <team>[/<workspace>]", "example": "install delete example-org/example-repo"},
+    ]},
+    "mail": {"forms": [
+        {"topic": "send", "usage": _SPEAKER_USAGE + " <session> send [--to <login or address>] --subject \"<line>\" [--text-file <file | ->] [--file <path>]... [--retry=<id>]",
+         "example": "mail violet send --subject \"Tonight's report\" --file report.pdf"},
+        {"topic": "status", "usage": _SPEAKER_USAGE + " <session> status <mail>", "example": "mail violet status 1b6f6a8e-3c1d-4f7e-9a2b-5d4c3b2a1f00"},
     ]},
     "rest": {"forms": [
         {"topic": None, "usage": _SPEAKER_USAGE + " [--lease] [--root] [--delegated [--workspace <team>/<workspace>]] [--post [--json <body>] [--key <key>] | --put --json <body> --key <key> | --delete --key <key>] <api-v1-path> [--all]", "example": "rest /openapi.json"},

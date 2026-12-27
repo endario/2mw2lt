@@ -174,7 +174,8 @@ def _refused(e: urllib.error.HTTPError, problem: dict) -> "Refused":
 
 
 def post(path: str, body: dict, key: str, carrier: str, token: str, timeout: float = WRITE_TIMEOUT,
-         resend: bool = True, method: str = "POST", utf8: bool = False) -> dict:
+         resend: bool = True, method: str = "POST", utf8: bool = False, raw: bytes | None = None,
+         extra: dict[str, str] | None = None) -> dict:
     """One write under `key`, sent again under the same key while Go asks it to wait, and again
     when the wire loses the answer — no answer, a reset, a gateway speaking for a silo that is
     down, an answer that is not JSON, as a captive portal's is — within one budget the call owns,
@@ -182,15 +183,16 @@ def post(path: str, body: dict, key: str, carrier: str, token: str, timeout: flo
     nothing to replay a resend under the key (a mint), which keeps one attempt however its
     answer is lost. `method` names the verb where a route's is not POST, as the bulletin's post
     is a PUT. `utf8` sends the body's text as UTF-8 rather than escaped to ASCII, so a quotation
-    the door's body bound admits is not refused for its escapes."""
-    data = json.dumps(body, ensure_ascii=not utf8).encode()
+    the door's body bound admits is not refused for its escapes. `raw` is sent as the body in
+    `body`'s place, for a route that takes a file's own bytes, with its headers in `extra`."""
+    data = json.dumps(body, ensure_ascii=not utf8).encode() if raw is None else raw
     started, attempts = time.monotonic(), 0
     again = door.resender(started, f"session: {path}", resend=resend)
     renewed = False
     while True:
         headers = (session_headers(token) if carrier == SESSION_CARRIER
                    else {carrier: token, "User-Agent": door.USER_AGENT})
-        headers.update({"Content-Type": "application/json", "Idempotency-Key": key})
+        headers.update({"Content-Type": "application/json", "Idempotency-Key": key, **(extra or {})})
         req = urllib.request.Request(_base() + path, data=data, method=method, headers=headers)
         try:
             with door.open_direct(req, timeout) as r:

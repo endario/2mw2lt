@@ -38,24 +38,80 @@ RULES = HERE.parents[1] / "credentialscan" / "gitleaks.toml"
 SAY_TEXT_BYTES, SAY_TEXT_CHARS = 4096, 4000
 
 
+# A scan is of windows, as the platform's own is (credentialscan.Rules): the rules' 64 KiB, each
+# sharing 8 KiB with the next, so a credential one window's edge cuts is whole in the other. gitleaks
+# passes over a file it cannot read, or takes for an archive or a PDF, and exits as if it were clean.
+# So each window opens with a line a rule matches, and one whose line is not reported was not read;
+# the blank lines after it reach past where a kind of file is marked. The line is composed, so that
+# this source holds none.
+_WINDOW, _OVERLAP = 64 << 10, 8 << 10
+_CANARY = ("my token: " + ("aB9" + "cD0e1-") * 4 + "\n").encode()
+_PAD = b"\n" * 512
+SCAN_SECONDS = 180
+
+
+class ScanFailed(Exception):
+    """gitleaks is here and did not scan all it was given: why, never anything of what that was."""
+
+
+def credential_rules(data: bytes, rules: Path) -> list[str] | None:
+    """The ids of the gitleaks rules `data` matches anywhere, empty when it matches none, and None
+    where gitleaks is not installed. A match is reported by its rule alone, never its words."""
+    import json
+    import shutil
+    import subprocess
+    import tempfile
+    if not shutil.which("gitleaks"):
+        return None
+    if not data:
+        return []
+    try:
+        with tempfile.TemporaryDirectory() as top:
+            # The scan runs where the windows are, so no checkout's ignore file silences a finding
+            # and no path it allows is one a window has.
+            windows, report = Path(top) / "windows", Path(top) / "report.json"
+            windows.mkdir()
+            names = set()
+            for n, start in enumerate(range(0, len(data), _WINDOW - _OVERLAP)):
+                (windows / f"{n}.txt").write_bytes(_CANARY + _PAD + data[start:start + _WINDOW])
+                names.add(f"{n}.txt")
+            try:
+                scan = subprocess.run(
+                    ["gitleaks", "dir", ".", "--config", str(rules.resolve()), "--exit-code", "10",
+                     "--ignore-gitleaks-allow", "--gitleaks-ignore-path", os.devnull,
+                     "--report-format", "json", "--report-path", str(report),
+                     "--no-banner", "--redact", "--log-level", "error", "--timeout", str(SCAN_SECONDS)],
+                    cwd=windows, capture_output=True, timeout=SCAN_SECONDS + 5)
+            except subprocess.TimeoutExpired:
+                raise ScanFailed(f"gitleaks did not finish in {SCAN_SECONDS} s") from None
+            except (OSError, subprocess.SubprocessError) as e:
+                raise ScanFailed(f"gitleaks could not be started ({type(e).__name__})") from None
+            if scan.returncode not in (0, 10):
+                raise ScanFailed(f"gitleaks exited {scan.returncode}")
+            try:
+                findings = [(Path(f["File"]).name, int(f["StartLine"]), str(f["RuleID"]))
+                            for f in json.loads(report.read_text())]
+            except (OSError, ValueError, KeyError, TypeError):
+                raise ScanFailed("gitleaks left no report that reads") from None
+    except OSError as e:
+        raise ScanFailed(f"the scan could not be set up ({type(e).__name__})") from None
+    if unread := names - {name for name, line, _ in findings if line == 1}:
+        raise ScanFailed(f"gitleaks did not read {len(unread)} of {len(names)} parts of it")
+    return sorted({rule for _, line, rule in findings if line != 1})
+
+
 def credential_shaped(text: str, rules: Path | None) -> str:
     """`detected` when the text carries a credential-shaped string, `clean` when it does not, and
     `failed` when the scanner could not run — the gitleaks rules half of the scan the say route
     runs (#6178); the route decides on its full scan. No rules, or no gitleaks, scans nothing
     here; the route refuses there."""
-    import shutil
-    import subprocess
-    if rules is None or not shutil.which("gitleaks"):
-        return "failed"
     try:
-        scan = subprocess.run(
-            ["gitleaks", "stdin", "--config", str(rules), "--exit-code", "10",
-             "--ignore-gitleaks-allow", "--gitleaks-ignore-path", os.devnull,
-             "--no-banner", "--redact", "--log-level", "error", "--timeout", "60"],
-            input=text.encode(), capture_output=True, timeout=65)
-    except (OSError, subprocess.SubprocessError):
+        found = None if rules is None else credential_rules(text.encode(), rules)
+    except ScanFailed:
         return "failed"
-    return {10: "detected", 0: "clean"}.get(scan.returncode, "failed")
+    if found is None:
+        return "failed"
+    return "detected" if found else "clean"
 
 
 def _on_go(session: str, token: str, this: str, text: str, target: str | None, inform: bool = False) -> int:

@@ -7,7 +7,7 @@ import urllib.parse
 TEAM_SLUG = r"[a-z0-9](?:-?[a-z0-9]){0,38}"
 TEAM_SLUG_MAX = 39
 WORKSPACE_SLUG = r"[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?"
-RESERVED_TEAM_SLUGS = frozenset({"about", "account", "accounts", "admin", "alpha", "api", "app", "apps", "assets", "auth", "billing", "blog", "brand", "careers", "changelog", "community", "connect", "consent", "contact", "dashboard", "demo", "device", "docs", "download", "downloads", "enterprise", "events", "explore", "features", "feedback", "forge", "guide", "guides", "healthz", "help", "home", "install", "integrations", "interest", "internal", "invitation", "invite", "invites", "join", "legal", "login", "logout", "mcp", "me", "new", "news", "notifications", "onboarding", "operator", "organizations", "plugins", "press", "pricing", "privacy", "product", "profile", "public", "register", "releases", "root", "search", "security", "settings", "sign-in", "sign-out", "sign-up", "signin", "signout", "signup", "static", "status", "steering", "store", "support", "system", "t", "teams", "terms", "user", "users", "w", "welcome", "workspace", "workspaces", "www"})
+RESERVED_TEAM_SLUGS = frozenset({"about", "abuse", "account", "accounts", "admin", "alpha", "api", "app", "apps", "assets", "auth", "billing", "blog", "brand", "careers", "changelog", "community", "connect", "consent", "contact", "dashboard", "demo", "device", "dmarc", "docs", "download", "downloads", "enterprise", "events", "explore", "features", "feedback", "forge", "guide", "guides", "healthz", "help", "home", "hostmaster", "install", "integrations", "interest", "internal", "invitation", "invite", "invites", "join", "legal", "login", "logout", "mail", "mailer-daemon", "mcp", "me", "new", "news", "no-reply", "noreply", "notifications", "onboarding", "operator", "organizations", "plugins", "postmaster", "press", "pricing", "privacy", "product", "profile", "public", "register", "releases", "root", "search", "security", "settings", "sign-in", "sign-out", "sign-up", "signin", "signout", "signup", "static", "status", "steering", "store", "support", "system", "t", "teams", "terms", "user", "users", "w", "webmaster", "welcome", "workspace", "workspaces", "www"})
 
 # Every route serve mounts, by its pattern.
 ROUTES = frozenset({
@@ -22,6 +22,10 @@ ROUTES = frozenset({
     "GET /api/v1/hosts/{host}/settings/{key}",
     "POST /api/v1/hosts/{host}/settings/{key}",
     "POST /api/v1/installations/{installation}/release",
+    "DELETE /api/v1/mail-address",
+    "GET /api/v1/mail-address",
+    "POST /api/v1/mail-address",
+    "POST /api/v1/mail-address/proof",
     "GET /api/v1/platform/ladder",
     "POST /api/v1/platform/ladder",
     "GET /api/v1/platform/models",
@@ -91,6 +95,7 @@ ROUTES = frozenset({
     "POST /billing/hook",
     "POST /forge/hook",
     "GET /healthz",
+    "POST /mail/hook",
     "GET /{team}/{workspace}/api/v1/accounts",
     "GET /{team}/{workspace}/api/v1/accounts/add",
     "POST /{team}/{workspace}/api/v1/accounts/add",
@@ -359,6 +364,9 @@ ROUTES = frozenset({
     "POST /{team}/{workspace}/api/v1/sessions/{session}/joins",
     "POST /{team}/{workspace}/api/v1/sessions/{session}/keep",
     "GET /{team}/{workspace}/api/v1/sessions/{session}/live",
+    "POST /{team}/{workspace}/api/v1/sessions/{session}/mail-files",
+    "POST /{team}/{workspace}/api/v1/sessions/{session}/mails",
+    "GET /{team}/{workspace}/api/v1/sessions/{session}/mails/{mail}",
     "POST /{team}/{workspace}/api/v1/sessions/{session}/peak-overrides",
     "POST /{team}/{workspace}/api/v1/sessions/{session}/peak-overrides/end",
     "POST /{team}/{workspace}/api/v1/sessions/{session}/prompts",
