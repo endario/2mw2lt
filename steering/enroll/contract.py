@@ -537,7 +537,7 @@ QUERY = {
     "GET /{team}/{workspace}/api/v1/ci/ledger": {"since": None},
     "GET /{team}/{workspace}/api/v1/events": {"cursor": None},
     "GET /{team}/{workspace}/api/v1/facts": {"limit": None, "state": None, "resource": None, "session": None, "ulid": None, "cursor": None, "before": None, "latest": frozenset({"1"})},
-    "GET /{team}/{workspace}/api/v1/fleet/sessions": {"machine": None, "next": None, "name": None, "holder": frozenset({"1"})},
+    "GET /{team}/{workspace}/api/v1/fleet/sessions": {"machine": None, "next": None, "name": None, "holder": frozenset({"1"}), "enrolled": frozenset({"1"}), "past": frozenset({"1"})},
     "GET /{team}/{workspace}/api/v1/foreman/activity": {"filter": frozenset({"acted", "seat", "refused", "sweeps"}), "before": None, "limit": None},
     "GET /{team}/{workspace}/api/v1/gates": {"repo": None, "pr": None, "phase": None, "vendor": None, "limit": None, "next": None},
     "GET /{team}/{workspace}/api/v1/gates/analysis": {"window": frozenset({"24h", "30d", "7d", "all"}), "kind": frozenset({"review"})},

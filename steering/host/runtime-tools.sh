@@ -215,7 +215,7 @@ install_node() {  # [prefix]
 # dependencies at the integrity steering/host/zcode/package-lock.json pins, and bin/zcode, which runs
 # that Node, so neither a PATH node nor a person's own global zcode is ever what the agent runs. The
 # pin is zcode.PinnedVersion's twin; machine/internal/zcode's test holds the two together.
-ZCODE_VERSION=4.2.1-55
+ZCODE_VERSION=4.2.1-56
 
 install_zcode() {  # <prefix> <dir holding package.json and package-lock.json>
   local prefix=$1 lock=$2 stage
