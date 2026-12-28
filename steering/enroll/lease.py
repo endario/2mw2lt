@@ -76,8 +76,8 @@ _HAND_BACK = re.compile(r"^hand-back:\s*token\s+@lease(?:\s+because\s+(?P<why>\S
 _PROPOSE_CLOSE = re.compile(r"^propose-close:\s*token\s+@lease[ \t]*\n(?P<rows>.+)$", re.S)
 # A launch on Go: the machine is the `machine` `GET /sessions` lists, a registration `GET /machines`
 # lists (`m-<id>`), or the name a machine's census reports (quoted when it has a space). Within an
-# explicit vendor, the account is its team number, the team owner's label, or the vendor's own id,
-# never one machine's launcher.
+# explicit vendor, the account is its alias or its ID (`a_7kq2m`), never a number, the vendor's own id or
+# one machine's launcher.
 _LAUNCH = re.compile(r"^launch:\s*token\s+@lease(?:\s+(?P<harness>[a-z][a-z0-9-]{0,31}))?"
                      r"(?:\s+on\s+(?:(?:m-)?(?P<machine>[0-9a-f-]{36})|\"(?P<quoted>[^\"\n]{1,64})\"|(?P<machine_name>[^\s\"]{1,64})))?"
                      r"(?:\s+vendor\s+(?P<vendor>[a-z0-9][a-z0-9-]{0,31}))?"
@@ -173,8 +173,7 @@ _INTERVENED = re.compile(r"^intervened:\s*token\s+@lease\s+(?P<card>[0-9a-f]{1,2
 _PRODUCTION = re.compile(r"^production:\s*token\s+@lease\s+(?:(?P<act>hold)\s+(?P<why>\S.*?)|(?P<release>release)|(?P<retry>retry)\s+(?P<attempt>\S+))\s*$", re.S)
 _PRODUCTION_USAGE = "production: token @lease hold <why>` · `production: token @lease release` · `production: token @lease retry <attempt>"
 # The seat sets how an account is spent in the team (doc 230 D2, #12595) on the owner's ask, as it
-# halts one: the account as a launch names it within its vendor — the team's number, the team owner's
-# label or its own id — then where and when the owner asked after `via`, and their words after the
+# halts one: the account as a launch names it within its vendor — its alias or its ID — then where and when the owner asked after `via`, and their words after the
 # first ": ", as `out-of-band:` reads them. A manual burn has its own start and stop.
 _SPEND_MODE = re.compile(r"^spend-mode:\s*token\s+@lease\s+(?P<vendor>[a-z0-9][a-z0-9-]{0,31})\s+(?P<account>\S{1,256})"
                          r"\s+(?P<mode>\S+)\s+via\s+(?P<rest>.+)$", re.S)

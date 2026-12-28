@@ -688,7 +688,7 @@ export const TOOLS: ToolTable = {
       }
     },
     "rehome": {
-      "description": "Seat only: move a stopped Claude Code session to another account on the same machine, keeping its conversation. Name the account as for a launch, by its number under its vendor (Anthropic when vendor is not given), or name only the vendor and leave the account to placement, which takes the first of the vendor's accounts on the machine that takes the session; and the floor or model and the effort it resumes on, a model by its family word or the vendor's own id where it has none; without them it resumes on the launcher's defaults. compact runs /compact on the account it leaves first; without_checkpoint, only with compact, skips the checkpoint that compact otherwise requires.",
+      "description": "Seat only: move a stopped Claude Code session to another account on the same machine, keeping its conversation. Name the account as for a launch, by its alias or its ID under its vendor (Anthropic when vendor is not given), or name only the vendor and leave the account to placement, which takes the first of the vendor's accounts on the machine that takes the session; and the floor or model and the effort it resumes on, a model by its family word or the vendor's own id where it has none; without them it resumes on the launcher's defaults. compact runs /compact on the account it leaves first; without_checkpoint, only with compact, skips the checkpoint that compact otherwise requires.",
       "fields": {
         "session": {
           "type": "string",
@@ -702,7 +702,7 @@ export const TOOLS: ToolTable = {
         },
         "account": {
           "type": "string",
-          "description": "The account to move it to: the team's number for it, or its id. Only with vendor may it be left out, for placement to choose.",
+          "description": "The account to move it to: its alias, or its ID (a_ and five characters). Only with vendor may it be left out, for placement to choose.",
           "word": true
         },
         "model": {

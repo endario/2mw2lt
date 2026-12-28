@@ -1415,6 +1415,12 @@ def seat_propose_close(session: str, token: str, rows: list, key: str) -> str:
     return f"proposed: {answer['need']['id']}, {len(rows)} to close once the owner answers"
 
 
+def account_shown(account: dict) -> str:
+    """An account as the seat names it: its vendor, then its alias with its ID beside it, or its ID alone."""
+    alias, short_id = account.get("alias"), account.get("short_id")
+    return f"{account.get('vendor')} " + (f"{alias} ({short_id})" if alias else str(short_id))
+
+
 def seat_launch(session: str, token: str, body: dict, key: str) -> str:
     """The holder, or a goal's steward by floor for its goal's cards, asks capacity for a worker
     (`POST /launches`), keyed by the line's own key so a rerun after a lost answer is answered from
@@ -1424,10 +1430,7 @@ def seat_launch(session: str, token: str, body: dict, key: str) -> str:
     harness = f" {body['harness']}" if body.get("harness") else ""
     on = ""
     if account:
-        name = f"{account['vendor']} account {account['number']}"
-        if label := account.get("team_owner_label"):
-            name = f"{account['vendor']}#{account['number']} ({label})"
-        on = f" on {name} ({account['account_id']}, brought by {account['brought_by']})"
+        on = f" on {account_shown(account)}, brought by {account['brought_by']}"
     preferred = answer.get("preferred_harness")
     nudge = (f" — {preferred['machine']} prefers {preferred['harness']} for {preferred['vendor']}"
              "; leave the harness out to let placement choose") if preferred else ""
@@ -1562,7 +1565,7 @@ def seat_burn(session: str, token: str, body: dict, key: str) -> str:
     state = "stopped"
     if end := answer.get("burn_by"):
         state = f"until {end[:16].replace('T', ' ')} UTC"
-    return f"burn: {answer['vendor']} {body['account_id']} ({answer['account_id']}) {state}, {answer['scope']}"
+    return f"burn: {answer['vendor']} {body['account_id']} {state}, {answer['scope']}"
 
 
 def seat_spend_mode(session: str, token: str, body: dict, key: str) -> str:
@@ -1572,7 +1575,7 @@ def seat_spend_mode(session: str, token: str, body: dict, key: str) -> str:
     sets the base the burn returns to, and the burn runs on. Raises `NotSeated`, `Refused` or `Unsent`."""
     seat_generation(session, token)
     answer = write("/accounts/mode", body, key, SESSION_CARRIER, token)
-    said = f"spend mode: {answer['vendor']} {body['account_id']} ({answer['account_id']}) is {answer['base_mode']}"
+    said = f"spend mode: {answer['vendor']} {body['account_id']} is {answer['base_mode']}"
     if answer.get("mode") == "burn" and answer.get("burn_by"):
         said += f", under the owner's burn until {answer['burn_by'][:16].replace('T', ' ')} UTC, which returns it to that"
     return said

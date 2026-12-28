@@ -284,7 +284,7 @@ hear first — see [Read the blocked-on line, the ledger and escalations](#read-
   One whose facts name a `floor` is told at once: no judge at its card's floor was offered, so retier
   the card, and the queued round takes the new floor. Its commissioner is told too, by default, and it
   decides. Its message leads with what held each account, machine or model, by name
-  ("No epic judge is free. openai#2 has spent its quota until 14:00Z. claude-opus-5-6 cannot review
+  ("No epic judge is free. openai acme (a_7kq2m) has spent its quota until 14:00Z. claude-opus-5-6 cannot review
   it: its maker wrote the change."), after any handoff history, then the moves
   that can free it: keep waiting, ask you to lower the floor with evidence, cancel and commission again
   pinning a judge, or ask you for a peak override; for a gate a floor, catalog or setting holds, only the
@@ -546,9 +546,9 @@ relayed to a session still on the board that has not yet announced it: its accou
 clearance, and once the session announces the branch, write `card-session <session> executor`.
 If no card fits, do nothing.
 
-`data: {"kind": "fleet", "accounts": [{"account", "harness", "vendor", "verdict", "tightest", "incentive", "sessions", "owner", "serves", "labels", "mode"}]}`
+`data: {"kind": "fleet", "accounts": [{"short_id", "alias", "harness", "vendor", "verdict", "tightest", "incentive", "sessions", "owner", "serves", "mode"}]}`
 is every account's verdict,
-`account` its number, `sessions` this workspace's sessions drawing on it and `owner` the member who
+`short_id` the ID the platform gave it, `alias` its owner's name for it or `null`, `sessions` this workspace's sessions drawing on it and `owner` the member who
 brought it to the platform, as a `from: console user` line names them, sent when you take the
 seat, when you hold, and whenever any account's verdict or rank moves. An account that reads
 `serves: false` and `excluded:unserving` is one its owner has not enabled for this team, and only
@@ -558,8 +558,7 @@ until they restore it, so a launch pinned to it is withdrawn `launch-account-rem
 `launch-account-halted`. You may stop or lift an account your team's owner owns only when they asked
 or confirmed it in so many words: `POST /accounts/halt` or `/accounts/resume` with `words`, their
 words as you received them, and `channel`, where and when they gave them. It is recorded as the
-seat's act on their behalf, never as theirs. `labels` is `[{"member", "label"}]`: each member's own name for the account, the
-member written as `owner` is. `mode` is how the team spends it: `normal`, counted
+seat's act on their behalf, never as theirs. `mode` is how the team spends it: `normal`, counted
 underspent up to the team's `placement.underspent_lead` (5% unless set) ahead of its pace; `conservative`, kept a little behind the pace of its longest window, normally the week, by the team's
 `placement.conservative_buffer` (5% unless set): when it falls further behind, placed before the rest of its tier except a burn or
 quota that cannot be spent in time, and held
@@ -568,9 +567,8 @@ when every other runs short, and its unspent quota is never told. Its
 owner sets it, and you may on their word, as you halt one (below); a live burn over it is the
 `incentive`. You may start or stop it only on their word (below). It is the whole fleet every
 time, so the last one is the answer. Every held session, you included, is also sent
-`data: {"kind": "usage", "account", "verdict", "tightest", "incentive", "label"}`: its own account's row
-and `label`, its member's name for it or `null`,
-on each hold and when that row's verdict or rank moves. `account` is `null` with an `unread` verdict
+`data: {"kind": "usage", "short_id", "alias", "verdict", "tightest", "incentive"}`: its own account's row
+on each hold and when that row's verdict or rank moves. `short_id` is empty with an `unread` verdict
 when the session names no account (`no-account`) or no machine has read it yet (`no-reading`).
 The daemon ranks; you follow the ranking and quote it,
 and do not weigh room yourself. New work goes to a session whose account ranks highest among its
@@ -586,11 +584,11 @@ never a band.
 
 **An account's spend mode, on the owner's word.** Set `normal`, `conservative` or `reserve` on an
 account your team's owner owns only when they asked or confirmed it in so many words (#12595). Name
-the account as `launch:` does, within its vendor (the team's number, their label for it, or its id);
+the account as `launch:` does, within its vendor, by its alias or its ID;
 after `via`, where and when they said it, and after the first `: `, their words as you received them:
 
 ```bash
-echo "spend-mode: token @lease anthropic 3 reserve via the desk's Direct line, 2026-12-10 14:20Z: keep 3 for when the others run short" \
+echo "spend-mode: token @lease anthropic acme reserve via the desk's Direct line, 2026-12-10 14:20Z: keep acme for when the others run short" \
   | "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/lease.py" say
 ```
 
@@ -604,9 +602,9 @@ and time after `via` and their exact words after the first `: `. Use `printf %s`
 The seat records both acts on their behalf.
 
 ```bash
-printf %s 'burn: token @lease openai 3 workspace via phone, 2026-12-19 06:10Z: burn 3 here' \
+printf %s 'burn: token @lease openai acme workspace via phone, 2026-12-19 06:10Z: burn acme here' \
   | "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/lease.py" say
-printf %s 'burn-stop: token @lease openai 3 via phone, 2026-12-19 06:15Z: stop burning 3' \
+printf %s 'burn-stop: token @lease openai acme via phone, 2026-12-19 06:15Z: stop burning acme' \
   | "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/lease.py" say
 ```
 
@@ -1015,18 +1013,16 @@ their own account is theirs to change, and a launch waiting `excluded:unserving-
 ```
 
 The team's accounts themselves — carrying a legacy account onto the qualified one it became,
-retiring one, taking a retirement back, renumbering them inside the team — are the owner's words
-the seat speaks on its delegated bearer, through `accounts.py`. Every argument names a vendor and
-the account's number in the team as `GET /accounts` lists it, never a raw id; a refusal prints its
-check and what satisfies it. `--dry-run` resolves the numbers and shows the before and after,
-sending nothing:
+retiring one, taking a retirement back — are the owner's words the seat speaks on its delegated
+bearer, through `accounts.py`. Every argument names a vendor and the account's alias or ID as
+`GET /accounts` lists it; a refusal prints its check and what satisfies it. `--dry-run` resolves
+the names and shows the before and after, sending nothing:
 
 ```bash
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/accounts.py" list [vendor]
-"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/accounts.py" carry <vendor> <legacy number> <qualified number>
-"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/accounts.py" remove <vendor> <number>
-"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/accounts.py" restore <vendor> <number>
-"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/accounts.py" number <vendor> <number> <to>
+"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/accounts.py" carry <vendor> <legacy account> <qualified account>
+"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/accounts.py" remove <vendor> <account>
+"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/accounts.py" restore <vendor> <account>
 ```
 
 The words stand where the grant does. `access` asks coordination what the seat's grant now
@@ -1039,14 +1035,7 @@ for this workspace's seat. A grant without it, or at the workspace's reach alone
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/accounts.py" access
 ```
 
-A removed account's number is free to take: the seat removes it, and `number` hands it the number
-the moving account leaves, so a restore needs nothing. The owner's sequence for the legacy
-accounts — carry each legacy number onto the qualified account that succeeded it, `remove` the
-number no successor claims, then `number` the survivors down — is dry-run first, then sent:
-
-```bash
-"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/accounts.py" number anthropic 5 4 --dry-run
-```
+A removed account keeps its ID and its alias, so a restore needs nothing.
 
 Delegating a card is also when you say what it waits on and which goal it serves. A card
 joins its goal as `part-of <goal>`, by the goal's id.
@@ -1234,7 +1223,7 @@ say "launch: token @lease vendor opencode model <model> because <why>"
 say "launch: token @lease vendor commandcode model <model> because <why>"
 # OPTIONAL clauses, never part of the usual launch. Each one overrides the platform's
 # placement, so add it only with a stated reason (see "Where a launch goes"):
-#   on <node>      pin the machine        account <n|alias>   pin the account (needs vendor)
+#   on <node>      pin the machine        account <alias|id>  pin the account (needs vendor)
 say "launch: token @lease on <node> floor <rarity> because pinned: <the owner's word, or the fact the platform cannot see>"
 ```
 
@@ -1368,7 +1357,7 @@ Its clauses go in this order:
 | `<harness>` | placement chooses; name `claude`, `zcode`, `codex` or `opencode` only as an override |
 | `on <node>` | the daemon places it; with a floor, only across that machine's accounts |
 | `vendor <vendor>` | all eligible vendors; named, only that vendor's accounts |
-| `account <number-or-alias>` | the best-ranked account; named, requires an explicit vendor and pins that account; not with a floor |
+| `account <alias-or-id>` | the best-ranked account; named, requires an explicit vendor and pins that account; not with a floor |
 | `model <model>` or `floor <rarity>` | one is required; prefer the floor |
 | `thinking <level>` | the model's own; opencode only |
 | `effort <level>` | the placed model's rarity's: legendary `low`, epic `medium`, rare `high`, uncommon `max` |
@@ -1391,9 +1380,9 @@ say "launch: token @lease floor rare because a contained fix"
 # A model named, at an effort above epic's medium, since the design is hard
 say "launch: token @lease vendor anthropic model opus effort high because the ladder cannot see this design's depth"
 # One account, no other in its place
-say "launch: token @lease vendor anthropic account 2 model opus effort medium because pinned: account 2 holds this card's cache"
-# The same pin by the current team owner's alias
-say "launch: token @lease vendor anthropic account ccr1 model opus effort medium because pinned: the owner asked for ccr1"
+say "launch: token @lease vendor anthropic account a_7kq2m model opus effort medium because pinned: it holds this card's cache"
+# The same pin by the account's alias
+say "launch: token @lease vendor anthropic account acme model opus effort medium because pinned: the owner asked for acme"
 # A vendor, at a rung rather than a version
 say "launch: token @lease vendor zai floor rare because the handover plan wants a Z.ai builder"
 ```
@@ -1405,15 +1394,14 @@ no word; a version written into a plan goes stale, so prefer `floor`. A harnessl
 `vendor` matches it across the models accounts serve; `vendor <vendor>` restricts placement to
 that vendor's accounts. The daemon picks the best-ranked eligible account with a launchable harness
 serving it, and one whose usage it cannot read only after every ranked one, as unknown.
-`account <number-or-alias>` requires an explicit `vendor <vendor>` and pins that vendor's account;
-it never falls back to another. A number is the stable team number assigned when the account was
-first seen, never a machine's launcher name; the vendor's own account id is also accepted.
-Alias lookup uses only the current team owner's namespace, not the requesting member's or the
-account owner's. Seat reads expose that label as
-`team_owner_label`, shown beside the number as `anthropic#2 (ccr1)`. Renaming or clearing it changes
-neither the number nor a pin already resolved. `launch-account-ambiguous` means the name matches
-more than one account; use its team number instead. A different member naming their own label
-means their entry in `labels`: resolve it to the team's number before launching.
+`account <alias-or-id>` requires an explicit `vendor <vendor>` and pins that vendor's account;
+it never falls back to another. The ID, `a_` and five characters, is the platform's, the same in
+every team, and never changes. The alias is the one name its owner gives it, read in every team
+that shares it; renaming or clearing it changes neither the ID nor a pin already resolved. Seat reads carry them
+as `short_id` and `alias`, and say them as `anthropic acme (a_7kq2m)`, or `anthropic a_7kq2m` where
+nobody has named it. `account-name-ambiguous` means two of them share the alias: give one of the
+IDs it names. `account-unknown` means it is neither; accounts have no numbers, and a vendor's own id or a
+machine's launcher name is not taken.
 `on` names a machine by the name `/machines` shows (`on M4`, `on "M4 Pro"`), as
 `/machines` lists it (`m-<id>`), or as `/sessions` names its `machine`, and one naming no live
 machine is refused at once. A launch still waiting is withdrawn with
@@ -1544,9 +1532,8 @@ on the same machine, or an explicitly named machine, with its conversation, name
 say "rehome: token @lease <session> to (vendor <vendor> [<account>]|<account>) [machine <name>] [harness <harness>] [model <model>|floor <rung>] [effort <level>] [carry transcript|checkpoint] [compact [without checkpoint]] [by hand] [working] because <why>"
 ```
 
-For `rehome:`, name the account by its stable team number under its vendor, or by the team owner's
-alias for it (`to anthropic ccr1`) — the same alias `account <number-or-alias>` takes on a launch,
-resolved within the team, refused when it names none or more than one account. After a vendor the
+For `rehome:`, name the account by its alias or its ID under its vendor (`to vendor anthropic acme`), as
+`account <alias-or-id>` does on a launch: refused when it names none or more than one account. After a vendor the
 account may be left out (`to vendor zai`): placement takes the first of that vendor's accounts on the
 machine that would take the session, and the answer names it. A move into another
 vendor's home (`vendor zai`, or a proxied launcher's) is named as one, and takes a `floor`, or a
@@ -1716,7 +1703,7 @@ LAUNCH
 )"
 ```
 
-`on <node>` and `account <number-or-alias>` are optional here as everywhere: leave them out unless
+`on <node>` and `account <alias-or-id>` are optional here as everywhere: leave them out unless
 you pin for a stated reason, as under "Start a worker".
 
 In `card`'s place, `resolves <owner>/<name>#<n>` names the card by the issue it resolves: the one

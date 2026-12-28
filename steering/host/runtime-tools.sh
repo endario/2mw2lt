@@ -348,9 +348,9 @@ opencode_abandon() {  # <stage> <why>
 # cli.devin.ai's install script takes a version (the script's pin is baked in at build time, and it
 # ends in an interactive `devin setup`), so the tarball is fetched by its digest instead. The pin is
 # machine/internal/devin/install.PinnedVersion's twin, and its test holds the two together.
-DEVIN_VERSION=3000.17.20
-DEVIN_LINUX_X64_SHA256=a78743a1469192f4d747a6bda4b20781b86d1c7820a4f85012eccb0e11edec18
-DEVIN_DARWIN_ARM64_SHA256=3d3d5e31f123eaa31f856cd4eeefa4ebf924642ccc58ad199ba2dc39d8337bce
+DEVIN_VERSION=3000.18.13
+DEVIN_LINUX_X64_SHA256=1edcb419fd3b1327624c2458d7d08db653a7619a6b57831076a7fe6c89f3589d
+DEVIN_DARWIN_ARM64_SHA256=c917e3f7e070fa4166ef56caef1797e8298e40003c747079a639c97dbb26440a
 
 install_devin() {  # <prefix>
   local prefix=$1 target digest stage

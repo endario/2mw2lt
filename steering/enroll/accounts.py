@@ -8,18 +8,17 @@ row for this workspace's seat.
 Words:
   access                                        the live grant's classes and reach, and what the
                                                 owner grants where when they do not cover these words
-  list [vendor]                                 the team's accounts, each at its number with its
-                                                alias beside it; the owner's removed accounts say
-                                                `removed`
-  carry <vendor> <legacy> <qualified>           fold the account at <legacy> into the account it
-                                                became at <qualified>, which keeps the lower number
-  remove <vendor> <account>                     retire the account; its number frees for another
+  list [vendor]                                 the team's accounts, each by its alias with its ID
+                                                beside it, or its ID; the owner's removed accounts
+                                                say `removed`
+  carry <vendor> <legacy> <qualified>           fold the account <legacy> into the account it
+                                                became, <qualified>, which stands
+  remove <vendor> <account>                     retire the account; it keeps its ID and its alias
   restore <vendor> <account>                    bring a removed account back
-  number <vendor> <account> <to>                move the account to a free number <to>
 
-Arguments name vendor and the account's number in the team or the alias the team owner set on it
-(the label the desk's nav bar shows), never a raw id: each is resolved through GET /accounts
-before any write, within this team only. `--dry-run` on a write resolves and shows the before and
+An account is named by its vendor and then its alias, which its owner sets on the desk, or its ID,
+`a_` and five characters (documentation/accounts/account-id-and-alias-design.md). Each is resolved
+through GET /accounts before any write, within this team only. `--dry-run` on a write resolves and shows the before and
 after, sending nothing. A refusal prints its check and what to do about it, as rest.py does.
 """
 from __future__ import annotations
@@ -34,6 +33,7 @@ sys.path.append(str(Path(__file__).resolve().parents[1]))
 import connect  # noqa: E402
 import door  # noqa: E402
 import rest  # noqa: E402
+from session_routes import account_shown as shown  # noqa: E402
 from verb_help import error, help_requested, script_help  # noqa: E402
 
 # The grant these words need: the Access class ("whose identity workers push as"), at the reach
@@ -84,48 +84,26 @@ def read(base: str, delegated: str) -> tuple[list[dict], list[dict]]:
     return items, removed
 
 
-def alias_of(account: dict) -> str | None:
-    """The alias a session names the account by: the team owner's label, else the grantor's own."""
-    return account.get("team_owner_label") or account.get("label") or None
-
-
-def shown(account: dict) -> str:
-    """An account as the seat names it: vendor#number with the alias beside it, as the nav bar."""
-    name = f"{account.get('vendor')}#{account.get('number')}"
-    if alias_of(account):
-        name += f" ({alias_of(account)})"
-    return name
-
-
 def named(vendor: str, selector: str, items: list[dict], removed: list[dict],
           gone: bool = False) -> dict:
-    """The one account vendor's number or the team owner's alias names — among the owner's removed
-    when `gone` asks. An alias naming more than one account, or a selector naming none, is refused
-    with the accounts it could have meant."""
+    """The one account of the vendor's its ID or its alias names — among the owner's removed when
+    `gone` asks. An alias two carry, or a selector naming none, is refused with the accounts it
+    could have meant."""
     pool = [a for a in (removed if gone else items) if a.get("vendor") == vendor]
     where = "removed" if gone else "standing"
-    try:
-        found = [a for a in pool if a.get("number") == int(selector)]
-    except ValueError:
-        found = [a for a in pool if alias_of(a) == selector]
-        if len(found) > 1:
-            print(f"accounts: alias {selector!r} names more than one {vendor} account: "
-                  f"{', '.join(shown(a) for a in found)} — name it by number instead",
-                  file=sys.stderr)
-            raise SystemExit(1)
-    if len(found) != 1:
+    # No alias holds an underscore, so an ID is never one.
+    found = [a for a in pool if selector in (a.get("short_id"), a.get("alias"))]
+    if len(found) > 1:
+        print(f"accounts: alias {selector!r} names more than one {vendor} account: "
+              f"{', '.join(shown(a) for a in found)} — name it by its ID instead", file=sys.stderr)
+        raise SystemExit(1)
+    if not found:
         said = ", ".join(shown(a) for a in pool) or "none"
-        print(f"accounts: no {where} {vendor} account named {selector!r} ({where}: {said})",
+        gone_by = "; accounts have no numbers now" if selector.isdecimal() else ""
+        print(f"accounts: no {where} {vendor} account named {selector!r}{gone_by} ({where}: {said})",
               file=sys.stderr)
         raise SystemExit(1)
     return found[0]
-
-
-def whole(said: str, which: str) -> int:
-    try:
-        return int(said)
-    except ValueError:
-        raise SystemExit(error("accounts", f"{which} is a whole number, got {said!r}"))
 
 
 def show(heading: str, rows: list[tuple[str, object]]) -> None:
@@ -138,7 +116,7 @@ def main(argv: list[str], stdin) -> int:  # noqa: ARG001 — no caller hands a b
     if help_requested("accounts", argv):
         print(script_help("accounts", topic=argv[0] if len(argv) == 2 else None))
         return 0
-    words = ("access", "list", "carry", "remove", "restore", "number")
+    words = ("access", "list", "carry", "remove", "restore")
     dry = "--dry-run" in argv
     args = [a for a in argv if a != "--dry-run"]
     speaker: dict[str, str] = {}
@@ -152,12 +130,10 @@ def main(argv: list[str], stdin) -> int:  # noqa: ARG001 — no caller hands a b
     if not args or args[0] not in words:
         return error("accounts", "name a word: " + ", ".join(words))
     word, at = args[0], args[1:]
-    arities = {"access": (0,), "list": (0, 1), "carry": (3,), "remove": (2,), "restore": (2,),
-               "number": (3,)}
+    arities = {"access": (0,), "list": (0, 1), "carry": (3,), "remove": (2,), "restore": (2,)}
     if len(at) not in arities[word]:
         usage = {"access": "", "list": "[vendor]", "carry": "<vendor> <legacy> <qualified>",
-                 "remove": "<vendor> <account>", "restore": "<vendor> <account>",
-                 "number": "<vendor> <account> <to>"}[word]
+                 "remove": "<vendor> <account>", "restore": "<vendor> <account>"}[word]
         return error("accounts", f"{word} takes: {usage}".rstrip(": "))
     if dry and word in ("access", "list"):
         return error("accounts", f"--dry-run is a write word's, not {word}'s")
@@ -201,10 +177,10 @@ def main(argv: list[str], stdin) -> int:  # noqa: ARG001 — no caller hands a b
         vendor = at[0] if at else None
         for a in items:
             if vendor is None or a.get("vendor") == vendor:
-                print(f"{shown(a)}\tstanding\t{a.get('account_id', '')}")
+                print(f"{shown(a)}\tstanding")
         for a in removed:
             if vendor is None or a.get("vendor") == vendor:
-                print(f"{shown(a)}\tremoved\t{a.get('account_id', '')}")
+                print(f"{shown(a)}\tremoved")
         return 0
 
     vendor = at[0]
@@ -214,18 +190,13 @@ def main(argv: list[str], stdin) -> int:  # noqa: ARG001 — no caller hands a b
         body = {"vendor": vendor, "account_id": legacy.get("account_id"),
                 "to": qualified.get("account_id")}
         before = f"{shown(legacy)} standing beside {shown(qualified)}"
-        after = f"{shown(legacy)} folded away; the qualified account keeps the lower number"
-    elif word == "number":
-        to = whole(at[2], "the number it moves to")
-        account = named(vendor, at[1], items, removed)
-        body = {"vendor": vendor, "account_id": account.get("account_id"), "number": to}
-        before, after = shown(account), f"{vendor}#{to}"
+        after = f"{shown(legacy)} folded into {shown(qualified)}, which stands"
     else:
         gone = word == "restore"
         account = named(vendor, at[1], items, removed, gone=gone)
         body = {"vendor": vendor, "account_id": account.get("account_id")}
         before = f"{shown(account)} {'removed' if gone else 'standing'}"
-        after = {"remove": f"{shown(account)} removed; its number frees for another",
+        after = {"remove": f"{shown(account)} removed; it keeps its ID and its alias",
                  "restore": f"{shown(account)} standing again"}[word]
 
     if dry:
