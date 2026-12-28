@@ -36,7 +36,7 @@ _RAW_FORMS = {
     "withdraw": ["withdraw: token <lease token> <launch id>"],
     "cancel": ["cancel: token <lease token> <action id>"],
     "relay": ["relay: token <lease token> to <session>[@<epoch>] [checkpoint <checkpoint id>] <text>"],
-    "retire": ["retire: token <lease token> <session> [to <successor>] because <reason>"],
+    "retire": ["retire: token <lease token> <session> [to <successor>] [working] because <reason>"],
     "card": ["card: token <lease token> <verb> <args…>"],
     "effort": ["effort: token <lease token> <item> <level>"],
     "wake": ["wake: token <lease token> <session> because <reason>"],

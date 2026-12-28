@@ -114,7 +114,7 @@ _ACTION = {
                           r"(?P<value>effort\s+(?:low|medium|high|xhigh|max)|model\s+[a-z][a-z0-9]*(?:-[a-z0-9]+(?:\.[0-9]+)?)+|compact(?:\s+without\s+checkpoint)?)"
                           r"\s+because\s+(?P<reason>\S.*?)\s*$", re.S),
     "retire": re.compile(r"^retire:\s*token\s+@lease\s+(?P<to>\S+)(?:\s+to\s+(?P<successor>\S+))?"
-                         r"\s+because\s+(?P<reason>\S.*?)\s*$", re.S),
+                         r"(?P<working>\s+working)?\s+because\s+(?P<reason>\S.*?)\s*$", re.S),
     "rehome": re.compile(r"^rehome:\s*token\s+@lease\s+(?P<to>\S+)\s+to(?:\s+vendor\s+(?P<vendor>\S+))?"
                          r"(?:\s+(?!(?:vendor|machine|harness|model|floor|effort|carry|compact|by|working|because)\s)(?P<account>\S+))?"
                          # The account may be left out only after a vendor, for placement to choose.
@@ -141,7 +141,7 @@ _ACTION_USAGE = {
     "interrupt": "interrupt: token @lease <session> [working] because <reason>",
     "wake": "wake: token @lease <session> because <reason>",
     "control": "control: token @lease <session> effort <level> | model <model> | compact [without checkpoint] because <reason>",
-    "retire": "retire: token @lease <session> [to <successor>] because <reason>",
+    "retire": "retire: token @lease <session> [to <successor>] [working] because <reason>",
     "rehome": "rehome: token @lease <session> to (vendor <vendor> [<account>]|<account>) [machine <name>] [harness <harness>] [model <model>|floor <rung>] [effort <level>] [carry transcript|checkpoint] [compact [without checkpoint]] [by hand] [working] because <reason>",
     "park": "park: token @lease <session> [until <time or duration>] because <reason>",
 }
@@ -707,7 +707,7 @@ def _go_action(rec: dict, verb: str, line: str, key: str) -> tuple[int, str, boo
         body["kind"] = "answer"
         body["answer"] = {"need": m["need"].lower(), "choice": m["choice"] or ("allow" if command is not None else "answer"),
                           **({"labels": labels} if labels else {}), **({"command": unquote(command)} if command is not None else {})}
-    if verb in ("interrupt", "rehome") and m["working"]:
+    if verb in ("interrupt", "rehome", "retire") and m["working"]:
         body["interrupt_working"] = True
     if verb == "control":
         body["value"] = " ".join(m["value"].split())
@@ -735,6 +735,8 @@ def _go_action(rec: dict, verb: str, line: str, key: str) -> tuple[int, str, boo
     except session_routes.Refused as e:
         if e.code == "interrupt-working":
             return 1, f"refused: {e.detail}; use `interrupt: token @lease <session> working because <reason>` to stop it on purpose", False
+        if e.code == "retire-working":
+            return 1, f"refused: {e.detail}; use `retire: token @lease <session> working because <reason>` to end its turn on purpose", False
         if (stale := session_routes.unrepairable(e, rec["session"])) is not None:
             return 1, stale, False
         if e.code in SEAT_LOST:

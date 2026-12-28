@@ -1425,7 +1425,9 @@ answers the folder-trust prompt, and answers the launch once the session has con
 are those the machine's agent.toml declares in `[routing].claude_launchers`. End one with
 `retire: token @lease <tmux session> on <node>`, the `2mw2lt-launch-…` name `worker-launched`
 carries. On a Go workspace a retire names the session and why instead: `retire: token @lease
-<session> [to <successor>] because <reason>`. A card the session still executes open is forfeited,
+<session> [to <successor>] [working] because <reason>`. A session still taking steps in an open turn is refused,
+naming its last step, unless the line says `working`. An Antigravity conversation at work is refused
+by its machine either way. A card the session still executes open is forfeited,
 live with no executor, or yielded to the successor named; the machine still refuses the retire
 while a card's branch holds work not pushed.
 

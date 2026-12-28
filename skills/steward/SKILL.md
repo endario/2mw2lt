@@ -145,7 +145,7 @@ Only a session one of your launches started is yours to rescue:
 ```bash
 say "wake: token @lease <session> because <why>"
 say "park: token @lease <session> [until <time or duration>] because <the work that needs its slot>"
-say "retire: token @lease <session> because <why>"
+say "retire: token @lease <session> [working] because <why>"
 say "keep: token @lease <session> [until <time or duration>] because <the work expected in its territory>"
 say "unkeep: token @lease <session>"
 ```
