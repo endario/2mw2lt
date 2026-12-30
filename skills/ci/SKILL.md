@@ -237,6 +237,7 @@ size instead, alone, from a fixed table:
 | `2mw2lt-4c-8g`, `2mw2lt-8c-16g` | exactly 4 CPUs and 8 GiB, or 8 and 16 | its `ci.linux.cpus` or `ci.linux.cpus_max` reaches the CPUs, and its memory the GiB |
 | `2mw2lt-4c-8g-own`, `2mw2lt-8c-16g-own` | as the size | as the size, and the machine is the team's alone. A job holding a write token names one of these |
 | `2mw2lt-4c-8g-x64`, `2mw2lt-4c-8g-arm64`, `2mw2lt-8c-16g-x64`, `2mw2lt-8c-16g-arm64` | as the size, on that processor | as the size, and the machine is of that processor |
+| `2mw2lt-8c-8g-x64` | exactly 8 CPUs and 8 GiB, on an x86_64 machine: for work that many processes share | its `ci.linux.cpus` or `ci.linux.cpus_max` reaches 8 and its memory 8 GiB, and the machine is x86_64 |
 | `2mw2lt-4c-8g-fast`, `2mw2lt-8c-16g-fast` | as the size | as the size, and its speed reading is under two weeks old, its single-thread rate at least four fifths of the best the team's hosts read and its disk at least a quarter as quick as the best |
 
 Written beside other labels, a size matches nothing and waits. No workspace's labels may name a

@@ -5,7 +5,8 @@
                [--door <door>] [--tracks] [--clone <owner>/<repo>]
                                         --clone makes the checkout first, at the workspace path
                                         or ./<repo>;
-                                        install, or resume one half done; --codex writes no hooks;
+                                        install, or resume one half done, for every harness;
+                                        --codex is still taken and changes nothing;
                                         --tracks asks the skill to draft the workspace's lanes
                                         after the run, on a finished install as on a first one:
                                         without it install asks for none (doc 174);
@@ -78,8 +79,6 @@ import platform
 import pwd
 import re
 import shutil
-import sqlite3
-import stat
 import signal
 import socket
 import subprocess
@@ -102,7 +101,6 @@ sys.path.insert(0, str(STEERING))
 sys.path.insert(0, str(HERE))
 
 import agentjob  # noqa: E402
-import claude_signin  # noqa: E402
 import contract  # noqa: E402
 import credential  # noqa: E402
 import door as door_mod  # noqa: E402
@@ -1033,8 +1031,7 @@ def let_go(priors: list[str], authority: str, door: str, root: Path) -> tuple[bo
 
 
 def admit_on_go(console: str, token: str, access: dict, repo: str, team: str | None,
-                door: str | None = None, bound: str | None = None,
-                enrolled: dict | None = None) -> tuple[str, str, str, bool]:
+                door: str | None = None, bound: str | None = None) -> tuple[str, str, str, bool]:
     """This machine admitted to the workspace serving `repo`, on the person's terminal session, by
     what coordination says the repository is (go-dc2-onboarding-design.md §5): a team of theirs
     serves it; they own a team, which installs it; or they hold an operator's team of their own,
@@ -1073,7 +1070,7 @@ def admit_on_go(console: str, token: str, access: dict, repo: str, team: str | N
         else:
             t, w = create_team(console, token, intent, repo)
             created = True
-    door, workspace_id = admitted(console, token, w, enrolled)
+    door, workspace_id = admitted(console, token, w)
     tell_browser(console, token, {"repo": repo, "team": t["id"], "created": created})
     return door, workspace_id, t["id"], t.get("owner") is True
 
@@ -1118,7 +1115,7 @@ def installing_team(access: dict, teams: list[dict], intents: list[dict], what: 
     return None, intents[0]
 
 
-def admitted(console: str, token: str, w: dict, enrolled: dict | None = None) -> tuple[str, str]:
+def admitted(console: str, token: str, w: dict) -> tuple[str, str]:
     """This machine admitted to the workspace `w`, as access or a creation names it, on the person's terminal
     session: the workspace's door and its uuid."""
     workspace_id, address = w.get("workspace_id"), w.get("address")
@@ -1133,13 +1130,9 @@ def admitted(console: str, token: str, w: dict, enrolled: dict | None = None) ->
         raise Stop(f"{door} holds the enrolment {tag}, a placement of this machine, which an install never writes "
                    "over: take the machine back from that workspace first, then install again")
     try:
-        asked = str(uuid.uuid4())
-        approval = credential.approve(console, door, token, key=asked)
+        approval = credential.approve(console, door, token, key=str(uuid.uuid4()))
         # The credential names the alias while the window is open, so a rollback renews (D8).
         credential.enrol_native(door, console, w["id"], approval["secret"])
-        # What `record_harnesses` proves this run's enrolment with, once the checkout is bound.
-        if enrolled is not None:
-            enrolled.update(approval=approval.get("approval_id"), asked=asked)
     except credential.RefusedHere as e:
         raise Stop(f"this machine's own credential files refused its admission, and coordination was not asked: {e}") from None
     except credential.NoCredential as e:
@@ -2002,18 +1995,26 @@ def run_follow(root: Path) -> tuple[int, str]:
     return done.returncode, " ".join(lines) or f"`2mw2lt follow` exited {done.returncode} and said nothing"
 
 
-def wire(root: Path, door: str, authority: str, codex: bool = False) -> None:
-    """The door and id `record` writes, and Claude's hook pack; nothing else local. Codex runs
-    no hooks: its sessions share only the enrolment tokens' directory."""
+def wire(root: Path, door: str, authority: str) -> None:
+    """The door and id `record` writes, and what a session of any harness meets in the checkout: Claude's
+    hook pack, the launcher every harness's commands name, and the enrolment tokens' directory."""
     import hooks
     exclude_local(root)
     record(root, door, authority)
-    if codex:
-        hooks.tokens_directory(root)
-        # The forge verb's one rule names the launcher, which a Codex install has no hooks to write.
-        hooks.install_launcher(root)
-    else:
-        hooks.hooks_install(root, local=False, workspace_id=authority)
+    hooks.tokens_directory(root)
+    hooks.hooks_install(root, local=False, workspace_id=authority)
+
+
+def grant_codex(root: Path) -> None:
+    """Codex's rule for a worker's own pull request writes, where this login has Codex: a rule reaches only a
+    session started after it, so the first one here holds it too (connect refreshes it)."""
+    import codex_rules
+    if not codex_rules.path_for(root).parent.parent.is_dir():
+        return
+    try:
+        say("forge", codex_rules.write(root).removeprefix("forge grant: "))
+    except OSError as e:
+        say("forge", f"grant not written, so Codex asks for each pull request write: {e}")
 
 
 # A login gh lists as signed in can have a token this session cannot read, usually because over SSH
@@ -2395,10 +2396,10 @@ def hook_python() -> None:
     say("python", f"{exe} ({'.'.join(str(v) for v in found)})")
 
 
-def install(root: Path | None, codex: bool = False, team: str | None = None,
+def install(root: Path | None, team: str | None = None,
             gh_account: str | None = None, invite: str | None = None, login: str | None = None,
             machine: str | None = None, move_root: bool = False, door_named: str | None = None,
-            tracks: bool = False, harnesses: list[str] | None = None, cloned: bool = False) -> int:
+            tracks: bool = False, cloned: bool = False) -> int:
     """`machine`, an `owner/name`, installs this login as a fleet machine's service user (doc 209)
     in place of a checkout at `root`: the served root is made here, and no GitHub login is read.
     The login was only ever the sign-in's hint and the registry's pin for a full host's sessions;
@@ -2506,17 +2507,12 @@ def install(root: Path | None, codex: bool = False, team: str | None = None,
             checked_login(access, login or name, named)
             # Named before admission, written after it: a sign-in that cannot admit leaves the root bare.
             author = noreply_identity(access, console) if unnamed else {}
-            enrolled: dict = {}
-            door, authority, team_id, owner = admit_on_go(console, token, access, repo, team, door_named, bound,
-                                                        enrolled)
+            door, authority, team_id, owner = admit_on_go(console, token, access, repo, team, door_named, bound)
             if unnamed:
                 give_identity(root, unnamed, author)
             begin_move(root, door, priors)
             record(root, door, authority)
             say("machine", f"this machine is admitted to {authority}")
-            # After the binding, so a run stopped here never admits the machine again.
-            if harnesses is not None:
-                record_harnesses(console, token, door, enrolled["approval"], enrolled["asked"], harnesses)
             wait_for_go_grant(console, door, token, team_id, repo, owner)
             left, kept_doors = let_go(priors, authority, door, root)
         finally:
@@ -2535,8 +2531,6 @@ def install(root: Path | None, codex: bool = False, team: str | None = None,
         else:
             say("github", f"the workspace's door does not say whether the App reaches {repo}: it runs a release "
                           "before this plugin's, so this run cannot check the grant")
-        if harnesses is not None:
-            say("harnesses", f"not changed: this machine is already admitted; change what it runs in its panel at {door}")
         if priors and move is None:
             # Written before the old doors go: a stop before the binding is durable leaves a checkout bound
             # to its alias, which only this record shows an install of this machine's was moving.
@@ -2560,18 +2554,13 @@ def install(root: Path | None, codex: bool = False, team: str | None = None,
         # whose members are kept: without them its root would be served as a checkout.
         held = min((e for _, e in registered() if machine_workspaces.same(e.root, root)),
                    key=lambda e: e.members is None, default=None)
-        wire(root, door, authority, codex)
+        wire(root, door, authority)
         machine_workspaces.replace_locked(where, authority, machine_workspaces.Entry(
             root.resolve(), door, held.capability_file if held else None, held.port if held else None, name,
             tuple(dataclasses.replace(m, path=root.resolve() / m.path.relative_to(held.root)) for m in held.members)
             if held and held.members is not None else None, held.skipped if held else ()))
-    say("hooks", "none for Codex" if codex else "written")
-    if codex:
-        import codex_rules
-        try:
-            say("forge", codex_rules.write(root).removeprefix("forge grant: "))
-        except OSError as e:
-            say("forge", f"grant not written, so Codex asks for each pull request write: {e}")
+    say("hooks", "written")
+    grant_codex(root)
     machine_workspaces.poke()
     finish_move(root, kept_doors)
     port = ensure_agent(root, authority, door)
@@ -2799,168 +2788,6 @@ def open_desk(root: Path) -> int:
     say("desk", f"{door} " + (f"(not opened: {why})" if why else "(opened in your browser)"))
     print(json.dumps({"desk": door, "opened": why is None, **({"why": why} if why else {})}))
     return 0
-
-
-# The harnesses a person may say this machine runs.
-HARNESSES = ("claude", "codex", "zcode", "opencode", "devin", "antigravity")
-
-
-def signed_in_harnesses(home: Path) -> dict[str, bool | None]:
-    """Which harnesses hold a sign-in here, to suggest an answer, and None where this cannot tell. The
-    agent's census reads each sign-in itself and gates every launch on it."""
-    data = Path(os.environ.get("XDG_DATA_HOME") or home / ".local" / "share")
-    config = home / ".config"
-
-    def slots(name: str) -> list[Path]:
-        return [p for p in home.glob(f"{name}-*") if re.fullmatch(rf"{re.escape(name)}-[0-9]+", p.name)]
-
-    def private(path: Path) -> str:
-        # As `accounts.ReadPrivate`: no launcher comes of a link, a pipe or a file others can read.
-        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0))
-        with open(fd) as f:
-            mode = os.fstat(fd).st_mode
-            if not stat.S_ISREG(mode) or mode & 0o077:
-                raise ValueError(path.name)
-            return f.read()
-
-    def held(paths: list[Path], holds, read=Path.read_text) -> bool | None:
-        unread = False
-        for path in paths:
-            try:
-                if holds(read(path)):
-                    return True
-            except FileNotFoundError:
-                continue
-            except (OSError, ValueError, AttributeError):
-                unread = True
-        return None if unread else False
-
-    def assigned(body: str, var: str) -> str:
-        # As `usage.envReadIn`: the last assignment wins, a quoted value is whole, an unquoted
-        # one ends at a comment.
-        value = ""
-        for line in body.replace("\r\n", "\n").split("\n"):
-            name, eq, v = line.partition("=")
-            if eq and name.strip().removeprefix("export ").strip() == var:
-                v = v.strip()
-                end = v.find(v[0], 1) if v[:1] in ("'", '"') else -1
-                # A comment in the value's own place leaves it empty, as a shell reads it.
-                value = v[1:end] if end > 0 else "" if v.startswith("#") else re.split(r"\s#", v, maxsplit=1)[0].strip()
-        return value
-
-    def assigns(*names: str):
-        return lambda body: all(assigned(body, name).strip() for name in names)
-
-    def text(value) -> bool:
-        return isinstance(value, str) and value != ""
-
-    def codex(body: str) -> bool:
-        tokens = json.loads(body).get("tokens") or {}
-        return text(tokens.get("access_token")) and text(tokens.get("account_id"))
-
-    def opencode(body: str) -> bool:
-        # `usage.openCodeKey`: an API key of OpenCode's own providers.
-        got = json.loads(body)
-        for provider in ("opencode-go", "opencode"):
-            entry = got.get(provider)
-            if isinstance(entry, dict) and entry.get("type") == "api" and isinstance(entry.get("key"), str):
-                return entry["key"] != ""  # an empty one here is read, not passed over for the next
-        return False
-
-    def opencode_signin(directory: Path) -> str:
-        # As `usage.OpenCodeSignIn`: OpenCode 2's store once it has taken auth.json in, else auth.json.
-        store = directory / "opencode.db"
-        if store.exists():
-            try:
-                # bound: how long a writer may hold the store before it reads as unknown
-                db = sqlite3.connect(store.absolute().as_uri() + "?mode=ro", uri=True, timeout=2)
-                try:
-                    if db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'migration'").fetchone() and \
-                       db.execute("SELECT 1 FROM migration WHERE id = '20260805200742_import_legacy_credentials'").fetchone():
-                        held = {}
-                        # The last row of a provider is kept: the active one, else the newest.
-                        for provider, value in db.execute("SELECT integration_id, value FROM credential "
-                                                          "WHERE integration_id IN ('opencode-go', 'opencode') "
-                                                          "ORDER BY COALESCE(active, 0), time_created"):
-                            entry = json.loads(value)
-                            held[provider] = {"type": "api", "key": entry.get("key")} if entry.get("type") == "key" else {}
-                        return json.dumps(held)
-                finally:
-                    db.close()
-            except sqlite3.Error as e:
-                raise ValueError(store.name) from e
-        return (directory / "auth.json").read_text()
-
-    def devin(body: str) -> bool:
-        # The typed reader rejects the whole file over a field of another type.
-        got = tomllib.loads(body)
-        return text(got.get("windsurf_api_key")) and isinstance(got.get("api_server_url", ""), str)
-
-    def claude_files(body: str) -> bool:
-        return text((json.loads(body).get("claudeAiOauth") or {}).get("accessToken"))
-
-    # A token file offers a launcher only where it names the account too (`accounts.TokenFile`).
-    # Nor of a stem that is no launcher's name (`accounts.LauncherName`).
-    token = held([p for p in config.glob("claude-token*.env") if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", p.stem)],
-                 assigns("CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_ACCOUNT_UUID", "CLAUDE_ORGANIZATION_UUID"), private)
-    accounts = [p for p in home.glob(".claude*") if p.is_dir()]
-    stored = held([p / ".credentials.json" for p in accounts], claude_files)
-    # A Mac keeps the sign-in in the keychain: an account named with no token here cannot be told.
-    named = any(claude_signin._account_in(f)
-                for f in [home / ".claude.json", *(p / ".claude.json" for p in accounts)])
-    default = Path(os.environ.get("CODEX_HOME") or home / ".codex")
-    return {
-        "claude": True if token or stored else None if named or token is None or stored is None else False,
-        "codex": held([p / "auth.json" for p in (default, home / ".codex", *slots(".codex"))], codex),
-        "zcode": held(list(config.glob("claude-glm*.env")), assigns("GLM_API_KEY")),
-        "opencode": held([p / "opencode" for p in (data, *slots(".opencode"))], opencode, opencode_signin),
-        "devin": held([p / "devin" / "credentials.toml" for p in (data, *(s / "data" for s in slots(".devin")))],
-                      devin),
-        "antigravity": None,
-    }
-
-
-def list_harnesses() -> int:
-    found = signed_in_harnesses(Path.home())
-    print(json.dumps({"signed_in": found, "suggested": [h for h in HARNESSES if found[h]]}))
-    return 0
-
-
-def record_harnesses(console: str, token: str, door: str, approval: str | None, asked: str,
-                     chosen: list[str]) -> None:
-    """Record, for the machine `approval` enrolled, the harnesses the person says it runs. `asked` is
-    the key the approval was asked under, which proves this run enrolled it. One the platform does not
-    record is said with where to make it, and the install goes on: a run stopped here would admit the
-    machine a second time."""
-    def unrecorded(why: str) -> None:
-        say("harnesses", f"{why}; which harnesses it runs is set in this machine's panel at {door}")
-
-    try:
-        status, got = waited("POST", f"{console}{credential.routes(door)}/api/v1/device-approvals/{approval}/harnesses",
-                             time.monotonic() + 300, {"approval_key": asked, "harnesses": chosen}, token,
-                             key=str(uuid.uuid4()))
-    except Stop as stop:
-        unanswered = getattr(stop, "unanswered", None)
-        if unanswered is not None and not unanswered.status:
-            unrecorded(f"no answer, so it may not be recorded ({unanswered})")
-        else:
-            unrecorded(f"not recorded ({unanswered or stop})")
-        return
-    if status == 200:
-        say("harnesses", f"this machine runs {', '.join(chosen) or 'no harness'}")
-        return
-    why = got.get("code") or got.get("error") or status
-    if why == "approval-not-exchanged":
-        # The enrolment finished an earlier run's exchange, on that run's approval, which this sign-in
-        # cannot choose for. Spending this run's would issue the machine a second credential.
-        unrecorded("not changed: an earlier run's approval admitted this machine")
-    elif why == "host-owner-required":
-        unrecorded("not changed: another account owns this machine's settings; only its owner changes them")
-    else:
-        if why == "route-unknown":
-            why = "coordination does not take a harness choice yet"
-        said = " ".join(str(got[k]) for k in ("field", "detail") if got.get(k))
-        unrecorded(f"not recorded ({why}{f': {said}' if said else ''})")
 
 
 def end_session(console: str, token: str) -> None:
@@ -3587,7 +3414,7 @@ def main(argv: list[str]) -> int:
     if args[:1] == ["retire"]:
         return verb_help.error("install", "`retire` is gone: `install.py delete <team>/<workspace>` "
                                           "retires the workspace for every machine")
-    action = args[0] if args[:1] in (["uninstall"], ["lanes"], ["desk"], ["create"], ["delete"], ["harnesses"]) else "install"
+    action = args[0] if args[:1] in (["uninstall"], ["lanes"], ["desk"], ["create"], ["delete"]) else "install"
     if action != "install":
         args.pop(0)
     merge = False
@@ -3595,7 +3422,6 @@ def main(argv: list[str]) -> int:
     machine = False
     move_root = False
     tracks = False
-    harnesses = None
     team = None
     gh_account = None
     invite = None
@@ -3630,19 +3456,6 @@ def main(argv: list[str]) -> int:
             if action != "install":
                 return verb_help.error("install", "--tracks is only for install")
             tracks = True; i += 1; continue
-        if arg == "--harnesses":
-            if action != "install":
-                return verb_help.error("install", "--harnesses is only for install")
-            if i + 1 >= len(args) or args[i + 1].startswith("-"):
-                return verb_help.error("install", "missing harnesses value (names, or none)")
-            if harnesses is not None:
-                return verb_help.error("install", "harnesses may appear once")
-            harnesses = [] if args[i + 1] == "none" else [h.strip() for h in args[i + 1].split(",")]
-            if not all(harnesses):
-                return verb_help.error("install", "harnesses takes names, or the word none")
-            if unknown := [h for h in harnesses if h not in HARNESSES]:
-                return verb_help.error("install", f"unknown harness {unknown[0]!r}; one of {', '.join(HARNESSES)}")
-            i += 2; continue
         if arg == "--move-root":
             if action != "install":
                 return verb_help.error("install", "--move-root is only for install")
@@ -3719,10 +3532,6 @@ def main(argv: list[str]) -> int:
         return verb_help.error("install", f"{action} does not accept install options")
     if len(paths) > 1:
         return verb_help.error("install", "too many workspace paths")
-    if action == "harnesses":
-        if paths:
-            return verb_help.error("install", "harnesses takes no path")
-        return list_harnesses()
     if action == "create" and (len(paths) != 1 or not workspace_address(paths[0])):
         return verb_help.error("install", "create takes one explicit `<team>/<workspace>` address")
     if action == "delete" and (len(paths) != 1 or not (workspace_address(paths[0]) or team_slug(paths[0]))):
@@ -3735,9 +3544,6 @@ def main(argv: list[str]) -> int:
             return verb_help.error("install", "--machine-only makes its own served root and takes no workspace path")
         if gh_account is not None:
             return verb_help.error("install", "--machine-only reads no GitHub login, so it takes no --gh-account")
-        if codex:
-            return verb_help.error("install", "--machine-only wires the hooks a sandboxed session's connect needs, "
-                                              "which --codex does not write")
         if tracks:
             return verb_help.error("install", "--machine-only drafts no lanes: they are the repository's, "
                                               "from a checkout of it")
@@ -3800,16 +3606,16 @@ def main(argv: list[str]) -> int:
             return open_desk(root)
         if folder is not None:
             return install_folder.uninstall(this, folder, machine) if action == "uninstall" else install_folder.install(
-                this, folder, install_folder.Asked(team, gh_account, invite, login, move_root, door, tracks, harnesses,
+                this, folder, install_folder.Asked(team, gh_account, invite, login, move_root, door, tracks,
                                                    *(named.get(f, [None])[0] for f in ("--name", "--charter")),
                                                    *(tuple(named.get(f, ())) for f in ("--with", "--skip"))))
         if root is not None and install_folder.checkout_of(this, root, action) and action == "uninstall":
             return 0
         if action == "install" and root is not None and paths:
             install_folder.refuse_inside(this, root, Path(paths[0]))
-        return uninstall(root, machine) if action == "uninstall" else install(root, codex, team, gh_account, invite,
+        return uninstall(root, machine) if action == "uninstall" else install(root, team, gh_account, invite,
                                                                               login, machine_only, move_root, door, tracks,
-                                                                              harnesses, **({"cloned": True} if clone else {}))
+                                                                              **({"cloned": True} if clone else {}))
     except KeyboardInterrupt:
         raise Stop(f"stopped at {_at or action}; run {action} again to resume") from None
     except LocalReadTimeout as e:

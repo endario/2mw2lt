@@ -6,30 +6,13 @@ description: Install 2mw2lt in this repository, or on a folder of repositories a
 Supplied arguments: `$ARGUMENTS`.
 
 The workspace is the supplied path, or `.` when none was supplied: a repository's checkout, or
-[a folder that holds several](#a-folder-of-repositories), which become one workspace. Add `--codex`
-when the workspace's sessions are Codex's (no hooks are written). In Codex, use the plugin
+[a folder that holds several](#a-folder-of-repositories), which become one workspace. In Codex, use the plugin
 root shown for this loaded skill wherever commands name `${CLAUDE_PLUGIN_ROOT}`. In ZCode,
 use the loaded skill’s “Base directory”: its parent’s parent is the plugin root. Replace
 `${CLAUDE_PLUGIN_ROOT}` in each command with that absolute path; ZCode does not set it in the shell.
 
 When the first argument is `uninstall`, this is not an install: go to [Uninstall](#uninstall) with
 the arguments after it.
-
-## Ask which harnesses this machine runs
-
-On a first install, ask before running the engine. Skip it when the supplied arguments already name
-`--harnesses`, and on a finished install, which takes no new choice: the person changes it on the
-console's machine panel. Read what this machine is signed in to:
-
-```bash
-"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/install.py" harnesses
-```
-
-Its `suggested` names the harnesses with a sign-in here. Ask with your question tool, choosing
-several: *Which of these may 2mw2lt run on this machine?*, offering each of them, and name the
-others (`claude`, `codex`, `zcode`, `opencode`, `devin`, `antigravity`) as ones the person may add.
-In `signed_in`, `null` means this cannot tell: say so of those rather than that they are signed out.
-Then add `--harnesses <names, comma-separated>` to the engine's run, or `--harnesses none`.
 
 ## 1. Run the engine
 
@@ -47,7 +30,7 @@ When arguments were supplied, replace `.` with that path and its flags; quote a 
 spaces. For example:
 
 ```bash
-"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/install.py" "<repository-path>" --codex
+"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/install.py" "<repository-path>" --tracks
 ```
 
 An invitation code (`2MW-` and four groups of four) is passed through as given, beside the path or
@@ -202,7 +185,7 @@ If the `/device` page says `Invalid user code`, run the engine again for a fresh
 ### A folder of repositories
 
 Run on a parent folder, the engine makes one workspace of the GitHub checkouts up to three levels below
-it. The person does nothing by hand in any of them. It takes no `--codex`: a folder's brain is Claude's.
+it. The person does nothing by hand in any of them. A folder's brain is Claude's.
 
 - **Before the sign-in** it prints each repository it takes, by GitHub account, and each it leaves out
   with why. Tell the person both. `--with <owner/name>` takes in a fork or an archived one, and

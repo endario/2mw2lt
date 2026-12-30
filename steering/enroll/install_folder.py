@@ -47,7 +47,6 @@ class Asked:
     move_root: bool = False
     door: str | None = None
     tracks: bool = False
-    harnesses: list[str] | None = None
     name: str | None = None
     charter: str | None = None
     takes: tuple[str, ...] = ()
@@ -519,7 +518,7 @@ def install(e, folder: Path, asked: Asked) -> int:
     hub = charter(e, picks, asked.charter) if row is None and picks else None
     _foldable(e, [folder, *(p.path for p in picks)])
 
-    owner, team, token, enrolled = True, None, None, {}
+    owner, team, token = True, None, None
     machine = f"{socket.gethostname().split('.')[0]} as {getpass.getuser()}"
     name = asked.name or label(folder)
     if re.search(r"[\s/]", name) or not name.isprintable() or not 1 <= len(name) <= 100:
@@ -549,7 +548,7 @@ def install(e, folder: Path, asked: Asked) -> int:
             team, w, created, picks, others = _select(e, console, token, access, asked, folder, name, picks, hub, bound)
             owner, lanes_from = team.get("owner") is True, w.get("charter") or lanes_from
             refuse_stranding(e, folder, w["workspace_id"], asked.move_root)
-            door, authority = e.admitted(console, token, w, enrolled)
+            door, authority = e.admitted(console, token, w)
             e.say("machine", f"this machine is admitted to {authority}")
             gone_there = removed(w.get("repositories"), picks, members, asked.takes) if held_as == authority and not created else []
             for p in gone_there:
@@ -565,13 +564,9 @@ def install(e, folder: Path, asked: Asked) -> int:
             door = _publish(e, folder, door, authority, entry, login, picks, gone, skipped)
             _say_more(e, w.get("name") or name, new)  # before the page, which shows these as not in the workspace
             e.tell_browser(console, token, {"folder": name, "workspace": authority, "team": team["id"], "created": created})
-            if asked.harnesses is not None:
-                e.record_harnesses(console, token, door, enrolled["approval"], enrolled["asked"], asked.harnesses)
         else:
             authority = e.opened(view)
             e.follow(folder, door, view)
-            if asked.harnesses is not None:
-                e.say("harnesses", f"not changed: this machine is already admitted; change what it runs in its panel at {door}")
             _say_more(e, row.get("name") or authority, new)
         if new:
             access = sign_in(new, authority)
