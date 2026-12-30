@@ -271,6 +271,7 @@ ROUTES = frozenset({
     "POST /{team}/{workspace}/api/v1/machine-renewals",
     "POST /{team}/{workspace}/api/v1/machine-revocations",
     "GET /{team}/{workspace}/api/v1/machines",
+    "GET /{team}/{workspace}/api/v1/machines/readiness",
     "POST /{team}/{workspace}/api/v1/machines/{machine}/removal",
     "POST /{team}/{workspace}/api/v1/machines/{machine}/take-back",
     "GET /{team}/{workspace}/api/v1/marks",
@@ -492,6 +493,7 @@ ROUTES = frozenset({
     "POST /{team}/{workspace}/steering/door",
     "POST /{team}/{workspace}/steering/observe",
     "POST /{team}/{workspace}/steering/observe/batch",
+    "GET /{team}/{workspace}/steering/readiness",
 })
 
 PAGINATION = {
