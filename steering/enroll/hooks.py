@@ -421,11 +421,20 @@ def write(path: Path, doc: dict) -> None:
 @contextlib.contextmanager
 def settings_transaction(path: Path):
     """Hold this settings file's sibling lock across its read-merge-replace."""
-    path.parent.mkdir(parents=True, exist_ok=True)
     lock = path.with_name(f".{path.name}.lock")
-    with open(lock, "a+") as file:
-        fcntl.flock(file, fcntl.LOCK_EX)
-        yield
+    while True:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(lock, "a+") as file:
+            fcntl.flock(file, fcntl.LOCK_EX)
+            # An uninstall takes the lock's file away with the settings it emptied: one waited for and gone
+            # by then excludes nobody, so the file that stands now is taken instead.
+            try:
+                held = os.path.samestat(os.fstat(file.fileno()), os.stat(lock))
+            except FileNotFoundError:
+                held = False
+            if held:
+                yield
+                return
 
 
 def bind(workspace: Path) -> str | None:
@@ -642,11 +651,27 @@ def is_daemon_workspace(workspace: Path) -> bool:
 
 
 def uninstall(workspace: Path) -> Path:
+    """Take our hooks out of this workspace's settings, and the file with its lock where they were all it held."""
     p = settings_path(workspace)
     if p.exists():  # stripping nothing must not leave a file where there was none
         with settings_transaction(p):
-            write(p, strip(load(p)))
+            was = load(p)
+            if only_ours(was) and not p.is_symlink():
+                p.unlink(missing_ok=True)
+            elif p.exists():
+                write(p, strip(was))
+            if not p.exists():  # this uninstall's removal, or one that went before it while it waited
+                lock = p.with_name(f".{p.name}.lock")
+                if lock.is_file() and not lock.is_symlink() and not lock.stat().st_size:  # ours holds nothing
+                    lock.unlink(missing_ok=True)
     return p
+
+
+def only_ours(doc: dict) -> bool:
+    """Whether the document is an install's own: hooks alone, and each group of them none but ours."""
+    hooks = doc.get("hooks")
+    return (set(doc) == {"hooks"} and isinstance(hooks, dict) and bool(hooks)
+            and all(entries and all(_without(entry, SENDER) is None for entry in entries) for entries in hooks.values()))
 
 
 def main(argv: list[str]) -> int:

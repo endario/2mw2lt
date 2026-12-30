@@ -241,10 +241,9 @@ install_zcode() {  # <prefix> <dir holding package.json and package-lock.json>
   rm -rf "$prefix" && mv "$stage" "$prefix"
 }
 
-# The OpenCode a worker runs: @opencode/cli's platform binary, at the digest of the npm tarball
-# that carries it, so a person's own opencode on PATH is never what a worker runs. The pin is
-# machine/internal/opencode/install.PinnedVersion's twin, and its test holds the two together. A
-# review's judge still runs the opencode on PATH.
+# The OpenCode a worker and a judge run: @opencode/cli's platform binary, at the digest of the npm
+# tarball that carries it, so a person's own opencode on PATH is never what either runs. The pin is
+# machine/internal/opencode/install.PinnedVersion's twin, and its test holds the two together.
 OPENCODE_VERSION=2.6.7
 OPENCODE_LINUX_X64_SHA256=fdde270813c51927d3b1344f91465c253b92141c476639b72048be7a4448a1ab
 OPENCODE_DARWIN_ARM64_SHA256=bf2b1383856fdc248da80b46602680db66fd9f6dc65dc72b74f397792b5daddd

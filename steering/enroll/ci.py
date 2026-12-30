@@ -340,7 +340,7 @@ def parse_run(argv: list[str]) -> dict | str:
     nightly's and a release's, never a dispatch's, whose parts it names (documentation/ci/14).
     `--merge-scope` takes no other part flag: it asks dispatch-scope.sh what the change
     reads, and the dispatch is whatever that names. `--systemd` runs serve's fence and its pair on a
-    real systemd, on our CI hosts (documentation/ci/29).
+    real systemd, in the checks' job and on the branch's merge with main as they are (documentation/ci/29).
     `--workflow` names a workflow file of the repository's own, and each `--input` one of its inputs."""
     SCOPE_ONLY = "--merge-scope names its own parts: give it no other part flag"
     OWN_ONLY = "--workflow runs a workflow of the repository's own: beside it goes only --input <name>=<value>"
@@ -412,7 +412,7 @@ def dispatch_inputs(picked: dict, at: str, session: str, known: tuple[list[str],
     if picked.get("conformance") == "true":
         named.append("conformance")
     if picked.get("systemd") == "true":
-        inputs["systemd"], named = "true", named + ["serve's fence and pair on a real systemd"]
+        inputs["systemd"], named = "true", named + ["serve's fence and pair on a real systemd, with the checks, on its merge with main"]
     if picked.get("checks") == "true":
         inputs["checks"], named = "true", named + ["the checks on its merge with main"]
     if picked.get("relay") == "true":

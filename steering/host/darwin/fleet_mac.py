@@ -55,6 +55,8 @@ BOOT_JOB = Path("/Library/LaunchDaemons") / (BOOT_LABEL + ".plist")
 # agent runs as it: nothing the service user can write may say the platform let go.
 TAKEN_BACK = Path("/var/db") / ("com.2mw2lt.hand-back." + ACCOUNT)
 RUNTIME = ROOT / "steering/host/runtime-tools.sh"
+# The temporary directories every login writes, where a session and a gate run leave scratch by name.
+RUNS, SHARED = Path("/private/tmp"), Path("/private/var/tmp")
 MARKETPLACE, PLUGIN = "endario/2mw2lt", "2mw2lt@2mw2lt"
 PYTHON = "3.13"
 # A hang guard for each fetch-and-install step, never a speed bound. The machine's install is not
@@ -908,6 +910,39 @@ def remove_owned(path, uid):
         path.unlink()
 
 
+def own_temp(account):
+    """The temporary directory macOS gives the service user, which its agent's TMPDIR names; None when it
+    cannot be told, which is said."""
+    try:
+        said = subprocess.run(["/usr/bin/getconf", "DARWIN_USER_TEMP_DIR"], user=account["uid"], group=account["gid"],
+                              extra_groups=[], env={}, cwd="/", capture_output=True, text=True, timeout=30)
+        where = Path(said.stdout.strip())
+        if said.returncode == 0 and where.is_absolute() and where != Path("/"):
+            return where
+        why = said.stderr.strip() or f"exit {said.returncode}"
+    except (OSError, subprocess.SubprocessError) as error:
+        why = str(error)
+    say("scratch", f"{ACCOUNT}'s own temporary directory cannot be told ({why}), so what its agent left there stays")
+    return None
+
+
+def scratch(uid, own):
+    """What the service user's sessions and its agent's gate runs and launches left outside its home, as the
+    machine's own uninstall lists it (machine/internal/uninstall/places.go tempLeftovers)."""
+    found = [RUNS / f"claude-{uid}", RUNS / f"cc-socks-{uid}", RUNS / f"2mw2lt-{uid}",
+             SHARED / f"2mw2lt-gates-{uid}", SHARED / f"2mw2lt-gate-records-{uid}"]
+    named = [(RUNS, "2mw2lt-run-*")]
+    if own is not None:
+        found.append(own / f"2mw2lt-gate-records-{uid}")
+        named.append((own, "2mw2lt-pane-*.lock"))
+    for where, pattern in named:
+        for path in sorted(where.glob(pattern)):
+            with contextlib.suppress(FileNotFoundError):
+                if path.lstat().st_uid == uid:  # another login's runs leave the same names
+                    found.append(path)
+    return found
+
+
 def remove_boot_job():
     if loaded("system/" + BOOT_LABEL):
         native(["/bin/launchctl", "bootout", "system/" + BOOT_LABEL])
@@ -958,8 +993,8 @@ def hand_back():
         end_processes(record["uid"])
         detach_images(record["home"])
         remove_owned(HOME, record["uid"])
-        for scratch in (Path("/private/tmp") / f"claude-{record['uid']}", Path("/private/tmp") / f"cc-socks-{record['uid']}"):
-            remove_owned(scratch, record["uid"])
+        for left in scratch(record["uid"], own_temp(record)):
+            remove_owned(left, record["uid"])
     remove_boot_job()
     native(["/usr/bin/dscl", ".", "-delete", f"{RECORDS}/{ACCOUNT}"])
     if group_id() is not None:

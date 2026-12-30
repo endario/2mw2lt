@@ -524,6 +524,9 @@ current release, which it can while it still serves this workspace, then run it 
 refusals comes before anything is removed. A plain `uninstall` that leaves the machine's agent serving
 nothing says when `--machine` is the next step.
 
+Two things on a Mac stay, and it says so with the command that removes each: an agent an admin set to
+start at boot, such as a fleet Mac's service login, and the plugin a person added to their own Claude Code.
+
 ## Uninstall vs delete
 
 `install` and `uninstall` act on this machine; `create` and `delete` act on the platform: a

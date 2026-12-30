@@ -3057,9 +3057,17 @@ def _remove_local(root: Path, bound: str | None, held: Path | None) -> None:
     say("hooks", "removed")
     env = root / ".env"
     if env.exists():
-        kept = [line for line in env.read_text().splitlines()
-                if assigned(line)[0] not in ("STEERING_DOOR", "STEERING_AUTHORITY", "STEERING_AGENT_PORT")]
-        spool.write_atomic(env, "\n".join(kept) + ("\n" if kept else ""), mode=0o600)
+        ours = {"STEERING_DOOR", "STEERING_AUTHORITY", "STEERING_AGENT_PORT"}
+        # In a served root the file and its record stay: the machine's own uninstall judges a kept root by them.
+        served = _served_root_shaped(root) is not None
+        if not served:
+            ours.add("STEERING_AGENT_KEY_FILE")
+        lines = env.read_text().splitlines()
+        kept = [line for line in lines if assigned(line)[0] not in ours]
+        if not served and len(kept) < len(lines) and not any(line.strip() for line in kept) and not env.is_symlink():
+            env.unlink()  # it held nothing but ours
+        else:
+            spool.write_atomic(env, "\n".join(kept) + ("\n" if kept else ""), mode=0o600)
     for leftover in (root / ".claude" / "steering-workspace", root / ".claude" / "steering-launch.py"):
         leftover.unlink(missing_ok=True)
     if bound:
