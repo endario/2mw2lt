@@ -582,7 +582,7 @@ install_postgres() {  # <prefix>; built from the checked source, with build-prov
     sdk=$(xcrun --show-sdk-path)
     [ -d "$sdk" ] || { echo "runtime: an Apple SDK is required" >&2; return 1; }
   fi
-  make --version | grep -q '^GNU Make ' || { echo "runtime: GNU make is required" >&2; return 1; }
+  [[ $(make --version) == "GNU Make "* ]] || { echo "runtime: GNU make is required" >&2; return 1; }
   fetch "$url" "$PG_SHA256" "$TMP/pg.tar.bz2"
   rm -rf "$TMP/postgresql-$PG_VERSION"
   tar xjf "$TMP/pg.tar.bz2" -C "$TMP"

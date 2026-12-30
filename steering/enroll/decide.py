@@ -77,6 +77,16 @@ def chosen(tool_input: dict, choose: object) -> tuple[dict | None, str]:
     return answers, ""
 
 
+def allowed(hook: dict) -> dict:
+    """The allow of the call as it stands. Claude Code checks a call again whose allow hands an input
+    back, even its own: a removal it keeps for a person is then asked again, and the dialog stays up
+    with this hook gone (#15427, measured in doc 212 §3.4). A plan's approval is the one that needs its
+    input: a bare allow leaves its dialog up, in the terminal and in VS Code alike (#8260)."""
+    if hook.get("tool_name") == "ExitPlanMode":
+        return {"behavior": "allow", "updatedInput": hook["tool_input"]}
+    return {"behavior": "allow"}
+
+
 def decision(hook: dict, answer: object) -> tuple[dict | None, str]:
     """The hook output for the agent's answer, or None and the check it failed."""
     if not isinstance(answer, dict):
@@ -87,10 +97,8 @@ def decision(hook: dict, answer: object) -> tuple[dict | None, str]:
         if asking:  # allowing a question with no answers would answer it empty
             return None, "an allow for AskUserQuestion carries no answers; it takes an answer decision"
         if not isinstance(hook.get("tool_input"), dict):
-            return None, "the request carries no tool input for the allow to pass back"
-        # A bare allow leaves a plan approval's dialog up and the turn waiting, in the terminal and
-        # in VS Code alike (#8260), so every allow hands the call its own input back.
-        out = {"behavior": "allow", "updatedInput": hook["tool_input"]}
+            return None, "the request carries no tool input for the allow to cover"
+        out = allowed(hook)
         if answer.get("always") is True:
             # The desk's "Always allow": the suggestions this hook's own request carries, echoed
             # back as the dialog's option 2 writes it — a rule to the project's settings, never a
@@ -114,7 +122,7 @@ def decision(hook: dict, answer: object) -> tuple[dict | None, str]:
             return None, "the call does not run exactly the command the seat allowed"
         if not set(tool_input) <= supervision.SEAT_INERT:
             return None, f"the call carries {sorted(set(tool_input) - supervision.SEAT_INERT)}, which the seat did not see"
-        out = {"behavior": "allow", "updatedInput": tool_input}
+        out = allowed(hook)
     elif kind == "deny":
         message = answer.get("message")
         out = {"behavior": "deny",

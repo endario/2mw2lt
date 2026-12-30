@@ -2497,7 +2497,8 @@ seat brief hands the next holder:
   escaped (the tool encodes it for the line itself), read whole with
   `rest.py --lease '/needs?audience=seat'` (a backlog line folds whitespace and cuts long ones): the
   session's hook allows the call only when it runs exactly that, and a command that differs is refused
-  `answer-allow-differs`. The row's `moves`, and
+  `answer-allow-differs`. An `action-unmet` signal whose outcome is `delivered` says the hook took your answer and
+  Claude Code did not show it taken: read the pane, since the dialog may still be up. The row's `moves`, and
   the act of the signal that told you, name what works for that dialog. One that says it may not be the
   whole of what it asks cannot be allowed, nor another tool's (`answer-allow-ineligible`, which says why, as the `moves` do), but you can deny it:
   give the reason and how to ask again, such as a shorter command or one in plain syntax, and the session goes
