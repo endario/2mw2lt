@@ -1790,7 +1790,7 @@ the directive to take it over, naming that checkpoint (`relay: token @lease to <
 it first; only after that announce, record the new holder, in this order:
 
 ```bash
-"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/card.py" --lease unsession <card> <old session>
+"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/card.py" --lease unsession <card> <old session> "<why>"
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/card.py" --lease session <card> <new session> executor
 ```
 
@@ -1837,7 +1837,7 @@ Read the row, decide which is true, and write it as the seat:
 # the association was real and never written — the card lands on the next sweep
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/card.py" --lease branch <card> <repo> <branch>
 # the conclusion was premature — the card returns to live work
-"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/card.py" --lease unconclude <card>
+"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/card.py" --lease unconclude <card> "<why>"
 # the card no longer describes real work
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/card.py" --lease retire <card> "<why>"
 ```
