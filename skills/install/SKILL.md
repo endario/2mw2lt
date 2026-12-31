@@ -118,7 +118,7 @@ engine again. These are the stops that need a person:
 - **`you are in no team`**: the account that signed in belongs to no team. Tell the person,
   and stop: they sign in with the account that owns the team, or the operator settles it.
 - **`you are not a member of team <id>`**: `--team` named a team the person is not in. Run again
-  with an id from the engine's `--team` line, or without `--team`.
+  with the team's address, or an id from the engine's `--team` line, or without `--team`.
 - **`… you own several; name the one to install it in with --team: …`** or **`… a team you own or
   in the team of your own an operator gave you; name one with --team: …`**: the line lists each
   team's name and id; the second also lists the new team of the person's own. Ask the person which

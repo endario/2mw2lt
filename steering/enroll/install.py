@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """`/2mw2lt:install`'s engine (doc 129): a repository becomes a working, observed workspace.
 
-    install.py [workspace] [invite-code] [--codex] [--team <id>] [--gh-account <login>] [--login <login>]
+    install.py [workspace] [invite-code] [--codex] [--team <team>] [--gh-account <login>] [--login <login>]
                [--door <door>] [--tracks] [--clone <owner>/<repo>]
                                         --clone makes the checkout first, at the workspace path
                                         or ./<repo>;
@@ -11,7 +11,8 @@
                                         after the run, on a finished install as on a first one:
                                         without it install asks for none (doc 174);
                                         --team names the team when the person may install in
-                                        several, a new team of their own among them;
+                                        several, a new team of their own among them,
+                                        by its address or its id;
                                         --gh-account names the workspace's GitHub login when
                                         several signed-in logins can read the repository;
                                         --login names the GitHub account to sign in as, when it
@@ -26,7 +27,7 @@
                                         repository or one left out before; --skip leaves one out;
                                         --name names the workspace, the folder's name otherwise;
                                         --charter names the repository its lanes are read from
-    install.py --machine-only <owner>/<repo> [invite-code] [--team <id>] [--login <login>] [--door <door>]
+    install.py --machine-only <owner>/<repo> [invite-code] [--team <team>] [--login <login>] [--door <door>]
                                         install this login as a fleet machine's service user
                                         (doc 209): no GitHub login and no checkout are read; an
                                         empty served root under this home names the repository,
@@ -636,7 +637,8 @@ def sign_in(console: str, scope: str, invite: str | None = None, login: str | No
             break
         if time.monotonic() - told >= PROGRESS:
             told = time.monotonic()
-            say("", f"waiting for the sign-in to be approved ({elapsed(told - start)})")
+            say("", f"waiting for the sign-in to be approved ({elapsed(told - start)}); if the page cannot use this code, "
+                    "stop this and run it again for a fresh one")
         status, answer = waited("POST", f"{console}/api/auth/device/token", deadline,
                                 {"grant_type": DEVICE_GRANT, "device_code": got["device_code"], "client_id": CLIENT})
         if status == 200 and answer.get("access_token"):
@@ -1079,15 +1081,20 @@ def admit_on_go(console: str, token: str, access: dict, repo: str, team: str | N
 
 
 def selectable(access: dict, team: str | None) -> tuple[list[dict], list[dict]]:
-    """The person's teams, and the teams of their own an operator gave them, `team`'s alone where it is named."""
+    """The person's teams, and the teams of their own an operator gave them, `team`'s alone where it is named: by its
+    id, else by the address it has now, else by a former one, as the approval page reads it (install-team-choice.ts)."""
     # A team without an id is passed over, as a malformed workspace is; one without a name is named by its id.
     teams = [{**t, "name": t.get("name") or t["id"]} for t in access["teams"]
-             if isinstance(t, dict) and isinstance(t.get("id"), str) and (team is None or t["id"] == team)]
+             if isinstance(t, dict) and isinstance(t.get("id"), str)]
     # An operator's team of one's own does not exist yet; --team names it by the id it will take.
     intents = [i for i in access.get("invitations") or [] if isinstance(i, dict) and i.get("kind") == "team"
                and (team is None or i.get("team_id") == team)]
+    if team is not None:
+        by_id = [t for t in teams if t["id"] == team]
+        teams = by_id if by_id or intents else ([t for t in teams if t.get("slug") == team]
+                                                or [t for t in teams if team in (t.get("formerly") or [])])
     if team is not None and not teams and not intents:
-        raise Stop(f"you are not a member of team {team}; name one of yours with --team, or leave it out")
+        raise Stop(f"you are not a member of team {team}; name one of yours with --team, by its address or id, or leave it out")
     return teams, intents
 
 

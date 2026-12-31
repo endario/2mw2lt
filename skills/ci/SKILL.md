@@ -239,12 +239,18 @@ size instead, alone, from a fixed table:
 | `2mw2lt-4c-8g-x64`, `2mw2lt-4c-8g-arm64`, `2mw2lt-8c-16g-x64`, `2mw2lt-8c-16g-arm64` | as the size, on that processor | as the size, and the machine is of that processor |
 | `2mw2lt-8c-8g-x64` | exactly 8 CPUs and 8 GiB, on an x86_64 machine: for work that many processes share | its `ci.linux.cpus` or `ci.linux.cpus_max` reaches 8 and its memory 8 GiB, and the machine is x86_64 |
 | `2mw2lt-4c-8g-fast`, `2mw2lt-8c-16g-fast` | as the size | as the size, and its speed reading is under two weeks old, its single-thread rate at least four fifths of the best the team's hosts read and its disk at least a quarter as quick as the best |
+| `2mw2lt-4c-8g-clean` | as the size, with no cache disk: for a job that must read nothing an earlier job wrote | as the size |
 
 Written beside other labels, a size matches nothing and waits. No workspace's labels may name a
 `2mw2lt-` label but `2mw2lt-linux`, nor a hosted or fixed runner's label (`ubuntu-latest`, `pool-ci`,
 `ci-host` and the like). No fixed runner may carry a `2mw2lt-` label either
 (documentation/ci/team-mac-runners/the-ladder.md). Split one that starts many services at once into a matrix. Docker images stay in the cache between jobs; containers, volumes
 and networks do not.
+
+A cache disk belongs to one workspace. It is deleted, never handed to another, and every branch and every
+repository of the workspace shares it. The clean label starts without it, so its jobs are slower and
+download their Docker images each time. It hides nothing from the machine's owner, and any of the team's CI
+hosts may serve it, one someone else runs included: a job holding a production secret must not use it.
 
 ### Jobs that start Supabase
 
