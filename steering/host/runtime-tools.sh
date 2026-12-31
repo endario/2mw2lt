@@ -1046,6 +1046,27 @@ SH
   ln -s "$shim" "$link"
 }
 
+# A tool's install, in a subshell of its own since fetch exits. One that fails leaves why under
+# <tools>/kit-why/<tool>, led by the code the census carries (doc 201); one that lands removes it.
+kit_try() {  # <tool> <installer> [args...]
+  local tool=$1 why="$SESSION_TOOLS/kit-why" said code=install line
+  shift
+  mkdir -p "$why" 2>/dev/null || true
+  if ! said=$(mktemp "$why/.said.XXXXXX" 2>/dev/null); then ( "$@" ); return; fi
+  if ( "$@" ) 2>"$said"; then
+    cat "$said" >&2
+    rm -f "$said" "$why/$tool"
+    return 0
+  fi
+  cat "$said" >&2
+  line=$(sed -n 's/^runtime: //p' "$said" | tail -n 1)
+  case "$line" in
+    *" not fetched: "*|*" does not match its pinned digest"*) code=download ;;
+  esac
+  printf '%s: %s\n' "$code" "${line:-its install said nothing}" >"$said" && mv "$said" "$why/$tool" || rm -f "$said"
+  return 1
+}
+
 install_session_kit() {  # <tools> <bin_dir>; every tool on every OS, linked where the host has none
   local tools=$1 dir=$2 platform archive
   platform=$(kit_platform) || return 0  # a host the pins do not cover goes on without the kit
@@ -1054,7 +1075,7 @@ install_session_kit() {  # <tools> <bin_dir>; every tool on every OS, linked whe
   case "$platform" in
     darwin-*)
       if [ "$("$tools/tmux-$TMUX_VERSION/bin/tmux" -V 2>/dev/null)" != "tmux $TMUX_VERSION" ]; then
-        if ! (install_tmux_kit "$tools" "$platform"); then
+        if ! kit_try tmux install_tmux_kit "$tools" "$platform"; then
           echo "runtime: the kit's tmux not installed this pass; the next activation retries" >&2
         fi
       fi
@@ -1068,9 +1089,9 @@ install_session_kit() {  # <tools> <bin_dir>; every tool on every OS, linked whe
       linux-arm64) archive=aarch64-unknown-linux-gnu ;;
       *) archive=x86_64-unknown-linux-gnu ;;
     esac
-    if ! (kit_staged "$tools" "coreutils-$SESSION_COREUTILS_VERSION" \
+    if ! kit_try timeout kit_staged "$tools" "coreutils-$SESSION_COREUTILS_VERSION" \
       "https://github.com/uutils/coreutils/releases/download/$SESSION_COREUTILS_VERSION/coreutils-$SESSION_COREUTILS_VERSION-$archive.tar.gz" \
-      "$(kit_sha SESSION_COREUTILS)" kit_extract_coreutils ./timeout --version); then
+      "$(kit_sha SESSION_COREUTILS)" kit_extract_coreutils ./timeout --version; then
       echo "runtime: the kit's timeout not installed this pass; the next activation retries" >&2
     fi
   fi
@@ -1081,9 +1102,9 @@ install_session_kit() {  # <tools> <bin_dir>; every tool on every OS, linked whe
       linux-arm64) archive=aarch64-unknown-linux-musl ;;
       *) archive=x86_64-unknown-linux-musl ;;
     esac
-    if ! (kit_staged "$tools" "rg-$RG_VERSION" \
+    if ! kit_try rg kit_staged "$tools" "rg-$RG_VERSION" \
       "https://github.com/BurntSushi/ripgrep/releases/download/$RG_VERSION/ripgrep-$RG_VERSION-$archive.tar.gz" \
-      "$(kit_sha RG)" kit_extract_rg ./rg --version); then
+      "$(kit_sha RG)" kit_extract_rg ./rg --version; then
       echo "runtime: the kit's ripgrep not installed this pass; the next activation retries" >&2
     fi
   fi
@@ -1094,9 +1115,9 @@ install_session_kit() {  # <tools> <bin_dir>; every tool on every OS, linked whe
       linux-arm64) archive=linux-arm64 ;;
       *) archive=linux-amd64 ;;
     esac
-    if ! (kit_staged "$tools" "jq-$JQ_VERSION" \
+    if ! kit_try jq kit_staged "$tools" "jq-$JQ_VERSION" \
       "https://github.com/jqlang/jq/releases/download/jq-$JQ_VERSION/jq-$archive" \
-      "$(kit_sha JQ)" kit_extract_jq ./jq --version); then
+      "$(kit_sha JQ)" kit_extract_jq ./jq --version; then
       echo "runtime: the kit's jq not installed this pass; the next activation retries" >&2
     fi
   fi
@@ -1107,9 +1128,9 @@ install_session_kit() {  # <tools> <bin_dir>; every tool on every OS, linked whe
       linux-arm64) archive=linux_arm64 ;;
       *) archive=linux_x64 ;;
     esac
-    if ! (kit_staged "$tools" "gitleaks-$GITLEAKS_VERSION" \
+    if ! kit_try gitleaks kit_staged "$tools" "gitleaks-$GITLEAKS_VERSION" \
       "https://github.com/gitleaks/gitleaks/releases/download/v$GITLEAKS_VERSION/gitleaks_${GITLEAKS_VERSION}_$archive.tar.gz" \
-      "$(kit_sha GITLEAKS)" kit_extract_gitleaks ./gitleaks version); then
+      "$(kit_sha GITLEAKS)" kit_extract_gitleaks ./gitleaks version; then
       echo "runtime: the kit's gitleaks not installed this pass; the next activation retries" >&2
     fi
   fi
@@ -1120,9 +1141,9 @@ install_session_kit() {  # <tools> <bin_dir>; every tool on every OS, linked whe
       linux-arm64) archive=linux_arm64.tar.gz ;;
       *) archive=linux_amd64.tar.gz ;;
     esac
-    if ! (kit_staged "$tools" "gh-$GH_VERSION" \
+    if ! kit_try gh kit_staged "$tools" "gh-$GH_VERSION" \
       "https://github.com/cli/cli/releases/download/v$GH_VERSION/gh_${GH_VERSION}_$archive" \
-      "$(kit_sha GH)" kit_extract_gh ./gh --version); then
+      "$(kit_sha GH)" kit_extract_gh ./gh --version; then
       echo "runtime: the kit's gh not installed this pass; the next activation retries" >&2
     fi
   fi
@@ -1133,9 +1154,9 @@ install_session_kit() {  # <tools> <bin_dir>; every tool on every OS, linked whe
       linux-arm64) archive=linux-arm64-v$GIT_LFS_VERSION.tar.gz ;;
       *) archive=linux-amd64-v$GIT_LFS_VERSION.tar.gz ;;
     esac
-    if ! (kit_staged "$tools" "git-lfs-$GIT_LFS_VERSION" \
+    if ! kit_try git-lfs kit_staged "$tools" "git-lfs-$GIT_LFS_VERSION" \
       "https://github.com/git-lfs/git-lfs/releases/download/v$GIT_LFS_VERSION/git-lfs-$archive" \
-      "$(kit_sha GIT_LFS)" kit_extract_gitlfs ./git-lfs version); then
+      "$(kit_sha GIT_LFS)" kit_extract_gitlfs ./git-lfs version; then
       echo "runtime: the kit's git-lfs not installed this pass; the next activation retries" >&2
     fi
   fi
@@ -1146,16 +1167,16 @@ install_session_kit() {  # <tools> <bin_dir>; every tool on every OS, linked whe
       linux-arm64) archive=aarch64-unknown-linux-musl ;;
       *) archive=x86_64-unknown-linux-musl ;;
     esac
-    if ! (kit_staged "$tools" "fd-$FD_VERSION" \
+    if ! kit_try fd kit_staged "$tools" "fd-$FD_VERSION" \
       "https://github.com/sharkdp/fd/releases/download/v$FD_VERSION/fd-v$FD_VERSION-$archive.tar.gz" \
-      "$(kit_sha FD)" kit_extract_fd ./fd --version); then
+      "$(kit_sha FD)" kit_extract_fd ./fd --version; then
       echo "runtime: the kit's fd not installed this pass; the next activation retries" >&2
     fi
   fi
   if [ "$("$tools/tree-$TREE_VERSION/bin/tree" --version 2>/dev/null | cut -d' ' -f1-2)" != "tree v$TREE_VERSION" ]; then
-    if ! (kit_staged "$tools" "tree-$TREE_VERSION" \
+    if ! kit_try tree kit_staged "$tools" "tree-$TREE_VERSION" \
       "https://gitlab.com/OldManProgrammer/unix-tree/-/archive/$TREE_VERSION/unix-tree-$TREE_VERSION.tar.gz" \
-      "$TREE_SOURCE_SHA256" kit_extract_tree ./tree --version); then
+      "$TREE_SOURCE_SHA256" kit_extract_tree ./tree --version; then
       echo "runtime: the kit's tree not installed this pass; the next activation retries" >&2
     fi
   fi
@@ -1166,9 +1187,9 @@ install_session_kit() {  # <tools> <bin_dir>; every tool on every OS, linked whe
       linux-arm64) archive=linux_arm64 ;;
       *) archive=linux_amd64 ;;
     esac
-    if ! (kit_staged "$tools" "yq-$YQ_VERSION" \
+    if ! kit_try yq kit_staged "$tools" "yq-$YQ_VERSION" \
       "https://github.com/mikefarah/yq/releases/download/v$YQ_VERSION/yq_$archive" \
-      "$(kit_sha YQ)" kit_extract_yq ./yq --version); then
+      "$(kit_sha YQ)" kit_extract_yq ./yq --version; then
       echo "runtime: the kit's yq not installed this pass; the next activation retries" >&2
     fi
   fi
@@ -1179,9 +1200,9 @@ install_session_kit() {  # <tools> <bin_dir>; every tool on every OS, linked whe
       linux-arm64) archive=linux.aarch64 ;;
       *) archive=linux.x86_64 ;;
     esac
-    if ! (kit_staged "$tools" "shellcheck-$SHELLCHECK_VERSION" \
+    if ! kit_try shellcheck kit_staged "$tools" "shellcheck-$SHELLCHECK_VERSION" \
       "https://github.com/koalaman/shellcheck/releases/download/v$SHELLCHECK_VERSION/shellcheck-v$SHELLCHECK_VERSION.$archive.tar.xz" \
-      "$(kit_sha SHELLCHECK)" kit_extract_shellcheck ./shellcheck --version); then
+      "$(kit_sha SHELLCHECK)" kit_extract_shellcheck ./shellcheck --version; then
       echo "runtime: the kit's shellcheck not installed this pass; the next activation retries" >&2
     fi
   fi
@@ -1192,9 +1213,9 @@ install_session_kit() {  # <tools> <bin_dir>; every tool on every OS, linked whe
       linux-arm64) archive=linux_arm64 ;;
       *) archive=linux_amd64 ;;
     esac
-    if ! (kit_staged "$tools" "shfmt-$SHFMT_VERSION" \
+    if ! kit_try shfmt kit_staged "$tools" "shfmt-$SHFMT_VERSION" \
       "https://github.com/mvdan/sh/releases/download/v$SHFMT_VERSION/shfmt_v${SHFMT_VERSION}_$archive" \
-      "$(kit_sha SHFMT)" kit_extract_shfmt ./shfmt --version); then
+      "$(kit_sha SHFMT)" kit_extract_shfmt ./shfmt --version; then
       echo "runtime: the kit's shfmt not installed this pass; the next activation retries" >&2
     fi
   fi
@@ -1205,9 +1226,9 @@ install_session_kit() {  # <tools> <bin_dir>; every tool on every OS, linked whe
       linux-arm64) archive=aarch64-unknown-linux-gnu ;;
       *) archive=x86_64-unknown-linux-gnu ;;
     esac
-    if ! (kit_staged "$tools" "ast-grep-$ASTGREP_VERSION" \
+    if ! kit_try ast-grep kit_staged "$tools" "ast-grep-$ASTGREP_VERSION" \
       "https://github.com/ast-grep/ast-grep/releases/download/$ASTGREP_VERSION/app-$archive.zip" \
-      "$(kit_sha ASTGREP)" kit_extract_astgrep ./ast-grep --version); then
+      "$(kit_sha ASTGREP)" kit_extract_astgrep ./ast-grep --version; then
       echo "runtime: the kit's ast-grep not installed this pass; the next activation retries" >&2
     fi
   fi
@@ -1219,9 +1240,9 @@ install_session_kit() {  # <tools> <bin_dir>; every tool on every OS, linked whe
       linux-arm64) archive=aarch64-unknown-linux-gnu ;;
       *) archive=x86_64-unknown-linux-gnu ;;
     esac
-    if ! (kit_staged "$tools" "delta-$DELTA_VERSION" \
+    if ! kit_try delta kit_staged "$tools" "delta-$DELTA_VERSION" \
       "https://github.com/dandavison/delta/releases/download/$DELTA_VERSION/delta-$DELTA_VERSION-$archive.tar.gz" \
-      "$(kit_sha DELTA)" kit_extract_delta ./delta --version); then
+      "$(kit_sha DELTA)" kit_extract_delta ./delta --version; then
       echo "runtime: the kit's git-delta not installed this pass; the next activation retries" >&2
     fi
   fi

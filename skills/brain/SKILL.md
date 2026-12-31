@@ -408,6 +408,13 @@ hear first — see [Read the blocked-on line, the ledger and escalations](#read-
   A clone or fetch that failed for the forge's side (a refused credential, the forge down), or for a cause no
   machine evidence names, is not counted. A machine without room
   for a run offers no judge and says so as an unmet `judge:<vendor>` condition on the machine, before this.
+- **`machine-tool-missing`**, a signal: a machine still lacks a critical tool, one its work stops
+  without, fifteen minutes after its census first said so (`signals.machine_tool_missing.*`); its agent
+  has been trying to install it and goes on trying. Told once per `tool` until the kind of cause changes
+  or the tool is lost again. Its facts name the `machine`, what it `stops`, the `cause` and
+  `missing_since`; the act is the cause's. With `owner_asked` the owner's Needs You has the row, since
+  only a person can mend that one, and nothing is yours. Placement passes the machine over meanwhile for
+  work that needs the tool (`gh-missing`, `git-lfs-missing`, `gitleaks-missing`).
 - **`machine-unproven`**, a signal: a machine that places work, linked for an hour, has yet to run a
   task to done or judge a review (`signals.machine_unproven.enabled`). Told once for what it lacks under
   its names, and again when what it lacks or a name changes. Its facts give `launch`, its registration;
@@ -1046,25 +1053,6 @@ Name the plan's sentence as `--source` when an edge comes from one:
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/card.py" --lease unlink <card> requires|part-of <target> resolved|withdrawn <why>
 ```
 
-A goal, or a card you declared major, owes an outcome brief before its first branch is pushed. Write it
-yourself; the card's builder never writes it, and never sees it as owed. Name a reading over facts
-that exist before the card, with a denominator, and the daemon takes the baseline as you write the
-brief. When the card adds the only fact that would show its outcome, state the baseline instead.
-The CI backstop of #4283 would read:
-
-```bash
-"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/card.py" --lease outcome <card> \
-  need "CI on main runs only when a GitHub schedule slot fires, and GitHub delays or drops slots" \
-  target "at least 0.95 of slots due get a run within 60 min; no slot runs twice" \
-  window 7d starts rollout \
-  baseline stated "nightly: 18 of 18 slots ran, none within 60 min; 8-hourly: 0 of 2 ran"
-```
-
-The board shows the brief under the card's chips. A second `outcome` is the next revision; it
-never overwrites the first, and the result is judged against the one current when the window
-opens. When the baseline shows the need is rare or already cheap, retire the card with
-`retire <card> "not-worth-building: <baseline>"`.
-
 `scope` mints the card's id before it sends. If the send fails, it prints the id: send the same
 scope again with `--card <that id>`, and the door answers from its record instead of minting a
 second card. The card gets its branch from its executor, when that session takes one.
@@ -1072,7 +1060,7 @@ second card. The card gets its branch from its executor, when that session takes
 ## Run a goal
 
 A goal is one everyday sentence the owner would say, with a day. It leads Now, and it keeps itself
-current from its cards: you write no plan, criteria or judgment for it.
+current from its cards: you write no plan for it.
 
 **Open it in the owner's words, in one command.** When the owner says what they want, open it at
 once, its title one everyday sentence and `--said` their words as given. Name the issue it answers
@@ -1105,8 +1093,7 @@ what is missing, on Now or to you (`done` and `not-yet`, with `--said`).
 with the day it is expected, marked where every card of it is live and it has not been shown, where
 this release moved it, and where no card of it is under way, then the release's cards that serve no
 goal, and whether no goal is open. `cards_unread` names a release whose commits the platform could
-not read, so its cards are in no list, and `old_form` marks a goal made before goals carried a day,
-which `goal.py`'s words do not reach. A goal marked `waiting_on_owner` wants their answer, not another
+not read, so its cards are in no list. A goal marked `waiting_on_owner` wants their answer, not another
 session. Before you answer it:
 
 - show each goal that is live, with the address and what to try (`show`);
@@ -1143,10 +1130,6 @@ it (the connect skill teaches the command), and never let it live only in the co
 
 **Finished, live and done are three facts.** A concluded card is work declared finished. A merged
 pull request is not yet live. Only the owner says a goal is done, once they have tried it.
-
-**A goal made with criteria** is from before goals had days. Write it no new plan. The
-owner ends it on Now with Done or Not now; where they say it to you, `goal.py --lease done` or `drop`
-with their words does the same, whatever its criteria were judged.
 
 **Appoint a steward when relaying the goal is the work.** A goal whose cards keep coming back to
 you for each launch, retier, rescue and directive runs better under a steward: a session you
@@ -1691,14 +1674,14 @@ card may propose the move with a `say` naming the target and the way it prefers,
 | Fresh | The plan is committed and written for a reader with no context; the target is a small model (flash); the conversation is long and mostly exploration; or the move crosses machines. |
 | Rehome | What matters is in the conversation and not in any file: mid-build debugging state, or an account running out with the work half done. Compact first while the source account can still run it. |
 
-Fresh is a launch naming the card, its brief opening with the handover checkpoint's id, the one
-the session's row shows: the daemon hands the launched session its text below your words, so you
-never paste it.
+Fresh is a launch naming the card. When the card's newest checkpoint is a `handover` with text whose
+writer has acknowledged no directive since, the daemon hands the launched session its text below your words,
+or its id where there is no room, so you neither name nor paste it.
 
 ```bash
 say "$(cat <<'LAUNCH'
 launch: token @lease vendor <vendor> model <model> effort <level> card <card> because <why>
-brief: checkpoint <checkpoint id> Continue <card>: the handover checkpoint follows; read it, then the plan it names, and take the tasks it gives <model>.
+brief: Continue <card>: the handover checkpoint follows; read it, then the plan it names, and take the tasks it gives <model>.
 LAUNCH
 )"
 ```

@@ -224,14 +224,15 @@ def fetch(url: str, token: str | None, method: str = "GET", body: bytes | None =
                 return r.status, json.loads(r.read() or b"{}")
         except urllib.error.HTTPError as e:
             paced = (e.headers.get("Retry-After") or "").strip() if e.headers else ""
-            if resendable and e.code in session_routes.GATEWAY_DOWN and not (e.code == 503 and paced) \
+            try:
+                answer = json.loads(e.read() or b"{}")
+            except (ValueError, OSError, http.client.HTTPException):
+                answer = {"title": f"the door answered {e.code}"}
+            if resendable and session_routes.gateway_down(e.code, paced, answer if isinstance(answer, dict) else {}) \
                     and (pause := again(f"the gateway answered {e.code}")) is not None:
                 sleep(pause)
                 continue
-            try:
-                return e.code, json.loads(e.read() or b"{}")
-            except ValueError:
-                return e.code, {"title": f"the door answered {e.code}"}
+            return e.code, answer
         except (urllib.error.URLError, OSError, TimeoutError, http.client.HTTPException, ValueError) as e:
             if resendable and (pause := again(f"no answer ({e})")) is not None:
                 sleep(pause)

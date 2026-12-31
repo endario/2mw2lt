@@ -1,9 +1,6 @@
 #!/usr/bin/env python3
 """`goal.py --lease [--provider <harness> --provider-session <id>] …`: the seat's goal writes. `open`,
-`propose` and the marks each send one event of a goal that keeps itself current, in one command.
-`prepare` and `submit` are the fenced writes of a goal made with criteria (#7004). `prepare` reads the fences once, shows each beside the decision it
-qualifies, and writes the exact body and key to a file; `submit` sends that file and nothing else.
-A stale refusal shows what moved since the read, and never refreshes a fence."""
+`propose` and the marks each send one event of a goal that keeps itself current, in one command."""
 from __future__ import annotations
 
 import sys
@@ -11,7 +8,6 @@ from pathlib import Path
 from urllib.parse import quote
 
 sys.path.append(str(Path(__file__).resolve().parents[1]))
-import json  # noqa: E402
 import os  # noqa: E402
 import re  # noqa: E402
 
@@ -33,28 +29,13 @@ USAGE = """usage: goal.py --lease open "<the goal, one everyday sentence>" --sai
        unfinished cards that resolve or advance it, --card <id>, or --size S|M|L|XL where there is no
        card yet. With none of them the refusal names cards whose names share the goal's words. A
        goal is its id or the start of one. --zone <Area/City> is the owner's time zone, this
-       machine's unless it keeps UTC. --retry=<id> resends a write whose answer was lost.
-
-       goal.py --lease prepare plan <goal> --policy <unit> --decision <file>
-       goal.py --lease prepare judge <goal> <criterion>|goal <verdict> [--evidence card:<id>|pull:<owner>/<name>#<n>]... because <why>
-       goal.py --lease prepare import <goal> --source <source> --revision <revision> --rows <file>
-       goal.py --lease submit <prepared file>
-
-       A goal's verdict is accepted, rejected, undetermined or withdrawn; a criterion's may be
-       dismissed too. withdrawn drops a goal its owner ended on purpose — never "rejected", which says
-       it was attempted and failed — and needs its why. A plan's --decision file holds its purpose,
-       selections, associations and optional cutoff, as the plan route names them; an import's --rows
-       file holds its rows. prepare adds only the fences."""
+       machine's unless it keeps UTC. --retry=<id> resends a write whose answer was lost."""
 
 # The event each word writes. The seat's own are show and reason; the others quote the owner.
 MARKS = {"start": "opened", "park": "parked", "resume": "resumed", "drop": "dropped", "done": "done", "not-yet": "not-yet",
          "day": "day", "show": "shown", "reason": "reason"}
 NAME_THE_ISSUE = "name the issue as --issue <owner>/<name>#<n>, or run this in a checkout of that repository"
 ISSUE = re.compile(r"^(?:([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+))?#?([1-9][0-9]*)$")
-# A refusal that says a fence moved: submit shows what moved and stops (#7004).
-STALE = frozenset({"goal-revision-stale", "plan-revision-stale", "plan-policy-stale", "plan-inputs-stale",
-                   "goal-judgment-stale"})
-PULL = re.compile(r"^pull:([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#([1-9][0-9]*)$")
 
 
 def main(argv: list[str]) -> int:
@@ -86,12 +67,6 @@ def main(argv: list[str]) -> int:
             return opening(held, rest[0], rest[1:], retry)
         if rest[:1] and rest[0] in MARKS:
             return mark(held, rest[0], rest[1:], retry)
-        if retry is not None:
-            raise ValueError("--retry resends an open, a proposal or a mark; submit a prepared file again instead")
-        if rest[:1] == ["prepare"] and len(rest) >= 3:
-            return prepare(held, rest[1], rest[2], rest[3:])
-        if rest[:1] == ["submit"] and len(rest) == 2:
-            return submit(held, Path(rest[1]))
     except ValueError as why:
         print(f"refused: {why}", file=sys.stderr)
         return 2
@@ -175,9 +150,8 @@ def mark(held: dict, verb: str, rest: list[str], retry: str | None) -> int:
         raise ValueError(f"{verb} is not given its words; goal.py --help shows its form")
     if not opts.get("--seq", "1").isdecimal():
         raise ValueError(f"--seq {opts['--seq']!r} is not a number")
-    # A goal made with criteria has no event to follow, and takes its owner's word that ends it.
-    goal = _standing(held["token"], left[0], undated=verb in ("done", "drop"))
-    body = {"seq": int(opts["--seq"]) if "--seq" in opts else (goal.get("standing") or {}).get("seq", 0), "kind": MARKS[verb], "said": opts.get("--said")}
+    goal = _standing(held["token"], left[0])
+    body = {"seq": int(opts["--seq"]) if "--seq" in opts else goal["standing"]["seq"], "kind": MARKS[verb], "said": opts.get("--said")}
     if verb == "day":
         body |= {"day": left[1], "zone": opts.get("--zone") or goal["standing"]["zone"]}
     elif verb == "start":
@@ -189,8 +163,8 @@ def mark(held: dict, verb: str, rest: list[str], retry: str | None) -> int:
     return _send(held, f"/goals/{goal['id']}/marks", {k: v for k, v in body.items() if v or k == "seq"}, retry)
 
 
-def _standing(token: str, named: str, undated: bool = False) -> dict:
-    """The one goal an id or the start of one names, with where it stands. Only `undated` takes one with no day."""
+def _standing(token: str, named: str) -> dict:
+    """The one goal an id or the start of one names, with where it stands."""
     import session_routes
     found, after = [], None
     while True:
@@ -201,8 +175,6 @@ def _standing(token: str, named: str, undated: bool = False) -> dict:
             break
     if len(found) != 1:
         raise ValueError(f"{len(found) or 'no'} goal{'s' if len(found) > 1 else ''} here start{'' if len(found) > 1 else 's'} with {named}")
-    if not found[0].get("standing") and not undated:
-        raise ValueError(f"goal {found[0]['id']} was made with criteria and has no agreed day: it takes only done or drop")
     return found[0]
 
 
@@ -262,211 +234,6 @@ def stands(answer: dict) -> str:
         lines.append("  these may belong too; add one with: card.py --lease link <card> part-of <goal> <why>")
         lines += [f"    {a['card']} {a['name']}" for a in answer["alike"]]
     return "\n".join(lines)
-
-
-def _json_file(path: str, what: str):
-    try:
-        return json.loads(Path(path).read_text())
-    except (OSError, ValueError) as why:
-        raise ValueError(f"{what} {path} is not a readable JSON file ({why})") from None
-
-
-def _evidence(cited: list[str]) -> list[dict]:
-    out = []
-    for item in cited:
-        if item.startswith("card:") and re.fullmatch(r"[0-9a-f]{1,24}", item[5:]):
-            out.append({"card": item[5:]})
-        elif m := PULL.match(item):
-            out.append({"pull": {"repo": m[1], "n": int(m[2])}})
-        else:
-            raise ValueError(f"evidence {item!r} is neither card:<id or a prefix of one> nor pull:<owner>/<name>#<n>")
-    return out
-
-
-def _read(token: str, goal: str) -> dict:
-    import session_routes
-    return session_routes.get(f"/goals/{goal}/reading", token)
-
-
-def _inputs(reading: dict) -> dict:
-    """What the plan's input digest covers, as the reading shows it: each card's state, conclusion and
-    waits, and the goal's judgments. Shown, never compared for relevance: the digest decides that."""
-    cards = {}
-    for card in reading.get("cards") or []:
-        waits = sorted(str(link.get("on")) for link in card.get("links") or []
-                       if link.get("kind") == "requires" and not link.get("ended"))
-        cards[card["id"]] = {"name": card.get("name", ""), "state": card.get("state"),
-                             "concluded": bool(card.get("conclusion")), "waits": waits}
-    return {"cards": cards, "judgments": sorted(j["id"] for j in reading["goal"].get("judgments") or [])}
-
-
-def _fences(reading: dict) -> dict:
-    goal = reading["goal"]
-    return {"goal_revision": goal["current"]["revision"],
-            "plan_revision": max((p["revision"] for p in goal.get("plans") or []), default=0),
-            "plan_inputs": goal.get("plan_inputs")}
-
-
-def prepare(held: dict, kind: str, goal: str, rest: list[str]) -> int:
-    import session_routes
-    # A goal's steward plans its own goal, which Go judges at submit (doc 198 §3); judging stays the seat's.
-    if kind != "plan":
-        session_routes.seat_generation(held["session"], held["token"])
-    reading = _read(held["token"], goal)
-    fences = _fences(reading)
-    shown: list[str] = [f"goal {goal}: {reading['goal']['current'].get('title', '')}",
-                        f"  goal revision {fences['goal_revision']}"]
-    if kind == "plan":
-        opts, left = _options(rest, ("--policy", "--decision"))
-        if left or "--policy" not in opts or "--decision" not in opts:
-            raise ValueError("prepare plan takes <goal> --policy <unit> --decision <file>")
-        decision = _json_file(opts["--decision"], "the decision")
-        if not isinstance(decision, dict) or set(decision) - {"purpose", "cutoff", "selections", "associations"}:
-            raise ValueError("the decision holds only purpose, cutoff, selections and associations")
-        unit = session_routes.get(f"/knowledge/units/{opts['--policy']}", held["token"])
-        if not unit.get("blob"):
-            raise ValueError(f"the policy {opts['--policy']} has no blob yet: its knowledge is not synced")
-        path = f"/goals/{goal}/plans"
-        body = {"expected_goal_revision": fences["goal_revision"], "expected_plan_revision": fences["plan_revision"],
-                "policy": opts["--policy"], "expected_policy_revision": unit["blob"],
-                "expected_input_digest": fences["plan_inputs"], **decision}
-        shown += [f"  plan revision {fences['plan_revision']} (this plan is the next)",
-                  f"  policy {opts['--policy']} at blob {unit['blob']}",
-                  f"  inputs {fences['plan_inputs']}",
-                  f"plan: {decision.get('purpose', '')}",
-                  *(f"  {s.get('role')}: {s.get('card') or s.get('issue')} {s.get('statement', '')}"
-                    for s in decision.get("selections") or []),
-                  *(f"  {a.get('change')} {a.get('card')} under criterion {a.get('criterion')}"
-                    for a in decision.get("associations") or [])]
-    elif kind == "judge":
-        opts, left = _options(rest, (), ("--evidence",))
-        if len(left) < 4 or left[2] != "because":
-            raise ValueError("prepare judge takes <goal> <criterion>|goal <verdict> [--evidence …]... because <why>")
-        target, verdict, why = left[0], left[1], " ".join(left[3:])
-        body = {"expected_revision": fences["goal_revision"], "verdict": verdict, "rationale": why,
-                "evidence": _evidence(opts["--evidence"])}
-        if target == "goal":
-            path = f"/goals/{goal}/judgments"
-            considered = [c["judgment"]["id"] for c in reading.get("criteria") or [] if c.get("judgment")]
-            body = {"expected_revision": body["expected_revision"], "criterion_judgments": considered, **body}
-            shown += [f"  over the criterion judgments now effective: {', '.join(considered) or 'none'}"]
-        else:
-            path = f"/goals/{goal}/criteria/{target}/judgments"
-            named = {c["id"]: c for c in reading.get("criteria") or []}
-            if target not in named:
-                raise ValueError(f"criterion {target} is not in the goal's current revision")
-            shown += [f"  criterion {target}: {named[target].get('statement', '')}"]
-        shown += [f"judge: {verdict}, because {why}",
-                  *(f"  evidence {json.dumps(e, sort_keys=True)}" for e in body["evidence"])]
-    elif kind == "import":
-        opts, left = _options(rest, ("--source", "--revision", "--rows"))
-        if left or len(opts) != 3:
-            raise ValueError("prepare import takes <goal> --source <source> --revision <revision> --rows <file>")
-        rows = _json_file(opts["--rows"], "the rows")
-        if not isinstance(rows, list):
-            raise ValueError("the rows file holds a JSON list of rows")
-        path = f"/goals/{goal}/imports"
-        body = {"expected_goal_revision": fences["goal_revision"], "source": opts["--source"],
-                "revision": opts["--revision"], "rows": rows}
-        mapped = sum(1 for r in rows if isinstance(r, dict) and r.get("criteria"))
-        shown += [f"import: {opts['--source']} at {opts['--revision']}, {len(rows)} rows, {mapped} mapped to criteria"]
-    else:
-        raise ValueError(f"prepare takes plan, judge or import, not {kind!r}")
-    key = door.occurrence()
-    prepared = {"path": path, "body": body, "key": key, "goal": goal, "read": _inputs(reading), "fences": fences}
-    target = _prepared_dir(held) / f"{key}.json"
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(json.dumps(prepared, indent=2, sort_keys=True) + "\n")
-    print("\n".join(shown))
-    print(f"prepared: {target}")
-    return 0
-
-
-def _prepared_dir(held: dict) -> Path:
-    return Path(held["ws"]) / ".claude" / "goal-commands"
-
-
-def submit(held: dict, file: Path) -> int:
-    import lease as lease_mod
-    import refusal
-    import session_routes
-    try:
-        prepared = json.loads(file.read_text())
-        path, body, key, goal = prepared["path"], prepared["body"], prepared["key"], prepared["goal"]
-    except (OSError, ValueError, KeyError, TypeError) as why:
-        raise ValueError(f"{file} is not a prepared goal command ({why})") from None
-    send = lambda _: session_routes.write(path, body, session_routes._own_key("seat.goal", held["session"], key),
-                                          session_routes.SESSION_CARRIER, held["token"])
-    if not path.endswith("/plans"):
-        session_routes.seat_generation(held["session"], held["token"])
-    print(f"command id {key}", file=sys.stderr)
-    try:
-        answer = session_routes.seat_or_steward(held["session"], held["token"], send) if path.endswith("/plans") else send(0)
-    except session_routes.Unsent as e:
-        print(refusal.retry(str(e)))
-        print(f"the answer was lost: submit {file} again, which sends the same body under the same key", file=sys.stderr)
-        return 1
-    except session_routes.Refused as e:
-        if not session_routes.settled(e):
-            print(refusal.retry(str(e)))
-            print(f"the answer was not decided: submit {file} again, which sends the same body under the same key",
-                  file=sys.stderr)
-            return 1
-        if e.code in lease_mod.SEAT_LOST:
-            # The seat moved between this client's check and Go's: the decision is sound, so the file stays.
-            print(f"refused: this session no longer holds the seat ({e.code}); {file} is kept for the holder to submit")
-            return 1
-        if (said := session_routes.unrepairable(e, held["session"])) is not None:
-            print(said)
-            return 1
-        file.unlink(missing_ok=True)
-        if e.code in STALE:
-            print(f"refused: {e.code}: the goal moved since this command was prepared")
-            print("\n".join(_moved(held["token"], prepared)))
-            print("prepare again once you have reconsidered")
-        else:
-            print(f"refused: {e}")
-            print("correct the decision, then prepare it again")
-        return 1
-    file.unlink(missing_ok=True)
-    replayed = " (answered from the first submit)" if answer.get("replayed") else ""
-    print(f"written: {path.removeprefix(f'/goals/{goal}/')} of goal {goal} at position {answer.get('position')}{replayed}")
-    return 0
-
-
-def _moved(token: str, prepared: dict) -> list[str]:
-    """What moved between the prepared read and now: each fence, then each card and judgment the
-    plan's inputs cover."""
-    import session_routes
-    try:
-        reading = _read(token, prepared["goal"])
-    except (session_routes.Refused, session_routes.Unsent) as why:
-        return [f"  the goal could not be read again ({why})"]
-    then_f, now_f = prepared["fences"], _fences(reading)
-    lines = [f"  {name.replace('_', ' ')}: {then_f[name]} then, {now_f[name]} now"
-             for name in ("goal_revision", "plan_revision", "plan_inputs") if then_f.get(name) != now_f.get(name)]
-    if prepared["body"].get("policy"):
-        try:
-            blob = session_routes.get(f"/knowledge/units/{prepared['body']['policy']}", token).get("blob")
-        except (session_routes.Refused, session_routes.Unsent):
-            blob = None
-        if blob != prepared["body"]["expected_policy_revision"]:
-            lines.append(f"  policy blob: {prepared['body']['expected_policy_revision']} then, {blob} now")
-    then_i, now_i = prepared["read"], _inputs(reading)
-    for card in sorted(set(then_i["cards"]) | set(now_i["cards"])):
-        a, b = then_i["cards"].get(card), now_i["cards"].get(card)
-        if a != b:
-            name = (b or a)["name"]
-            lines.append(f"  card {card} {name}: {_card(a)} then, {_card(b)} now")
-    for judgment in sorted(set(now_i["judgments"]) - set(then_i["judgments"])):
-        lines.append(f"  judgment {judgment} was recorded")
-    return lines or ["  nothing the reading shows moved; read the refusal's own check"]
-
-
-def _card(c: dict | None) -> str:
-    if c is None:
-        return "not part of the goal"
-    return f"{c['state']}{', concluded' if c['concluded'] else ''}" + (f", waiting on {', '.join(c['waits'])}" if c["waits"] else "")
 
 
 if __name__ == "__main__":

@@ -608,11 +608,13 @@ def install(e, folder: Path, asked: Asked) -> int:
     chart = next((p for p in picks if lanes_from and lanes_from.lower() in p.names), None)
     source = e.tracks_source(chart.path, chart.fact.slug) if chart else e.DEFAULT_TRACKS
     missing = chart is not None and not (chart.path / source).exists()
+    readiness = e.wait_for_readiness(door, e._origin(door))
     print(json.dumps({"workspace": authority, "door": door, "port": port, "root": str(folder),
                       "repositories": [p.fact.slug for p in picks],
                       "waiting": [slug for s in now.values() for slug in (*s.open, *s.pending, *s.told)],
                       "charter": str(chart.path) if chart else None,
-                      "tracks": source, "tracks_missing": missing, "tracks_asked": asked.tracks}))
+                      "tracks": source, "tracks_missing": missing, "tracks_asked": asked.tracks,
+                      "readiness": readiness}))
     return 0
 
 

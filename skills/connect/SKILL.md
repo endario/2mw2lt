@@ -543,7 +543,7 @@ Before compacting, handover or exit, put the work on its branch/issue and write 
 links; `/2mw2lt:checkpoint` gives the full template. Hand it to the platform, which keeps it and
 hands its text to whoever the brain directs to take over; it answers `checkpointed: <checkpoint id>`.
 A handover that hands a card over names it — `--card <its wire id>` — for that is what a launch
-onto the card takes it over by (#9295):
+onto the card takes it over by (#9295), handing your text to the session it starts:
 
 ```bash
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/checkpoint.py" <session> handover --text-file <note-file> [--card <wire id>]

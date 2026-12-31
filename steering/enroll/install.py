@@ -69,6 +69,7 @@ python_floor.require()
 import asyncio
 import base64
 import contextlib
+import contextvars
 import dataclasses
 import getpass
 import hashlib
@@ -77,6 +78,7 @@ import json
 import os
 import platform
 import pwd
+import queue
 import re
 import shutil
 import signal
@@ -233,7 +235,8 @@ def ask(method: str, url: str, body: dict | None = None, token: str | None = Non
             raise Unanswered(str(code), _retry_after(e.headers), limited=True, status=503) from None
         if e.code in TRANSIENT and (code in PASSING or not (isinstance(got, dict) and (got.get("error") or code))):
             detail = got.get("detail") if isinstance(got, dict) else None
-            raise Unanswered(f"{code or e.code}{f': {detail}' if detail else ''}", _retry_after(e.headers),
+            named = code or got.get("refused") if isinstance(got, dict) else None
+            raise Unanswered(f"{named or e.code}{f': {detail}' if detail else ''}", _retry_after(e.headers),
                              status=e.code) from None
         return e.code, got if isinstance(got, dict) else {}
     except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException) as e:
@@ -1411,6 +1414,126 @@ def authorities(door: str) -> dict | None:
     return got
 
 
+READY_POLL = 5.0
+READY_WAIT = 120.0  # how long the end of the install waits, in all, for what this machine can start
+READY_ASK = 20.0  # how long one request of that wait may take
+WORKER = "a worker (a coding agent 2mw2lt runs for you)"
+SETTLED = 30.0  # how long an answer that something is in the way stands before it is said
+
+
+def within(seconds: float, fn):
+    """`fn`'s answer, or `Unanswered` once `seconds` have passed. A socket's timeout bounds neither a name's lookup
+    nor an answer that trickles in, so `fn` runs on a thread this leaves behind; a credential it was renewing is
+    recovered under its pending key by the next renewal."""
+    done: queue.SimpleQueue = queue.SimpleQueue()
+    context = contextvars.copy_context()
+
+    def run() -> None:
+        try:
+            done.put((context.run(fn), None))
+        except BaseException as e:  # raised again below, on the thread that asked
+            done.put((None, e))
+    threading.Thread(target=run, daemon=True).start()
+    try:
+        got, failed = done.get(timeout=max(seconds, 0.0))
+    except queue.Empty:
+        raise Unanswered("timeout") from None
+    if failed is not None:
+        raise failed
+    return got
+
+
+def is_reading(answer: dict) -> bool:
+    """Whether the door's answer is a reading this install can say (protocol.MachineReadiness)."""
+    def blocks(got: object) -> bool:
+        return isinstance(got, list) and all(
+            isinstance(b, dict) and isinstance(b.get("said"), str) and b["said"]
+            and isinstance(b.get("fix", ""), str) and isinstance(b.get("lifts", ""), str) for b in got)
+    worker = answer.get("worker")
+    return (isinstance(answer.get("host"), str) and blocks(answer.get("reviews_off")) and isinstance(worker, dict)
+            and worker.get("state") in ("ready", "blocked", "unknown") and blocks(worker.get("blocks"))
+            and (worker["state"] == "blocked") == bool(worker["blocks"]) and isinstance(worker.get("why", ""), str))
+
+
+def ask_readiness(door: str, seconds: float) -> tuple[dict | None, str, float | None]:
+    """The door's reading of this machine; else None, why there is none, and how long to pause before asking again,
+    None where another answer is not to be expected."""
+    try:
+        status, answer = within(seconds, lambda: ask("GET", f"{door}/steering/readiness", timeout=seconds))
+    except Unanswered as e:
+        if not e.status:
+            return None, f"2mw2lt did not answer ({e})", 0.0
+        said = str(e) if str(e).startswith(str(e.status)) else f"{e.status} ({e})"
+        return None, f"2mw2lt answered {said}", e.after or 0.0
+    except (Stop, Exception) as e:  # nothing here ends an install that is otherwise done
+        return None, f"2mw2lt could not be asked: {e or type(e).__name__}", None
+    if status == 404:
+        return None, "2mw2lt gave no answer about it (404)", None
+    if status != 200:
+        named = answer.get("refused") or answer.get("code") or answer.get("error")
+        said = " ".join(str(answer[k]) for k in ("title", "detail") if answer.get(k))
+        return None, f"2mw2lt refused to say ({status}{f', {named}' if named else ''})" + (f": {said}" if said else ""), None
+    if not is_reading(answer):
+        return None, "2mw2lt's answer is not one this version of the install can read", None
+    return answer, "", 0.0
+
+
+def wait_for_readiness(door: str, console: str) -> dict:
+    """Whether a worker can start on this machine, as the door last answered within `READY_WAIT`, said line by line.
+    The machine's accounts arrive after its first report, so what is in the way is said once it has stood unchanged, and
+    a failure to read is said as itself, never as the answer before it. Nothing here ends the install."""
+    began = time.monotonic()
+    deadline, got, since, why, waiting = began + READY_WAIT, None, began, "2mw2lt did not answer (timeout)", False
+    say("installed", f"2mw2lt is installed here. Your desk, this workspace's page in 2mw2lt: {door}")
+    while (left := deadline - time.monotonic()) > 0:
+        answer, why, pause = ask_readiness(door, min(READY_ASK, left))
+        now = time.monotonic()
+        if answer != got:
+            got, since = answer, now
+        if got is None and pause is None:
+            break
+        state = got["worker"]["state"] if got else ""
+        if state == "ready" or state == "blocked" and now - since >= SETTLED:
+            return say_readiness(got, door, console)
+        if not waiting:
+            say("", "checking whether it can start work on this machine, two minutes at most…")
+            waiting = True
+        sleep(max(0.0, min(max(READY_POLL, pause or 0.0), deadline - now)))
+    if got is None:
+        got = {"host": "", "worker": {"state": "unknown", "blocks": [], "why": why}, "reviews_off": []}
+    elif got["worker"]["state"] == "blocked":
+        got = {**got, "worker": {"state": "unknown", "blocks": [], "why": "what this machine tells 2mw2lt was still changing"}}
+    return say_readiness(got, door, console)
+
+
+def say_readiness(got: dict, door: str, console: str) -> dict:
+    """The reading in lines, what is in the way and what to do about it, and the reading with each block's link."""
+    worker = got["worker"]
+    if worker["state"] == "ready":
+        say("ready", f"{WORKER} can start on this machine now")
+    elif worker["state"] == "unknown":
+        say("not known", f"whether {WORKER} can start on this machine: {worker.get('why') or '2mw2lt gave no reason'}")
+        say("", f"the install itself is done; your desk shows the answer once there is one: {door}")
+    ways: set[str] = set()
+
+    def tell(blocks: list, head: str, first: str, then: str, rest: str) -> None:
+        for i, block in enumerate(blocks):
+            link = {"machine-owner": f"{console}/settings/machine/{got.get('host')}", "account": door}.get(block.get("lifts"))
+            if link:
+                block["link"] = link
+            say(head, (then if i else first) + block["said"] + rest)
+            way = f"{block.get('fix') or ''}{f': {link}' if link else ''}".removeprefix(": ")
+            if way and way not in ways:
+                ways.add(way)
+                say("", way)
+    tell(worker["blocks"], "not ready", f"{WORKER} cannot start on this machine yet: ", "and also: ", "")
+    if worker["blocks"]:
+        say("", f"after that, your desk shows whether anything is still in the way: {door}")
+    # What its owner keeps from reviews here is a choice of theirs, and another machine may judge them.
+    tell(got["reviews_off"], "kept off", "", "", "; workers run without them")
+    return got
+
+
 def serves(view: dict) -> str | None:
     """The repository the door's workspace serves, as its authorities view names it."""
     rows = view.get("authorities")
@@ -2578,8 +2701,9 @@ def install(root: Path | None, team: str | None = None,
     # Lanes are drafted only when asked for (doc 174, the owner's ruling of 2026-12-13); a repository
     # that holds a tracks document keeps it either way, and the board reads it as it always did.
     say("tracks", (f"missing {source}" if missing else f"{source}") + ("" if tracks else "; not asked for, so none drafted"))
+    readiness = wait_for_readiness(door, _origin(door))
     print(json.dumps({"workspace": authority, "door": door, "port": port, "tracks": source,
-                      "tracks_missing": missing, "tracks_asked": tracks}))
+                      "tracks_missing": missing, "tracks_asked": tracks, "readiness": readiness}))
     return 0
 
 

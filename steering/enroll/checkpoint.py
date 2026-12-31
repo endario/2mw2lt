@@ -236,7 +236,8 @@ def _read(session: str, token: str, which: str) -> int:
         print(f"pointer: {got.get('note')}")
         return 0
     else:
-        print("not shown: only its own session, the seat and a member read a checkpoint's text")
+        print("not shown: a checkpoint's text is read by its own session, the seat, a member, and the "
+              "executor of the card it handed over")
     return 1
 
 

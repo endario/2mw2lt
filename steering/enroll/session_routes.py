@@ -101,6 +101,14 @@ def unrepairable(e: Refused, session: str = "") -> str | None:
     return outdated(e)
 
 
+def gateway_down(status: int, paced: str, problem: dict) -> bool:
+    """Whether an answer is the wire's, to be sent again: a gateway's, and never Go's own 503, one
+    that paces the request (`paced`, its Retry-After) or says a state that stands (remedy `none`)."""
+    if status == 503 and (paced or _remedy(problem) == "none"):
+        return False
+    return status in GATEWAY_DOWN
+
+
 def _remedy(problem: dict) -> str:
     got = problem.get("remedy")
     return got if isinstance(got, str) else ""
@@ -205,7 +213,7 @@ def post(path: str, body: dict, key: str, carrier: str, token: str, timeout: flo
             paced = (e.headers.get("Retry-After") or "").strip() if e.headers else ""
             pause = _retry_after(e) if e.code in (429, 503) and paced else None
             if pause is None:
-                if e.code in GATEWAY_DOWN and not (e.code == 503 and paced) \
+                if gateway_down(e.code, paced, problem) \
                         and (wait := again(f"the gateway answered {e.code}")) is not None:
                     sleep(wait)
                     continue
@@ -1001,7 +1009,7 @@ def get(path: str, token: str, timeout: float = 10.0, raw: bool = False, keep_st
             paced = (e.headers.get("Retry-After") or "").strip() if e.headers else ""
             pause = _retry_after(e) if e.code in (429, 503) and paced else None
             if pause is None:
-                if e.code in GATEWAY_DOWN and not (e.code == 503 and paced) \
+                if gateway_down(e.code, paced, problem) \
                         and (wait := again(f"the gateway answered {e.code}")) is not None:
                     sleep(wait)
                     continue

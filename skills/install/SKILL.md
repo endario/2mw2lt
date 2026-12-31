@@ -92,7 +92,10 @@ the grant, with no second sign-in. A `github` line saying the engine passed a lo
 the workspace's account, means `gh` could not read that token in this session; tell the person
 that line: the account stands, and the Mac's screen offers the login.
 
-Its last line is a JSON object: `{workspace, door, port, tracks, tracks_missing, tracks_asked}`.
+Its last line is a JSON object: `{workspace, door, port, tracks, tracks_missing, tracks_asked, readiness}`.
+`readiness` is whether a worker can start on this machine, said above it as `ready`, `not ready` or `not known`, with
+`kept off` for the reviews its owner keeps off. Give the person those lines and the ones under them as they stand, each with
+its link, and add nothing about what will run here.
 `tracks_asked` says whether `--tracks` was passed. A folder's also has `root`, `repositories`, `waiting`
 (those the App does not read yet) and `charter`, the checkout its lanes are read from.
 
