@@ -241,11 +241,30 @@ async function connected($: EngineInterface): Promise<number> {
 
 // Start the hold for a connect, and only then spend its record: a lookup that failed leaves it
 // for the next command or refresh.
-async function startConnected($: EngineInterface, at: number) {
+async function startConnected($: EngineInterface, at: number, yields = false) {
   const session = await sessionOf($)
   if (!session) return
   if (at) connectedAt = Math.max(connectedAt, at)
-  await start($, session)
+  await start($, session, yields)
+}
+
+// Write the claim and keep it fresh from here on. Nothing where the project is no workspace: no
+// path is named, and asking again every minute would only fail again. An install makes it one while
+// the session runs, so each command of the session asks again until it is (#15587): a hold started
+// with no refresh let its claim go stale, and the session was asked for a second one. Answers
+// whether this call is the one that began it.
+async function goLive($: EngineInterface): Promise<boolean> {
+  if (refresh || !(await claim($, true)) || refresh) return false
+  refresh = $.clock.every(REFRESH_MS, () => {
+    void claim($, true).then(async () => {
+      const at = await connected($)
+      if (at) await startConnected($, at)
+      // A frame still unread a minute on may be one the model asked for and this plugin never saw.
+      if (((await $.state.get(PENDING)).value ?? []).length) await checkBypass($)
+    }).catch(() => undefined)
+  })
+  connectedAt = Math.max(connectedAt, await connected($))   // a record from before this asks for no second
+  return true
 }
 
 // What the summariser keeps: rebrief.py's line, or the session alone when it gives none.
@@ -1764,13 +1783,13 @@ async function holdChild($: EngineInterface, ps: string, session: string, gen: n
   return { code: (await held.result).code, woke: arm.woke, said, refused: arm.refused, session: admitted }
 }
 
-async function holdLoop($: EngineInterface, session: string, gen: number) {
+async function holdLoop($: EngineInterface, session: string, gen: number, yields: boolean) {
   const ps = await $.session.id()
   let wait = 1000
   let retry = false
   let attempt = 0
   let named = session
-  const yielding: Yielding = { on: false }
+  const yielding: Yielding = { on: yields }
   while (gen === generation) {
     const began = await $.clock.now()
     let code: number | null = null
@@ -1832,7 +1851,7 @@ async function holdLoop($: EngineInterface, session: string, gen: number) {
   }
 }
 
-async function start($: EngineInterface, session: string) {
+async function start($: EngineInterface, session: string, yields = false) {
   void letGo($, holdName, stop())
   const gen = generation
   if (!bypassed) hold = { state: 'starting' }
@@ -1843,7 +1862,7 @@ async function start($: EngineInterface, session: string) {
   await setSession($, session)
   askSeat($, true)
   framesBaseline = await framesNow($)
-  if (!bypassed) void holdLoop($, session, gen).catch(err => debug($, `2mw2lt: the hold loop ended: ${String(err)}`))
+  if (!bypassed) void holdLoop($, session, gen, yields).catch(err => debug($, `2mw2lt: the hold loop ended: ${String(err)}`))
   const workspace = workspaceOf()
   if (workspace) follow($, workspace, session)
 }
@@ -2001,19 +2020,8 @@ export const register: Register = on => {
     root = await $.session.root()
     version = await moduleVersion($)
     refresh?.cancel()
-    // The root is fixed for the session: where no claim path is named (a project that is no
-    // workspace), asking again every minute would only fail again.
-    if (await claim($, true)) {
-      connectedAt = Math.max(connectedAt, await connected($))   // a record from before this start asks for no second
-      refresh = $.clock.every(REFRESH_MS, () => {
-        void claim($, true).then(async () => {
-          const at = await connected($)
-          if (at) await startConnected($, at)
-          // A frame still unread a minute on may be one the model asked for and this plugin never saw.
-          if (((await $.state.get(PENDING)).value ?? []).length) await checkBypass($)
-        }).catch(() => undefined)
-      })
-    }
+    refresh = undefined
+    await goLive($)
     await $.tool.register({ name: 'frames', ...FRAMES_TOOL })
     await $.tool.register({ name: 'checkpoint', ...CHECKPOINT_TOOL })
     for (const name of Object.keys(SEAT_TOOLS)) {
@@ -2296,8 +2304,10 @@ export const register: Register = on => {
   })
 
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
-    const result = await next(e)
     const { agentId } = e as unknown as { agentId?: string }
+    // Before connect runs, so it finds the claim and tells the session to arm no hold.
+    if (root && agentId === undefined && invokes(e.command, 'connect')) await goLive($).catch(() => undefined)
+    const result = await next(e)
     const moved = result.deny === undefined && !result.isError ? result.result : undefined
     const aborted = agentId === undefined && moved?.backgroundedByTurnAbort === true
     if (aborted && moved?.backgroundTaskId) stopping?.moved.push(moved.backgroundTaskId)
@@ -2306,9 +2316,12 @@ export const register: Register = on => {
     // whose throw hid the task from every hook and the model (#4823). A subagent's command
     // is its own, never the session's: only the parent's loop moves its hold (#5688).
     if (!root || agentId !== undefined || result.deny !== undefined || result.isError || aborted) return result
-    const at = await connected($)
-    if (at || invokes(e.command, 'connect')) {
-      await startConnected($, at)
+    const began = await goLive($).catch(() => false)
+    const at = refresh ? await connected($) : 0
+    if (at || (began && !hold) || invokes(e.command, 'connect')) {
+      // A connect from before the claim stood told the session to arm a hold: one it armed is let
+      // end before this one is admitted.
+      await startConnected($, at, began)
     } else if (invokes(e.command, 'promote', 'steering') || ((invokes(e.command, 'door') || invokes(e.command, 'lease')) && /\/steering\/brain\/(attach|detach)\b/.test(e.command))) {
       // Taking the seat, handing it on or handing it back: no frame tells the session that left it.
       askSeat($, true)

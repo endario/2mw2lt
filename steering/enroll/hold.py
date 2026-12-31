@@ -992,6 +992,11 @@ def main(argv: list[str]) -> int:
             ws = required_workspace_root(project)
             pid = pid or (plugin_pid(h, psession) if plugin else None)
             session, token, rid, psession = who(ws, h, psession, pid, session)
+            # One carrier per session: a hold armed by hand revokes the plugin's, which then waits
+            # for it to end (#15587). The claim says which plugin carries one, whatever the harness.
+            if not plugin and "--service" not in args and holder.holds(ws, psession):
+                state = holder.describe(ws, psession) or "The 2mw2lt plugin carries this session's stream."
+                raise Refused(f"refused: {state}" + ("" if "Arm no hold" in state else " Arm no hold yourself."))
             if plugin and not holder.fresh(ws, psession):
                 raise Refused(f"refused: no fresh holder claim for {psession}; "
                               f"the plugin's module starts this hold")

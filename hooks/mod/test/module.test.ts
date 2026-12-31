@@ -1112,6 +1112,52 @@ test('a connect record from before the session started asks for no second start'
   expect(w.spawns.length).toBe(1)
 })
 
+// Measured 2026-12-31 (#15587): a session installed its folder, connected and took the seat in one
+// process. Its claim was written once and never refreshed, so the Stop hook asked it for a second hold.
+test('a session that installs its workspace, connects and takes the seat keeps one claim fresh', async ($, on) => {
+  const w = world(on, { enrolled: false, rounds: [{ lines: ['{"kind":"held","hold":"h1","wakes":false}\n'], code: 0, hold: never }] })
+  w.claimFails = true                                   // the folder is no workspace yet
+  await begin($)
+  await w.clock.settle()
+  expect(w.writes).toEqual([])
+  w.claimFails = false                                  // the install, run in the background, made it one
+  let claimedAtConnect = 0
+  const answered = w.bash
+  Object.defineProperty(w, 'bash', { get: () => {
+    claimedAtConnect = w.writes.filter(at => at.path === CLAIM_PATH).length
+    w.enrolled = true
+    w.connected = '1791854530.9'
+    return answered
+  } })
+  await $.tool.call({ tool: 'Bash', command: 'python3 /p/steering/enroll/connect.py --current' } as never)
+  await w.clock.settle()
+  expect(claimedAtConnect).toBe(1)                      // so connect finds the claim, and says to arm no hold
+  expect(w.spawns.length).toBe(1)
+  await $.tool.call({ tool: 'Bash', command: 'python3 /p/steering/promote.py' } as never)
+  for (let i = 0; i < 10; i++) {
+    await w.clock.advance(60_000)
+    await w.clock.settle()
+    const last = JSON.parse(w.writes.filter(at => at.path === CLAIM_PATH).at(-1)!.text)
+    expect(last.at).toBe((1_000_000 + (i + 1) * 60_000) / 1000)
+    expect(last.hold.state).toBe('holding')
+  }
+  expect(w.spawns.length).toBe(1)
+})
+
+test('a connect run in the command that installs starts the hold, and yields to one the session armed', async ($, on) => {
+  const w = world(on, { enrolled: false, agent: true, holdRoute: true, holdPolls: [admitted()] })
+  w.claimFails = true
+  await begin($)
+  await w.clock.settle()
+  const answered = w.bash
+  Object.defineProperty(w, 'bash', { get: () => { w.claimFails = false; w.enrolled = true; return answered } })
+  await $.tool.call({ tool: 'Bash', command: 'sh setup.sh' } as never)
+  await w.clock.settle()
+  const polls = framesFetches(w).filter(f => f.method !== 'DELETE')
+  expect(polls.map(f => f.headers['X-Steering-Hold-Yield'] ?? '')).toEqual(['1', ''])
+  expect(lastHold(w).state).toBe('holding')
+})
+
 test('a project with no workspace is not asked for a claim path every minute', async ($, on) => {
   const w = world(on, { enrolled: false })
   w.claimFails = true
