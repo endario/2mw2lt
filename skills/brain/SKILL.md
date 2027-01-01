@@ -343,10 +343,17 @@ hear first — see [Read the blocked-on line, the ledger and escalations](#read-
   (`signals.machine_disk_low.*`), told again as the free share halves past that, and each day it
   stays low. It names what is free of what. Have it freed before builds there fail: a build cache
   is the usual cause.
-- **`machine-fseventsd-grown`**, a signal: a Mac's fseventsd holds more than a tenth of its memory
-  (`signals.machine_fseventsd_grown.*`), told again as it doubles, and each day it stays there. It
-  names the footprint, the Mac's memory and when the daemon started. Only an admin on that Mac can
-  clear it, with `sudo killall fseventsd`; ask the owner before it swaps.
+- **`machine-fseventsd-grown`**, a signal: a Mac's fseventsd holds 2 GiB or more by default
+  (`signals.machine_fseventsd_grown.footprint_gibibytes`), told again at each doubling of that size,
+  and each day it stays there. It names the footprint, the Mac's memory and when the daemon started. Only an admin on
+  that Mac can clear it, with `sudo killall fseventsd` at a quiet moment; ask the owner before it
+  swaps. Two minutes after the restart, have a Mac reached over a VPN checked there over IPv4: the
+  restart can cost it that route, and the act names the command that puts Tailscale's back.
+- **`machine-shared-memory-low`**, a signal: under a quarter of a Mac's System V shared memory segments
+  are free (`signals.machine_shared_memory_low.*`), told again as what is free halves, and each day it
+  stays low. It names how many are used of how many, and how many look left by a PostgreSQL
+  server now gone. That likeness is no proof: have a session on that Mac find what made each, and have one
+  removed only once it is known that nothing needs it.
 - **`machine-strays`**, a signal: processes still running in a workspace's checkout or worktrees
   after whatever started them exited, past an hour by default (`signals.machine_strays.*`). Previews,
   servers and monitors sessions left behind. It goes first to the session working in that worktree,
