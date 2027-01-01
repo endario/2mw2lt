@@ -209,8 +209,9 @@ there, and run `install.py lanes <charter>`. A null `charter` has no checkout in
 
 **Where one of the checkouts is installed already**, its workspace takes in the others, and the `workspace` line
 says so before the sign-in. Nothing of that workspace's is moved: its sessions, cards, rooms and history stay.
-Its brain goes on reading its own repository, and the report has no `charter`: draft no lanes. A folder
-that holds several installed checkouts is refused, naming them.
+What its brain can read is on the `brain` line, and the report has no `charter`: draft no lanes. A folder
+that holds several installed checkouts stops, naming each with its door: ask the person which one takes in the
+other repositories, and run it again with `--door <that one's>`. The rest keep the workspaces they have.
 
 ## 2. Draft the lanes, only when `tracks_asked` is true
 

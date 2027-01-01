@@ -719,6 +719,13 @@ again before acting: if it has moved, say what changed first, and ask again wher
 words. The words are theirs and start nothing by themselves; a delete still needs its own yes. Answer with
 `request`, always: the line shows them only an answer that names it.
 
+**A quote that ends `; on round …):` or `; on run …):` carries one of that line's choices**, which a late line offers to press. It
+proves no press, so it has the weight its `from:` line gives it and no more. Read `/now?since=$(date -u +%Y-%m-%dT00:00:00Z)` first, as below: naming a beginning has it built for you, where a plain `/now` may have been kept from before. Where that line no longer
+has that `say` in its `choices` with that `on`, do nothing and answer what changed. Where it has, do it without asking again, and answer
+with what you found or did:
+
+- **Find out why**: read the round or the run it names and say in plain words what holds it, and what you are doing about it, if anything.
+
 **"status?", in any words, is answered from what Now draws.** Read it and answer from that read, never from
 memory or an earlier answer:
 
@@ -927,6 +934,41 @@ firing text and a delivery id; it is answered (`timer_answer`) with that exact d
 named. `timer_cancel` ends one the same way. `timer_list` pages what stands; with `history` it
 also pages the settled timers after them. `timer_read` reads one timer, and `timer_history` (under
 `timer.py <session> history <id>`) pages what fired.
+
+## Read the week's lessons
+
+Once a week, read what the workspace's sessions learned and turn the little that recurs into checks or
+rules. The reminder is a repeating timer. On taking the seat, read every page of `timer.py <session> list`.
+Unless this very timer, with its target and its `cron` and no `until`, is there still to fire, lodge it with
+`--seat`:
+
+```json
+{"text": "Weekly lessons: read them as the brain skill's Read the week's lessons says.", "target": {"kind": "seat"}, "when": {"cron": "0 6 * * 1"}}
+```
+
+When it fires, hand the reading to a subagent and keep its conclusion:
+
+1. **Read two weeks, judge the new one.** From the timer's history take its last two answered firings. Read
+   from the older one's `fired_at`; what came after the newer one's is new. With only one, what came after it is
+   new, and you read from it or from four weeks back, whichever is earlier. With none, read from four weeks
+   back, and all of it is new:
+
+   ```bash
+   "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/rest.py" --lease '/lessons?since=<time>' --all
+   ```
+
+2. **Drop what is no longer true**: the code it names was fixed or is gone. Look in the code and its history.
+3. **Group lessons that one check would stop.** Keep a group that holds a new lesson and has two sources or
+   more, one of them a card. A card is one source however often it says a thing, and so is a session's lessons
+   that name no card.
+4. **Look for what already covers it**, by behaviour: in checks, skills, docs and agent instructions. Covered
+   before the lesson was written, the rule failed: propose a check. Covered since, drop the group.
+5. **Prefer a check that refuses the mistake to a rule.** A check is work: an issue, unless one stands.
+6. **Write at most three rules**, in one pull request that names their checkpoints: as lessons where the
+   repository keeps knowledge units, else in its agent instructions. It passes the gate like any other.
+
+Answer the firing `acted` naming the pull request and issues, or `considered`. A week that taught nothing
+gets that answer alone: no pull request, say, ask or bulletin line.
 
 ## Claim work before a branch exists
 

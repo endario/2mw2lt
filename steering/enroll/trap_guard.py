@@ -4,8 +4,8 @@
 A PreToolUse hook on the shell tool, for Claude Code, Codex and Devin alike, beside `delete_guard.py`; both
 read a command through `shell_words.py`. Each rule matches one shape at the command's own position
 and names where it is written: `pkill -f` by a pattern that names neither the worktree nor a
-temporary directory, starting `2mw2lt-follow`, an auto or admin merge of a pull request, and a merge
-sent through `gh api`. `credential_check.py` refuses a command that holds a credential or would print one.
+temporary directory, `git worktree remove` of the worktree the command starts in, starting `2mw2lt-follow`,
+an auto or admin merge of a pull request, and a merge sent through `gh api`. `credential_check.py` refuses a command that holds a credential or would print one.
 A command it cannot read, and its own failure, let the call through: these stop a reflex, they are
 not a control.
 
@@ -87,6 +87,9 @@ AUTO = ("refused: an auto-merge (the gate skill: \"Not --auto\"). Merge with `ga
 ADMIN = ("refused: an admin merge bypasses main's ruleset, which admits only a head holding "
          "2mw2lt/review. Merge with `gate.py <session> merge <n> --head <sha>`.")
 
+LEAVE = ("refused: this command starts inside the worktree it removes, and a harness that starts commands there "
+         "cannot start the next one once it is gone (the disconnect skill). Move the shell to the checkout root first, in a command of its "
+         "own, then `git -C <root> worktree remove <path>`. If this session was started in that worktree, leave it.")
 API = ("refused: a merge sent to GitHub's API goes around main's merge queue. Merge with "
        "`gate.py <session> merge <n> --head <sha>`.")
 # The whole route, so another that ends alike is not it; `$REPO` may stand for the owner and name.
@@ -220,6 +223,50 @@ def refusal(command: str, env: Known, ground: list[str], depth: int = 0) -> str 
     return None
 
 
+# A path written out: one word, plain or quoted whole, with nothing in it for the shell to fill in.
+_PATH = r"""(?!-)(?:[\w@%+:,./~-]+|'[^'\n]+'|"[^"$`\\\n]+")"""
+_REMOVAL = re.compile(rf"\s*(?:cd\s+(?P<cd>{_PATH})\s*(?P<then>&&|;|\n)\s*)?git(?:\s+-C\s+(?P<C>{_PATH}))?\s+worktree\s+remove"
+                      rf"(?:\s+(?:-f+|--force))*\s+(?P<path>{_PATH})(?:\s+(?:-f+|--force))*\s*(?:$|[;&|\n]|[12]?>)")
+
+
+def _written(path: str) -> str:
+    """The path that word is to the shell."""
+    return path[1:-1] if path[0] in "'\"" else os.path.expanduser(path)
+
+
+def stranded(command: str, start: str) -> str | None:
+    """LEAVE where `command` opens by removing the worktree `start`, where it starts, stands in, or None.
+
+    One shape is judged, `[cd <path> &&] git [-C <path>] worktree remove [--force] <path>` with each path written
+    out, a `;` or a new line as good as the `&&`, since only the shell knows where a longer script, a variable or a
+    nested command has got to. Anything else is let through: the rule stops the command that is written by habit,
+    and never another worktree's removal."""
+    m = _REMOVAL.match(command)
+    if not m:
+        return None
+    place = start
+    if m["cd"]:
+        place = os.path.normpath(os.path.join(start, _written(m["cd"])))   # `cd` takes `..` off the path as written
+        if not os.path.isdir(place):   # it fails: what `&&` holds never runs, and the rest runs where it was
+            if m["then"] == "&&":
+                return None
+            place = start
+    if m["C"]:
+        place = os.path.join(place, _written(m["C"]))
+    word = _written(m["path"])
+    try:
+        listed = _read(["git", "-C", place, "worktree", "list", "--porcelain", "-z"],
+                       "git worktree list", capture_output=True, text=True).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    trees = [line[9:] for line in listed.split("\0") if line.startswith("worktree ")]
+    # As git reads the word: the one worktree whose path ends in it, else the path it is. It removes no main one.
+    ends = [tree for tree in trees if ("/" + tree).endswith("/" + word)]
+    tree = os.path.realpath(ends[0] if len(ends) == 1 else os.path.join(place, word))
+    inside = os.path.commonpath([os.path.realpath(start), tree]) == tree
+    return LEAVE if inside and tree in map(os.path.realpath, trees[1:]) else None
+
+
 _top: dict[str | None, str | None] = {}
 
 
@@ -300,7 +347,11 @@ def verdict(payload: dict, env: dict | None = None) -> str | None:
             return why
     except Exception as e:   # the check's own failure lets the other rules judge; its words may quote the command
         print(f"trap_guard: the credential check did not run ({type(e).__name__})", file=sys.stderr)
+    # Devin's payload names no cwd; its project dir is the session's (documentation/steering/plans/9781-devin-harness/NOTES-c4.md).
+    start = payload.get("cwd") or (os.environ if env is None else env).get("DEVIN_PROJECT_DIR")
     for reading in readings(command):
+        if isinstance(start, str) and start and (why := stranded(reading, start)):
+            return why
         try:
             if why := refusal(reading, Known(os.environ if env is None else env), ground(payload.get("cwd"))):
                 if missed := _top_missed.get(payload.get("cwd")):

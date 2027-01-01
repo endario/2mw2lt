@@ -30,12 +30,36 @@ def around(e, folder: Path) -> tuple[str, Entry] | None:
     return next(((key, held) for key, held in e.registered() if held.around and machine_workspaces.same(held.around.folder, folder)), None)
 
 
-def _target(e, f, folder: Path, standing: list[tuple[str, Entry]]) -> tuple[str, Entry, Path]:
+def _opens(e, door: str, each: str) -> str:
+    """The workspace `door` opens on this machine's credential, or a stop that says why this machine cannot tell."""
+    view, why = e.authorities_or_why(door)
+    if (opens := e.opened(view) if view is not None else None) is None:
+        raise e.Stop(f"this machine cannot tell which workspace --door {door} opens: {why or 'it names no one workspace'}. Give --door as it is written here: {each}")
+    return opens
+
+
+def _chosen(e, f, folder: Path, standing: list[tuple[str, Entry]], door: str | None) -> tuple[str, Entry]:
+    """Of several, the one that took in this folder's before, or that `--door` names."""
+    if len(standing) == 1:
+        return standing[0]
+    if before := next((at for at in standing if at[1].around and machine_workspaces.same(at[1].around.folder, folder)), None):
+        return before
+    each = ", ".join(f"{f._shown(held.root)} ({held.door})" for _, held in standing)
+    if door is None:
+        raise e.Stop(f"{f._shown(folder)} holds {len(standing)} installed checkouts, each with a workspace of its own: {each}. Name the one that takes in "
+                     "the other repositories with --door; the rest stay as they are")
+    named = [at for at in standing if e.door_mod.authority(at[1].door) == e.door_mod.authority(door)]
+    if not named:
+        opens = _opens(e, door, each)
+        named = [at for at in standing if at[0] == opens]
+    if not named:
+        raise e.Stop(f"--door {door} is the door of none of the checkouts installed in {f._shown(folder)}: {each}")
+    return named[0]
+
+
+def _target(e, f, folder: Path, standing: list[tuple[str, Entry]], door: str | None) -> tuple[str, Entry, Path]:
     """The one workspace to grow, and its root as the walk names it."""
-    if len(standing) > 1:
-        raise e.Stop(f"{f._shown(folder)} holds {len(standing)} installed checkouts, {', '.join(f._shown(h.root) for _, h in standing)}, each with a "
-                     "workspace of its own, and joining them is not built: run install on a folder that holds one of them")
-    key, held = standing[0]
+    key, held = _chosen(e, f, folder, standing, door)
     if held.members is not None:
         raise e.Stop(f"{f._shown(folder)} holds {f._shown(held.root)}, itself a folder 2mw2lt serves: run install there")
     root = held.root.resolve()
@@ -47,27 +71,32 @@ def _target(e, f, folder: Path, standing: list[tuple[str, Entry]]) -> tuple[str,
 
 
 def install(e, f, folder: Path, standing: list[tuple[str, Entry]], asked) -> int:
-    key, held, root = _target(e, f, folder, standing)
+    key, held, root = _target(e, f, folder, standing, asked.door)
     for flag, named in (("--name", asked.name), ("--charter", asked.charter)):
         if named:
             raise e.Stop(f"{flag} is for a new workspace, and {f._shown(root)} has one: change it in Workspace settings on {held.door}")
     at_root = f"run install in {f._shown(root)} first, then here again"
     if (bound := checkout_binding.id_at(root)) != key:
         raise e.Stop(f"this machine serves {f._shown(root)} as workspace {key}, and its .claude/steering-workspace names {bound or 'none'}: {at_root}")
-    view = e.authorities(held.door)
+    view, why = e.authorities_or_why(held.door)
     if view is None:
-        raise e.Stop(f"{held.door}, the door of {f._shown(root)}'s workspace, did not say what this machine may reach there: {at_root}")
+        raise e.Stop(f"{held.door}, the door of {f._shown(root)}'s workspace, did not say what this machine may reach there ({why}): {at_root}")
     if (opened := e.opened(view)) != key:
         raise e.Stop(f"{held.door} opens {f'workspace {opened}' if opened else 'no one workspace'}, and {f._shown(root)} is in {key}: {at_root}")
-    if asked.door is not None and e.held_view(asked.door, held.door, view) is None:
-        raise e.Stop(f"--door {asked.door} is not the door of {f._shown(root)}'s workspace, {held.door}")
+    if asked.door is not None and e.door_mod.authority(asked.door) != e.door_mod.authority(held.door) \
+            and (other := _opens(e, asked.door, f"{f._shown(root)} ({held.door})")) != key:
+        raise e.door_refused(asked.door, "binding", f"it opens {other}, and the other repositories here go to {f._shown(root)}'s workspace, {key} at {held.door}")
     row = view["authorities"][0]
     rows = row.get("repositories") or []
     before = held.around or Around(folder, ())
 
     found, left = f.walk(folder)
-    stood = {at: e.placing(at) for at in (folder, *(c.path for c in found))}
-    login, said = f.pin(e, [c.slug for c in found], asked.gh_account, held.gh_account)
+    walked = found
+    # Read before whose each is, so one another run takes in after that is refused.
+    stood = {at: e.placing(at, folder) for at in (folder, *(c.path for c in walked))}
+    found, apart = f.apart(e, folder, walked, (root,))
+    left += apart
+    login, said = f.pin(e, [c.slug for c in found], asked.gh_account, held.gh_account, walked)
     slug = next((c.slug for c in found if c.path == root), None)
     fact = said[login].get(slug.lower()) if slug else None
     if not isinstance(fact, Repository):
@@ -81,7 +110,7 @@ def install(e, f, folder: Path, standing: list[tuple[str, Entry]], asked) -> int
         raise e.Stop(f"{f._shown(root)} is a checkout of {fact.slug}, GitHub's repository {fact.id}, and its workspace is of {own}, repository {ident}: "
                      "point its origin at that one, or uninstall it there, then run install again")
     home = f.Pick(root, fact, frozenset({slug.lower(), fact.slug.lower(), own.lower()}))
-    known = f.known(found, before.members, said)
+    known = f.known(walked, before.members, said)
     for flag, named in (("--with", asked.takes), ("--skip", asked.skips)):
         if missing := [n for n in named if n.lower() not in known]:
             raise e.Stop(f"{flag} {missing[0]}: {f._shown(folder)} holds no checkout of it")
@@ -136,6 +165,7 @@ def install(e, f, folder: Path, standing: list[tuple[str, Entry]], asked) -> int
                              "the account that owns the team")
             owner = team.get("owner") is True
             asking = new
+            _joined(e, f, console, folder, root, held, team, w, new)
             new, others = f._unserved(e, folder, new, team, w)
             skipped = f._skipping(skipped, others)
             if new and not owner:
@@ -154,15 +184,31 @@ def install(e, f, folder: Path, standing: list[tuple[str, Entry]], asked) -> int
     finally:
         if token is not None:
             e.end_session(console, token)
-    e.say("brain", f"reads {fact.slug}, as before; a worker starts in any of these, and a session you open yourself reads whatever you can")
     machine_workspaces.poke()
     port = e.ensure_agent(root, key, door)
     e.say("agent", f"serving {name} on 127.0.0.1:{port}")
+    can = e.reads_beside(port, held.root)
+    e.say("brain", f"reads {fact.slug}; from its next start it may read those of these GitHub grants too" if can is True
+          else f"is given {fact.slug} alone: {f._shown(folder)} is outside your home, where nothing keeps it from the files beside it" if can is False
+          else f"reads {fact.slug}; whether it can read these too is not known: {can}")
+    e.say("", "only Claude's is kept to that: another's, or a session you open yourself, reads whatever you can")
+    e.say("", "a worker starts in any of them")
     readiness = e.wait_for_readiness(door, e._origin(door))
     print(json.dumps({"workspace": key, "door": door, "port": port, "root": str(root), "folder": str(folder),
                       "repositories": [p.fact.slug for p in (home, *picks)],
                       "waiting": [s for at in now.values() for s in (*at.open, *at.pending, *at.told)], "readiness": readiness}))
     return 0
+
+
+def _joined(e, f, console: str, folder: Path, root: Path, held: Entry, team: dict, mine: dict, new: list) -> None:
+    """Stop where a folder's workspace of the team, made on another machine, has some of these already: the person may take the two
+    for one, and nothing joins them. Only what is new is looked for: a repository two workspaces of the team already share is this
+    one's too, and the platform lets that stand."""
+    for other in team.get("workspaces") or []:
+        if isinstance(other, dict) and other is not mine and not other.get("repo") and (its := [p.fact.slug for p in new if f.wanted(other.get("repositories"), p)]):
+            raise e.Stop(f"{other.get('name') or other['address']} ({console}/{other['address']}), a folder's workspace of {team['name']}, has {_listed(its)} already, and "
+                         f"{f._shown(root)} has a workspace of its own, {held.door}: joining two is not built. To leave them apart, run install again with "
+                         + " ".join(f"--skip {slug}" for slug in its))
 
 
 def _unread(root: Path, folder: Path, slug: str | None, fact: object, login: str, left: list) -> str:

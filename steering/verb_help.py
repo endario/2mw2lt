@@ -353,6 +353,9 @@ TOOLS = {
          "example": "load run --cpus 2 --seconds 120 -- go test -run TestX ./pkg/"},
         {"topic": "reap", "usage": "reap <pidfile>", "example": "load reap load.pids"},
     ]},
+    "named_tests": {"forms": [
+        {"topic": None, "usage": "<checkout> <base> <head>", "example": "named_tests . origin/main HEAD"},
+    ]},
     "models": {"forms": [
         {"topic": "show", "usage": _SPEAKER_USAGE + " <session> show [--json]", "example": "models violet show"},
     ]},

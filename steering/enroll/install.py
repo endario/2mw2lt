@@ -1401,27 +1401,34 @@ def wait_for_installation(read, console: str, door: str, repo: str, owner: bool 
     say("", f"{repo} is readable after ({elapsed(time.monotonic() - start)})")
 
 
+NEVER_ADMITTED = "this machine has no credential for it"
+
+
 def authorities(door: str) -> dict | None:
     """The door's authorities view on this machine's credential, or None when this machine is not
     admitted to the workspace: it holds no credential for the door, or the door refuses it."""
+    view, why = authorities_or_why(door)
+    if view is None and why != NEVER_ADMITTED:
+        say("machine", f"{why}; admitting this machine again")
+    return view
+
+
+def authorities_or_why(door: str) -> tuple[dict | None, str]:
+    """The door's authorities view on this machine's credential, or None and why there is none to read."""
     try:
         if not credential.for_url(f"{door}/steering/authorities"):
-            return None
+            return None, NEVER_ADMITTED
     except credential.NoCredential as e:
-        say("machine", f"this machine's credential is not usable ({e}); admitting it again")
-        return None
+        return None, f"this machine's credential is not usable ({e})"
     status, got = call("GET", f"{door}/steering/authorities")
     if status in (401, 403):
-        say("machine", f"the workspace's door refused this machine ({status}); admitting it again")
-        return None
+        return None, f"the workspace's door refused this machine ({status})"
     if status == 404:
-        # A door that serves no authorities view: the machine is admitted again.
-        say("machine", "the workspace's door has no authorities view; admitting this machine again")
-        return None
+        return None, "the workspace's door has no authorities view"
     if status != 200:
         raise Stop(f"the workspace's door answered {status} for its authorities: {got.get('error') or got}; "
                    "run install again, or ask the operator if it repeats")
-    return got
+    return got, ""
 
 
 READY_POLL = 5.0
@@ -1709,6 +1716,29 @@ def live_sessions(port: int, root: Path) -> list[str] | None:
         return []
     names = set(one.get("held") or {}) | set(one.get("reached") or {})
     return sorted(str(n) for n in names if n)
+
+
+def reads_beside(port: int, root: Path) -> bool | str:
+    """Whether a caged brain at `root` can read what its workspace took in beside it, as the agent on `port` says, or why
+    that is not known."""
+    try:
+        with door_mod.send(urllib.request.Request(f"http://127.0.0.1:{port}/status"), 3) as r:
+            status = json.loads(r.read())
+    except ValueError:
+        return "this machine's agent answered what is not JSON"
+    except urllib.error.HTTPError as err:
+        return f"this machine's agent answered {err.code}"
+    except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException, OSError) as err:
+        return f"this machine's agent did not answer ({getattr(err, 'reason', None) or err or type(err).__name__})"
+    if not isinstance(status, dict):
+        return "this machine's agent answered no status"
+    if "beside" not in status:
+        return "this machine's agent does not say, as one older than this install does not"
+    if isinstance(beside := status["beside"], dict) and str(root) not in beside:
+        return f"this machine's agent says nothing of {root}"
+    if not isinstance(beside, dict) or not isinstance(can := beside[str(root)], bool):
+        return "this machine's agent answered it in a form this install does not know"
+    return can
 
 
 def served_elsewhere(where: Path, repo: str, mine: Path) -> list[tuple[str, Path]]:
@@ -2214,22 +2244,27 @@ def wiring():
         os.close(fd)
 
 
-def placing(at: Path) -> tuple:
-    """What this machine's records make of a place: its binding, whose checkout it is, and what is registered there."""
+def placing(at: Path, install: Path | None = None) -> tuple:
+    """What this machine's records make of a place: its binding, whose checkout it is, what is registered there, and the
+    other workspaces it is in: those that name it as taken in, and the folders' that hold it, but the folder `install`,
+    whose entry this run writes."""
+    entries = registered()
     return (checkout_binding.id_at(at), local_workspace.named_served(at),
-            [(key, held.members, held.around) for key, held in registered() if machine_workspaces.same(held.root, at)])
+            [(key, held.members, held.around) for key, held in entries if machine_workspaces.same(held.root, at)],
+            [key for key, held in entries if held.took(at) or held.members is not None and machine_workspaces.holds(held.root, at)
+             and not (install and machine_workspaces.same(held.root, install))])
 
 
 @contextlib.contextmanager
 def writing(stood: dict[Path, tuple], *places: Path):
-    """`wiring`, by an install that has asked or waited since it read each of `places` into `stood` (`placing`): refused
+    """`wiring`, by an install of the first of `places` that has asked or waited since it read each into `stood` (`placing`): refused
     where another run has changed one, since what this one is about to write was decided on what it was."""
     with wiring():
         for at in places:
-            if placing(at) != stood[at]:
+            if placing(at, places[0]) != stood[at]:
                 raise Stop(f"{at} was installed or uninstalled by another run while this one was under way, so this one stopped: run install again")
         yield
-        stood.update({at: placing(at) for at in places})
+        stood.update({at: placing(at, places[0]) for at in places})
 
 
 def _named(said: dict[str, str]) -> str:

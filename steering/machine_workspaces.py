@@ -57,6 +57,10 @@ class Entry:
     # another spelling.
     nested: tuple[Path, ...] = ()
 
+    def took(self, path: Path) -> bool:
+        """Whether this is a checkout's workspace that names `path` among what it took in, wired yet or not."""
+        return self.around is not None and any(same(m.path, path) for m in self.around.members)
+
 
 def directory(home: Path) -> Path:
     return home / ".config" / "2mw2lt" / "workspaces"

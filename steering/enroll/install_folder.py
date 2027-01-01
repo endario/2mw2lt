@@ -152,12 +152,13 @@ def _origin(d: Path) -> tuple[str | None, str]:
     return slug, "its remote is not on GitHub"
 
 
-def pin(e, slugs: list[str], chosen: str | None, held: str | None) -> tuple[str, dict[str, ghauth.Facts]]:
-    """The GitHub login the workspace pins, and what GitHub says of `slugs` to each login it could be. The login
-    named, or the one a workspace here already pins; otherwise the one that can write to the most of them, since the
-    pinned person grants each."""
+def pin(e, slugs: list[str], chosen: str | None, held: str | None, walked: list[Found]) -> tuple[str, dict[str, ghauth.Facts]]:
+    """The GitHub login the workspace pins, and what GitHub says of every checkout `walked` to each login it could be.
+    The login named, or the one a workspace here already pins; otherwise the one that can write to the most of `slugs`,
+    those that may join, since the pinned person grants each."""
+    may = {slug.lower() for slug in slugs}
     try:
-        said, passed, active = ghauth.repositories(slugs)
+        said, passed, active = ghauth.repositories(list(dict.fromkeys(f.slug for f in walked)))
     except ghauth.NoIdentity as why:
         raise e.Stop(str(why)) from None
     if (login := chosen or held) is not None:
@@ -173,7 +174,7 @@ def pin(e, slugs: list[str], chosen: str | None, held: str | None) -> tuple[str,
                      f"Mac's screen, or {e.UNLOCK}, then install again")
     if passed:
         e.say("github", f"passed over {e._named(passed)}")
-    login = max(said, key=lambda name: (sum(isinstance(f, Repository) and f.writes for f in said[name].values()), name == active))
+    login = max(said, key=lambda name: (sum(isinstance(f, Repository) and f.writes for slug, f in said[name].items() if slug.lower() in may), name == active))
     if len(said) > 1:
         e.say("github", f"as {login}; --gh-account names another of {', '.join(n for n in said if n != login)}")
     return login, said
@@ -226,6 +227,30 @@ def sift(folder: Path, found: list[Found], login: str, said: dict[str, ghauth.Fa
                    "add it to the 2mw2lt App, then run install again")
         left.append(Left(where, why))
     return sorted(picks.values(), key=lambda p: p.path), left
+
+
+def apart(e, folder: Path, found: list[Found], roots: tuple[Path, ...]) -> tuple[list[Found], list[Left]]:
+    """`found` without the checkouts of other workspaces this machine serves, and those, each with whose it is."""
+    def at(path: Path, places: tuple[Path, ...]) -> bool:
+        return any(machine_workspaces.same(path, place) for place in places)
+
+    others = [held for _, held in e.registered() if not at(held.root, roots)]
+    kept: list[Found] = []
+    left: list[Left] = []
+    for f in found:
+        served = local_workspace.named_served(f.path)
+        whose = next((held for held in others if machine_workspaces.same(held.root, f.path)
+                      or held.members is not None and machine_workspaces.holds(held.root, f.path)
+                      or served and machine_workspaces.same(held.root, Path(served))), None)
+        if whose is None and not (served and at(Path(served), roots)):
+            # An entry that names one it does not serve is an install stopped before it wired it.
+            whose = next((held for held in others if held.took(f.path)), None)
+        if whose is None:
+            kept.append(f)
+        else:
+            own = machine_workspaces.same(whose.root, f.path)
+            left.append(Left(str(f.path.relative_to(folder)), f"it has a workspace of its own, {whose.door}" if own else f"it is in the workspace of {_shown(whose.root)}, {whose.door}"))
+    return kept, left
 
 
 def known(found: list[Found], members: tuple[machine_workspaces.Member, ...], said: dict[str, ghauth.Facts]) -> set[str]:
@@ -487,9 +512,13 @@ def install(e, folder: Path, asked: Asked) -> int:
     e.refuse_nested(folder, "")
 
     found, left = walk(folder)
-    stood.update({f.path: e.placing(f.path) for f in found})
-    login, said = pin(e, [f.slug for f in found], asked.gh_account, entry.gh_account if entry else None)
-    names = known(found, members, said)
+    walked = found
+    # Read before whose each is, so one another run takes in after that is refused.
+    stood.update({f.path: e.placing(f.path, folder) for f in walked})
+    found, held_apart = apart(e, folder, walked, roots)
+    left += held_apart
+    login, said = pin(e, [f.slug for f in found], asked.gh_account, entry.gh_account if entry else None, walked)
+    names = known(walked, members, said)
     for flag, named in (("--with", asked.takes), ("--skip", asked.skips), ("--charter", (asked.charter,) if asked.charter else ())):
         if missing := [n for n in named if n.lower() not in names]:
             raise e.Stop(f"{flag} {missing[0]}: {_shown(folder)} holds no checkout of it")

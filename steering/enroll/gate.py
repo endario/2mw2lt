@@ -361,6 +361,14 @@ def go_gate(ws: Path, session: str, flags, kind: str, what: str, extra: dict, re
     print(display_reply(reply))
     if lever:
         print(lever)
+    if kind == "review" and reply.startswith(("commissioned:", "awaiting:")):
+        # Beside the round, or the one that starts once its head is seen, so the author can run them meanwhile (#15704).
+        import named_tests
+        try:
+            if listed := named_tests.report(here, body["repo"], body["pr"]):
+                print(listed)
+        except (OSError, subprocess.SubprocessError) as e:
+            print(f"gate: the tests naming this change were not listed: {e}", file=sys.stderr)
     if uncertain:
         # Go answers the same key with the commission it made, or makes it once if it never arrived.
         print(f"the commission may have landed: send it again with --retry={this} to learn which", file=sys.stderr)
