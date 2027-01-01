@@ -51,8 +51,9 @@ Bare invocation and `--help` show usage without installing:
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/install.py" --help
 ```
 
-It needs Python 3.12 or later. An older `python3` stops at once with a line saying so: the person
-installs a newer one (Homebrew has one for macOS), then run it again.
+It needs Python 3.12 or later and GitHub's CLI, `gh`. Under an older `python3` it uses the newest Python
+uv has installed, and where there is none it stops at once with a line saying so: the person
+installs one, [with uv](https://docs.astral.sh/uv/guides/install-python/) or Homebrew, then run it again.
 
 Its pauses outlast a foreground command: it waits up to 30 minutes for the sign-in and 15 for the
 grant. In Claude Code and ZCode, run it with Bash `run_in_background: true` and

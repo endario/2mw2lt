@@ -10,10 +10,11 @@ from __future__ import annotations
 import math
 import re
 import shlex
+import sys
 import tomllib
 from pathlib import Path
 
-from shell_words import ASSIGNMENT, SHELLS, command_at, command_name, heredocs, shell_script, ssh_command
+from shell_words import ASSIGNMENT, SHELLS, WRAPPERS, command_at, command_name, heredocs, shell_script, ssh_command
 
 HERE = Path(__file__).resolve().parent
 RULES = HERE.parents[1] / "credentialscan" / "gitleaks.toml"
@@ -25,6 +26,8 @@ HELD = ("refused: this command holds what reads as a credential (rule {rule}), a
 PRINTS = ("refused: this command would print a credential into the transcript. " + FORM + " Or pipe it straight into "
           "what needs it (`gh auth token | … --password-stdin`), never into `cat`, `head` or another that shows it.")
 
+UNREAD = ("refused: this command names a GitHub token, and the check for whether it would print one failed on it. " + FORM
+          + " Or write the command more simply.")
 
 # --- the value in the command ---------------------------------------------------------------------------------
 
@@ -123,6 +126,8 @@ def held(text: str) -> str | None:
 
 _SUB = re.compile("\x03([0-9]+)\x03")
 _LITERAL_DOLLAR = "\x0e"   # a `$` the shell does not expand
+_TOKEN = "\x05"            # a token's own text, put there by the shell outside this one
+_UNKNOWN = "\x06"          # text that shell put there which this reading cannot know
 _VARIABLES = ("GH_TOKEN", "GITHUB_TOKEN")
 _ECHOES = {"echo", "printf", "print"}
 # What passes its input through to the screen, whole or in part.
@@ -131,6 +136,7 @@ _SHOWS = {"cat", "head", "tail", "tee", "less", "more", "grep", "egrep", "rg", "
 _KEYWORDS = {"!", "if", "then", "else", "elif", "do", "while", "until", "{", "}"}
 _DECLARES = {"export", "local", "declare", "typeset", "readonly"}
 _DEPTH = 3
+_RUNS = SHELLS | WRAPPERS | {"ssh", "eval", "gh", "printenv", "uv"}   # what may follow a command not known to give a token
 
 
 def _lift(command: str, i: int = 0, closer: str = "") -> tuple[str, list[str], int]:
@@ -186,13 +192,39 @@ def _inner(command: str, i: int, closer: str) -> tuple[str, int]:
     return command[i:end], end + 1
 
 
+def _holds(name: str) -> str:
+    """The pattern of an expansion that gives the variable's value."""
+    return rf"\$(?:{name}(?![A-Za-z0-9_])|\{{{name}(?:\}}|:?-[^}}]*\}}?))"
+
+
+def _given(text: str, emits: list[bool], tainted: set[str]) -> set[str]:
+    """`text` as another shell may be given it: this one has already put in each variable's value and each
+    substitution's output, whatever quotes the other shell finds around them: a token, or what this reading cannot
+    know, read both as nothing and as some word."""
+    for name in tainted:
+        text = re.sub(_holds(name), _TOKEN, text)
+    text = text.replace(_LITERAL_DOLLAR, "$")
+    return {_SUB.sub(lambda n: _TOKEN if emits[int(n[1])] else unknown, text) for unknown in ("", _UNKNOWN)}
+
+
+class Unreadable(Exception):
+    """The lexer cannot read the command, such as one with a quote left open."""
+
+
+def _tokens(lexer: shlex.shlex):
+    try:
+        yield from lexer
+    except ValueError as e:
+        raise Unreadable(str(e)) from e
+
+
 def _pipelines(line: str):
     """Each pipeline of a lifted line: its stages, each the words and the redirections."""
     lexer = shlex.shlex(line, posix=True, punctuation_chars=True)
     lexer.whitespace_split, lexer.commenters = True, ""
-    lexer.wordchars += "\x03\x0e"
+    lexer.wordchars += "\x03\x0e" + _TOKEN + _UNKNOWN
     stages, words, redirects, operator = [], [], [], None
-    for token in lexer:
+    for token in _tokens(lexer):
         if operator:
             fd, symbol = operator
             operator = None
@@ -246,9 +278,30 @@ def prints(command: str, tainted: set[str] | None = None, depth: int = 0) -> boo
     emits = [prints(sub, tainted, depth + 1) for sub in subs]
 
     def carries(word: str) -> bool:
-        if any(emits[int(n)] for n in _SUB.findall(word)):
+        if _TOKEN in word or any(emits[int(n)] for n in _SUB.findall(word)):
             return True
-        return any(re.search(rf"\$(?:{name}(?![A-Za-z0-9_])|\{{{name}(?:\}}|:?-))", word) for name in tainted)
+        return any(re.search(_holds(name), word) for name in tainted)
+
+    def runs(words: list[str], fed: bool, read: set[int]) -> bool:
+        """Whether the command `words` gives puts a token on its output itself; `fed`, whether one reaches its input;
+        `read`, the commands of this line already read, each by how many words it and what follows it are."""
+        at = command_at(words, {})
+        if at is None or len(words) - at in read:
+            return False
+        read.add(len(words) - at)
+        name, args = command_name(words[at], {}), words[at + 1:]
+        if not ASSIGNMENT.match(words[at]) and carries(words[at]):   # it is run, and "not found" prints it
+            return True
+        if _UNKNOWN in name:   # it may be one that shows what it is given, a token's source, or one that runs the rest
+            return (fed or any(map(carries, words[at:])) or any(_source(known, args) for known in ("gh", "printenv", "uv"))
+                    or any(runs(args[i:], fed, read) for i, word in enumerate(args)
+                           if command_name(word, {}) in _RUNS or "python" in word or word.endswith("ghtoken.py")))
+        if name in SHELLS or name in ("ssh", "eval"):
+            nested = " ".join(args) if name == "eval" else ssh_command(args) if name == "ssh" else shell_script(args)
+            return nested is not None and any(prints(script, set(tainted), depth + 1) for script in _given(nested, emits, tainted))
+        return (_source(name, args) or name in _ECHOES and any(map(carries, args))
+                or fed and (name in _SHOWS or name == "xargs" and (all(a.startswith("-") for a in args)
+                                                                   or any(command_name(a, {}) in _SHOWS | _ECHOES for a in args))))
 
     for stages in _pipelines(line):
         flowing = False
@@ -262,31 +315,52 @@ def prints(command: str, tainted: set[str] | None = None, depth: int = 0) -> boo
             for word in assignments:
                 if (match := ASSIGNMENT.match(word)) and carries(match[2]):
                     tainted.add(match[1])
-            at = command_at(words, {})
-            name = command_name(words[at], {}) if at is not None else ""
-            args = words[at + 1:] if at is not None else []
-            fed = flowing and (name in _SHOWS or name == "xargs" and (all(a.startswith("-") for a in args)
-                                                      or any(command_name(a, {}) in _SHOWS | _ECHOES for a in args)))
             here = any(symbol == "<<<" and carries(target) for _, symbol, target in redirects)
-            if name in SHELLS or name in ("ssh", "eval"):
-                nested = " ".join(args) if name == "eval" else ssh_command(args) if name == "ssh" else shell_script(args)
-                own = nested is not None and prints(nested.replace(_LITERAL_DOLLAR, "$"), set(tainted), depth + 1)
-            else:
-                own = (_source(name, args) or name in _ECHOES and any(map(carries, args))
-                       or name in _SHOWS and here
-                       # A substitution in the command's own place is run, and "not found" prints it.
-                       or at is not None and bool(_SUB.search(words[at])) and carries(words[at]))
-            flowing = (own or fed) and not _to_a_file(redirects)
+            flowing = runs(words, flowing or here, set()) and not _to_a_file(redirects)
         if flowing:
             return True
     return False
 
 
+_NAMED = re.compile(r"\boauth_token\b|ghtoken\.py\b|\b(?:GH|GITHUB)_TOKEN\b")
+_ASKED = (re.compile(r"\bgh\b"), re.compile(r"\bauth\b"), re.compile(r"\btoken\b|\s-t\b|--show-token"))
+
+
+def _names_a_token(command: str) -> bool:
+    """Whether the command names a token's source or variable anywhere, its quotes and backslashes aside. It is asked
+    only when `prints` has failed, so it takes in more than `_source` does."""
+    command = re.sub(r"\\\n|[\"'\\]", "", command)
+    at = 0
+    for word in _ASKED:   # one after the other, so a long command is read once
+        found = word.search(command, at)
+        if not found:
+            return bool(_NAMED.search(command))
+        at = found.end()
+    return True
+
+
+def _failed(half: str, error: Exception) -> None:
+    """Says on stderr which half failed, never its words: they may quote the command."""
+    print(f"trap_guard: the check for {half} did not run ({type(error).__name__})", file=sys.stderr)
+
+
 def refusal(command: str) -> str | None:
-    """The sentence that refuses `command`, or None."""
-    if rule := held(command):
+    """The sentence that refuses `command`, or None. One half's failure is said and does not stop the other: a defect
+    in `prints` once let every such command through (#15787)."""
+    rule = None
+    try:
+        rule = held(command)
+    except Exception as e:
+        _failed("a credential the command holds", e)
+    if rule:
         return HELD.replace("{rule}", rule)
     try:
-        return PRINTS if prints(command) else None
-    except (ValueError, RecursionError):   # a command the lexer cannot read
-        return None
+        if prints(command):
+            return PRINTS
+    except Unreadable:   # which trap_guard lets through
+        pass
+    except Exception as e:
+        _failed("a credential the command prints", e)
+        if _names_a_token(command):
+            return UNREAD
+    return None

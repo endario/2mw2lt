@@ -114,24 +114,46 @@ def _sentence(found: tuple) -> str:
             "Install a newer one (Homebrew has one for macOS) and run it again.")
 
 
+AGENT = "~/.local/share/2mw2lt-agent"   # where the agent installs itself, its Python among it
+
+
+def agent_here() -> bool:
+    """Whether this login has the 2mw2lt agent, or runs in a session one launched. An uninstall that kept
+    something leaves the directory, with a marker in it."""
+    import os
+    root = os.path.expanduser(AGENT)
+    return bool(os.environ.get(ENV)) or os.path.isdir(root) and not os.path.exists(os.path.join(root, "uninstalled"))
+
+
+def _uv_pythons() -> str:
+    """Where uv keeps the Pythons it installs, which its own variables can move."""
+    import os
+    return (os.environ.get("UV_PYTHON_INSTALL_DIR")
+            or os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "uv", "python"))
+
+
 def installed() -> str | None:
-    """The agent's bundled interpreter a script can re-run under, the newest, or None. It is taken as
+    """The interpreter a script can re-run under: the newest the agent holds, else the newest uv installed,
+    which is there before the first agent is (#15788), or None. It is taken as
     `STEERING_PYTHON` is, unasked: asking costs seconds a hook may not have, and install and connect
     ask it (`on_path`). No name on PATH is searched for: a stale shim can exit 0, passing a guard's
     call unread."""
     import glob
     import os
-    found = []
-    for exe in glob.glob(os.path.expanduser("~/.local/share/2mw2lt-agent/python/cpython-*/bin/python3")):
-        parts = exe.split("/cpython-")[-1].split("-")[0].split(".")
-        if all(p.isdigit() for p in parts) and tuple(map(int, parts)) >= NEEDS and os.path.isfile(exe) and os.access(exe, os.X_OK):
-            found.append((tuple(map(int, parts)), exe))
-    return max(found)[1] if found else None
+    for root in (os.path.join(os.path.expanduser(AGENT), "python"), _uv_pythons()):
+        found = []
+        for exe in glob.glob(os.path.join(glob.escape(root), "cpython-*", "bin", "python3")):
+            parts = exe.split("/cpython-")[-1].split("-")[0].split(".")
+            if all(p.isdigit() for p in parts) and tuple(map(int, parts)) >= NEEDS and os.path.isfile(exe) and os.access(exe, os.X_OK):
+                found.append((tuple(map(int, parts)), exe))
+        if found:
+            return max(found)[1]
+    return None
 
 
 def reexec() -> None:
     """Re-run the calling script, when this interpreter is under the floor, under the one
-    `STEERING_PYTHON` names, or where it names none, the agent's own (`installed`). That is what lets a bare `python3` command form still work on a machine whose
+    `STEERING_PYTHON` names, or where it names none, the agent's own or uv's (`installed`). That is what lets a bare `python3` command form still work on a machine whose
     PATH python3 is macOS's 3.9 (#10540): the agent's export survives the login shell the PATH
     reorder happens in. A form that is not a file on argv — `-c`, `-m`, a REPL — is left to the
     refusal, and a variable that names this same interpreter or nothing executable is treated as
@@ -176,13 +198,18 @@ def hook(*, blocking: bool, found=None) -> None:
     tool call, which is the point (#9888). Every other event says False, because a 2 means
     something else on it — PermissionRequest denies the ask, Stop loops the turn,
     UserPromptSubmit erases the prompt — so the refusal goes to stderr and exits 0, which the
-    harness notes and proceeds past. A crash or a bare non-zero is only ever noted — how the
+    harness notes and proceeds past. So does a guard's where no agent is installed (#15788): every command of
+    every repository would be refused, the install that brings a Python among them, and the guards stop a
+    reflex rather than hold a line. A crash or a bare non-zero is only ever noted — how the
     trap guard died on every Bash call on a 3.9 Mac and was never missed."""
     global IN_HOOK
     IN_HOOK = True
     try:
         require(found)
     except SystemExit as e:
+        if blocking and not agent_here():
+            print(f"{e.code} Until then 2mw2lt does not check this tool call.", file=sys.stderr)
+            sys.exit(0)
         print(e.code, file=sys.stderr)
         sys.exit(2 if blocking else 0)
 

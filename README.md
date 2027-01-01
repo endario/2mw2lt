@@ -17,7 +17,9 @@ your workspace, whether Claude, GPT, Gemini or GLM is doing the work.
 
 ## Install
 
-You need macOS, a repository on GitHub, and [uv](https://docs.astral.sh/uv/).
+You need macOS, a repository on GitHub, GitHub's CLI [`gh`](https://cli.github.com), signed in,
+[uv](https://docs.astral.sh/uv/), and Python 3.12 or later, which the Mac's own is not:
+[uv can install one](https://docs.astral.sh/uv/guides/install-python/).
 
 ```bash
 # Claude Code
