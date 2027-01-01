@@ -6,9 +6,9 @@ ones after the standing. Mutations (`lodge`, `cancel`,
 `snooze`, `answer`) take the exact JSON the routes take, from a file or `-` for stdin, so no
 timer's text is ever passed through a shell. `--seat` sends a mutation on the seat's route at the
 generation this session holds, which conveys the holder's authority and nothing else: a session
-that does not hold the seat is told so. This build has at and after timers only — cron,
-conditions, move and re-address are not implemented, and a body that names one is refused here,
-before anything is sent.
+that does not hold the seat is told so. A lodge's `when` takes one of `at`, `after_seconds` or
+`cron`, five fields read in `zone` (UTC without one), with `until` its end; a snooze's takes `at`
+or `after_seconds`.
 """
 from __future__ import annotations
 
@@ -31,9 +31,6 @@ import verb  # noqa: E402
 READS = ("list", "read", "history")
 ACTIONS = (*READS, "lodge", "cancel", "snooze", "answer")
 UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
-# Shapes a later unit builds; a body naming one is refused here rather than sent to a door that
-# would take it and leave it inert.
-NOT_IMPLEMENTED = ("cron", "conditions", "condition", "move", "re-address", "readdress")
 VERDICTS = ("acted", "considered")
 TARGETS = ("self", "seat", "session")
 
@@ -43,22 +40,30 @@ def invocation() -> str:
     return help_invocation("timer", None)
 
 
-def _when(body: dict, where: str) -> str | None:
-    """Why the `when` a body carries is not one an at/after timer takes, or None when it is."""
+def _is_time(said: object) -> bool:
+    try:
+        return isinstance(said, str) and bool(datetime.fromisoformat(said.replace("Z", "+00:00")))
+    except ValueError:
+        return False
+
+
+def _when(body: dict, where: str, shapes: tuple[str, ...]) -> str | None:
+    """Why the `when` a body carries is not one of the `shapes` it may take, or None when it is. What
+    a cron expression and a zone may say is the door's to judge."""
     when = body.get("when")
-    if not isinstance(when, dict):
-        return f"{where} takes one of at or after_seconds"
-    if set(when) - {"at", "after_seconds"}:
-        return f"{where}'s when takes one of at or after_seconds only, not {', '.join(sorted(set(when) - {'at', 'after_seconds'}))}"
-    if ("at" in when) == ("after_seconds" in when):
-        return f"{where} takes one of at or after_seconds, not both and not neither"
-    if "at" in when:
-        at = when["at"]
-        if not isinstance(at, str):
-            return "at is a time (RFC 3339)"
-        try:
-            datetime.fromisoformat(at.replace("Z", "+00:00"))
-        except ValueError:
+    takes = f"{', '.join(shapes[:-1])} or {shapes[-1]}"
+    if not isinstance(when, dict) or sum(s in when for s in shapes) != 1:
+        return f"{where} takes one of {takes}"
+    fields = {"cron", "zone", "until"} if "cron" in when else set(shapes)
+    if set(when) - fields:
+        return f"{where}'s when takes no {', '.join(sorted(set(when) - fields))} {'with cron' if 'cron' in when else 'without cron' if 'cron' in shapes else ''}".rstrip()
+    if "cron" in when:
+        if not all(isinstance(when[k], str) for k in ("cron", "zone") if k in when):
+            return "cron is five fields and zone an IANA name, such as Asia/Singapore"
+        if "until" in when and not _is_time(when["until"]):
+            return "until is a time (RFC 3339)"
+    elif "at" in when:
+        if not _is_time(when["at"]):
             return "at is a time (RFC 3339)"
     else:
         seconds = when["after_seconds"]
@@ -70,11 +75,7 @@ def _when(body: dict, where: str) -> str | None:
 def _lodge_shape(body: dict) -> str | None:
     """Why a lodge body is not one this build sends, or None when it is."""
     if set(body) - {"text", "target", "when"}:
-        named = ", ".join(sorted(set(body) - {"text", "target", "when"}))
-        later = [f for f in NOT_IMPLEMENTED if f in body]
-        if later:
-            return f"{', '.join(later)} is not implemented in this build: a timer is one at or after time"
-        return f"a lodge takes text, target and when only, not {named}"
+        return f"a lodge takes text, target and when only, not {', '.join(sorted(set(body) - {'text', 'target', 'when'}))}"
     if not isinstance(body.get("text"), str) or not body["text"].strip() or len(body["text"]) > 4000:
         return "text is the timer's own words, 1 to 4000 characters"
     target = body.get("target")
@@ -86,16 +87,11 @@ def _lodge_shape(body: dict) -> str | None:
         return "a session target names the session it addresses"
     if target["kind"] != "session" and "session" in target:
         return "only a session target names a session"
-    return _when(body, "a lodge")
+    return _when(body, "a lodge", ("at", "after_seconds", "cron"))
 
 
 def _change_shape(body: dict) -> str | None:
     """Why a change body is not one this build sends, or None when it is."""
-    later = [f for f in NOT_IMPLEMENTED if f in body]
-    if later:
-        return f"{', '.join(later)} is not implemented in this build: a change cancels or snoozes"
-    if isinstance(body.get("action"), str) and body["action"] in NOT_IMPLEMENTED:
-        return f"{body['action']} is not implemented in this build: a change cancels or snoozes"
     if set(body) - {"revision", "action", "when", "because"}:
         return f"a change takes revision, action, when and because only, not {', '.join(sorted(set(body) - {'revision', 'action', 'when', 'because'}))}"
     revision = body.get("revision")
@@ -114,7 +110,7 @@ def _change_shape(body: dict) -> str | None:
         return "action is cancel or snooze"
     if "because" in body:
         return "a snooze takes no because"
-    return _when(body, "a snooze")
+    return _when(body, "a snooze", ("at", "after_seconds"))
 
 
 def _utf8(text: str) -> bytes | None:

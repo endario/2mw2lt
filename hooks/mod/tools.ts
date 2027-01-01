@@ -1489,7 +1489,7 @@ export const TOOLS: ToolTable = {
       }
     },
     "timer_lodge": {
-      "description": "Lodge a timer that fires once, addressed to yourself, the seat, or a named session. The text is your own words for the moment it fires: receipt is the door's, and the answer is a frame when it does. This build takes at (RFC 3339) or after_seconds only — cron and conditions are not in it.",
+      "description": "Lodge a timer, addressed to yourself, the seat, or a named session. The text is your own words for the moment it fires: receipt is the door's, and the answer is a frame when it does. It fires once, at a moment or after a delay, or repeats on a cron schedule. A firing of a repeating timer replaces the one before it that nobody answered.",
       "fields": {
         "text": {
           "type": "string",
@@ -1519,6 +1519,21 @@ export const TOOLS: ToolTable = {
           "type": "integer",
           "description": "Seconds from now until it fires."
         },
+        "cron": {
+          "type": "string",
+          "description": "When it repeats, as five cron fields: minute, hour, day of month, month, day of week. Its minutes stand at least five apart.",
+          "max": 200
+        },
+        "zone": {
+          "type": "string",
+          "description": "The time zone cron is read in, by its IANA name, such as Asia/Singapore. UTC without it.",
+          "word": true
+        },
+        "until": {
+          "type": "string",
+          "description": "The end of cron's schedule, as RFC 3339.",
+          "word": true
+        },
         "seat": {
           "type": "boolean",
           "description": "Send on the seat's route, at the generation this session holds; refused when it does not hold the seat."
@@ -1530,7 +1545,8 @@ export const TOOLS: ToolTable = {
       ],
       "oneOf": [
         "at",
-        "after_seconds"
+        "after_seconds",
+        "cron"
       ],
       "call": {
         "argv": [
@@ -1564,6 +1580,15 @@ export const TOOLS: ToolTable = {
             },
             "after_seconds": {
               "$field": "after_seconds"
+            },
+            "cron": {
+              "$field": "cron"
+            },
+            "zone": {
+              "$field": "zone"
+            },
+            "until": {
+              "$field": "until"
             }
           }
         }

@@ -93,7 +93,7 @@ the workspace's account, means `gh` could not read that token in this session; t
 that line: the account stands, and the Mac's screen offers the login.
 
 Its last line is a JSON object: `{workspace, door, port, tracks, tracks_missing, tracks_asked, readiness}`.
-`readiness` is whether a worker can start on this machine, said above it as `ready`, `not ready` or `not known`, with
+`readiness` is whether a worker can start on this machine, said above it as `ready`, `not ready`, `waits` or `not known`, with
 `kept off` for the reviews its owner keeps off. Give the person those lines and the ones under them as they stand, each with
 its link, and add nothing about what will run here.
 `tracks_asked` says whether `--tracks` was passed. A folder's also has `root`, `repositories`, `waiting`
@@ -206,6 +206,11 @@ Run it again after cloning another repository into the folder: it asks for that 
 on its account already, the page links the App's settings on GitHub, and the person ticks it there. A second
 run with nothing new signs nobody in. In the steps below, the repository is `charter`'s: draft and commit
 there, and run `install.py lanes <charter>`. A null `charter` has no checkout in this folder: draft none.
+
+**Where one of the checkouts is installed already**, its workspace takes in the others, and the `workspace` line
+says so before the sign-in. Nothing of that workspace's is moved: its sessions, cards, rooms and history stay.
+Its brain goes on reading its own repository, and the report has no `charter`: draft no lanes. A folder
+that holds several installed checkouts is refused, naming them.
 
 ## 2. Draft the lanes, only when `tracks_asked` is true
 
@@ -493,6 +498,9 @@ It removes what the install added on this machine:
 
 On a folder it does this for the folder and takes its hooks out of each checkout in it. Inside one of them it
 says to use the folder.
+
+Where a checkout's own workspace took in the others, the folder's uninstall leaves that checkout and its workspace
+installed, one inside another checkout unwires that one alone, and one inside the workspace's own checkout removes all.
 
 That is the whole of leaving: removing this machine from a workspace is a plain `uninstall`, with
 no flag, and the workspace keeps serving its other machines.

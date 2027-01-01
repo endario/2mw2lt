@@ -55,6 +55,26 @@ PS_PATIENT = 5.0
 
 
 def process_start(pid: int, timeout: float = 1.0) -> str | None:
+    """`pid`'s start as `ps` prints it, counted from the boot instant the agent kept for this boot where
+    it kept one: `ps` counts from the kernel's, which a stepped clock moves (#15532). So where one is kept
+    and `/proc` does not answer, the start is unreadable, never `ps`'s."""
+    kept = _kept_boot()
+    if kept is None:
+        return _clock_start(pid, timeout)
+    sec = _proc_start(pid, kept)
+    return _printed(sec) if sec is not None else None
+
+
+def _printed(sec: int) -> str:
+    """sec as `ps` prints an lstart in the C locale, whatever locale this process has set."""
+    t = time.localtime(sec)
+    day = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")[t.tm_wday]
+    month = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")[t.tm_mon - 1]
+    return f"{day} {month} {t.tm_mday:2d} {t.tm_hour:02d}:{t.tm_min:02d}:{t.tm_sec:02d} {t.tm_year}"
+
+
+def _clock_start(pid: int, timeout: float = 1.0) -> str | None:
+    """`pid`'s start on the clock as it stands."""
     try:
         out = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True, timeout=timeout,
                              env={**os.environ, "LC_ALL": "C"}).stdout.strip()
@@ -69,7 +89,26 @@ def process_start(pid: int, timeout: float = 1.0) -> str | None:
 def _lstart(pid: int) -> str | None:
     b = birth(pid)
     sec = b[0] if b else _proc_start(pid)
-    return time.strftime("%a %b %e %H:%M:%S %Y", time.localtime(sec)) if sec is not None else None
+    return _printed(sec) if sec is not None else None
+
+
+BOOT_ID = Path("/proc/sys/kernel/random/boot_id")
+BOOT_STAT = Path("/proc/stat")
+_BOOT_ID_SHAPE = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+
+
+def _kept_boot() -> int | None:
+    """The boot instant the agent kept for this boot beside the node id (Go's `proc.KeepBoot`), or None
+    where it kept none. Read here and never written: a plugin newer than its agent must go on reading
+    births as that agent does."""
+    try:
+        boot = BOOT_ID.read_text().strip()
+        if not _BOOT_ID_SHAPE.fullmatch(boot):
+            return None
+        kept = int((Path(os.path.realpath(NODE_FILE)).parent / f"boot-{boot}").read_text())
+    except (OSError, ValueError):
+        return None
+    return kept if kept > 0 else None
 
 
 def _proc_stat(pid: int) -> list[str] | None:
@@ -83,17 +122,21 @@ def _proc_stat(pid: int) -> list[str] | None:
     return fields if len(fields) > 19 else None
 
 
-def _proc_start(pid: int) -> int | None:
-    """`pid`'s start in whole Unix seconds as Linux's `ps` computes it (`/proc/stat`'s btime plus the
-    ticks since boot), for where `ps` does not answer in its bound."""
+def _proc_start(pid: int, boot: int | None = None) -> int | None:
+    """`pid`'s start in whole Unix seconds: the ticks since boot, from `boot`, or from `/proc/stat`'s
+    btime as Linux's `ps` computes it, for where `ps` does not answer in its bound."""
     ticks = boot_ticks(pid)
     if ticks is None:
         return None
+    boot = _clock_boot() if boot is None else boot
+    return None if boot is None else boot + int(ticks) // os.sysconf("SC_CLK_TCK")
+
+
+def _clock_boot() -> int | None:
+    """The boot instant on the clock as it stands, which a step moves."""
     try:
-        boot = next(line.split()[1] for line in Path("/proc/stat").read_text().splitlines()
-                    if line.startswith("btime "))
-        return int(boot) + int(ticks) // os.sysconf("SC_CLK_TCK")
-    except (OSError, ValueError, StopIteration):
+        return int(next(line.split()[1] for line in BOOT_STAT.read_text().splitlines() if line.startswith("btime ")))
+    except (OSError, ValueError, IndexError, StopIteration):
         return None
 
 
@@ -176,6 +219,36 @@ def started_at(pid: int) -> str | None:
     return f"{b[0]}.{b[1]:06d}" if b is not None else process_start(pid)
 
 
+def born(pid: int) -> str | None:
+    """`pid`'s birth as Go's `proc.StartedAt` writes it where the kernel answers, `sec.usec`, for a record
+    either language reads: the kernel's on a Mac, and on Linux its ticks over the boot instant a start is
+    counted from. It asks no `ps`, whose string Go writes where the kernel does not answer, as
+    `started_at` gives it; None there, and where there is no such process."""
+    b = birth(pid)
+    if b is not None:
+        return f"{b[0]}.{b[1]:06d}"
+    ticks, boot = boot_ticks(pid), _kept_boot() or _clock_boot()
+    if ticks is None or boot is None:
+        return None
+    sec, left = divmod(int(ticks), os.sysconf("SC_CLK_TCK"))
+    return f"{boot + sec}.{left * 1_000_000 // os.sysconf('SC_CLK_TCK'):06d}"
+
+
+_NATIVE_BIRTH = re.compile(r"([0-9]+)\.([0-9]{6})")
+
+
+def same_birth(one: str, other: str) -> bool:
+    """Whether two recorded births are one, as Go's `proc.SameBirth` compares them: exactly, or one the
+    kernel's `sec.usec` and the other its whole second as `ps` prints it."""
+    def printed(birth: str) -> str | None:
+        native = _NATIVE_BIRTH.fullmatch(birth)
+        try:
+            return _printed(int(native[1])) if native else None
+        except (OverflowError, ValueError, OSError):
+            return None  # no instant a clock can show
+    return one == other or printed(one) == other or printed(other) == one
+
+
 def boot_ticks(pid: int) -> str | None:
     """`pid`'s start in clock ticks since boot, field 22 of `/proc/<pid>/stat`: the form Claude Code's
     session registry records `procStart` in on Linux, where macOS records `ps`'s `lstart` in UTC.
@@ -185,11 +258,12 @@ def boot_ticks(pid: int) -> str | None:
 
 
 def started_epoch(pid: int) -> float | None:
-    """Unix start seconds, converted locally where only ps's lstart is available."""
+    """Unix start seconds on the clock as it stands, which a file's time is held against, converted
+    locally where only ps's lstart is available. No identity: a stepped clock moves it."""
     b = birth(pid)
     if b is not None:
         return b[0] + b[1] / 1_000_000
-    start = process_start(pid)
+    start = _clock_start(pid)
     if not start:
         return None
     try:

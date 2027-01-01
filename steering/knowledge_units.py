@@ -284,13 +284,11 @@ def owes(*, major: bool, concluded: bool, spec_passed: bool, card_id: str, issue
     """The knowledge stages of one card (doc 148 §5), beside doc 80's five.
 
     Each stage is `{"state": …}` with the state the obligation's own name (`owes-spec`,
-    `owes-record`, `owes-harvest`) while it stands, `met` once satisfied, `none` where the card
+    `owes-record`) while it stands, `met` once satisfied, `none` where the card
     owes nothing at all, and `unknown` where the data to judge it has not been read — which is
     not `met`, so a fold still warming never passes a card it has not seen. `owes-record` names
     the documents owed and the diff's paths that owe them, and a met spec the unit that
-    satisfied it, so a row can say what to write without re-deriving the join. A harvest has
-    no `met` here: what records that a concluded card was swept is slice 4's, so a concluded
-    card owes its harvest until then.
+    satisfied it, so a row can say what to write without re-deriving the join.
 
     `units` is the synced knowledge's fold and `read` the `knowledge.read` answer, both as the
     daemon holds them; `diff_paths` is the card's branch diff against main, or None when no
@@ -319,7 +317,6 @@ def owes(*, major: bool, concluded: bool, spec_passed: bool, card_id: str, issue
         record = ({"state": "owes-record", "units": owed, "moved": moved} if owed
                   else {"state": "met"})
     return {"spec": spec, "record": record,
-            "harvest": {"state": "none" if not concluded else "owes-harvest"},
             "outcome": {"state": "met" if outcome else "owes-outcome" if major and not concluded else "none"}}
 
 

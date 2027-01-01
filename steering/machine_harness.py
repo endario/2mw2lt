@@ -728,7 +728,8 @@ def _agy_cli_record(pid: int, birth: str) -> str | None:
         except ValueError as why:
             raise _HostRecordUnreadable(f"the ACP host record {path} is malformed: {why}",
                                         "an ACP host record is malformed") from why
-        if (isinstance(rec, dict) and rec.get("agent_pid") == pid and rec.get("agent_birth") == birth
+        if (isinstance(rec, dict) and rec.get("agent_pid") == pid and isinstance(rec.get("agent_birth"), str)
+                and rec["agent_birth"] and runtime_id.same_birth(rec["agent_birth"], birth)
                 and isinstance(rec.get("session"), str) and rec["session"]):
             return rec["session"]
     return None
@@ -753,7 +754,7 @@ def _agy_cli_host() -> tuple[int, str, str] | None:
         acp, account = _agy_acp(argv) if argv else (False, None)
         if not acp:
             continue
-        birth = runtime_id.started_at(pid)
+        birth = runtime_id.born(pid) or runtime_id.started_at(pid)
         if account is None or birth is None:
             return None
         try:

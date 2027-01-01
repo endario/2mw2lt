@@ -25,6 +25,7 @@ import checkout_binding
 import credential
 import ghauth
 import hooks
+import install_grow
 import local_workspace
 import machine_workspaces
 from ghauth import Repository
@@ -197,6 +198,9 @@ def sift(folder: Path, found: list[Found], login: str, said: dict[str, ghauth.Fa
         if (f.path / ".claude").is_symlink():
             left.append(Left(where, "its .claude is a link, and install's files would be written where it leads"))
             continue
+        if checkout_binding.id_at(f.path) and not local_workspace.named_served(f.path):
+            left.append(Left(where, f"an install of its own was begun there: finish it, or run uninstall in {_shown(f.path)}, then install here again"))
+            continue
         if known is not None and known.id in ids and known.id not in picks:
             picks[known.id] = Pick(f.path, known, frozenset({f.slug.lower(), known.slug.lower(), ids[known.id]}))
             continue
@@ -222,6 +226,12 @@ def sift(folder: Path, found: list[Found], login: str, said: dict[str, ghauth.Fa
                    "add it to the 2mw2lt App, then run install again")
         left.append(Left(where, why))
     return sorted(picks.values(), key=lambda p: p.path), left
+
+
+def known(found: list[Found], members: tuple[machine_workspaces.Member, ...], said: dict[str, ghauth.Facts]) -> set[str]:
+    """Every name a flag may give a repository here: its origin's, the registry's and GitHub's now, in lower case."""
+    return {f.slug.lower() for f in found} | {m.repository.lower() for m in members} | {
+        fact.slug.lower() for facts in said.values() for fact in facts.values() if isinstance(fact, Repository)}
 
 
 def charter(e, picks: list[Pick], named: str | None) -> tuple[Pick, str]:
@@ -466,7 +476,10 @@ def install(e, folder: Path, asked: Asked) -> int:
     e.same_platform(asked.door, console)
     folder = folder.resolve()
     refuse_place(e, folder)
+    if not any(machine_workspaces.same(held.root, folder) for _, held in e.registered()) and (standing := install_grow.inside(e, folder)):
+        return install_grow.install(e, sys.modules[__name__], folder, standing, asked)
     refuse_uncaged(e)
+    stood = {folder: e.placing(folder)}
     bound = checkout_binding.id_at(folder)
     held_as, entry = _entry(e, folder, bound)
     roots = _roots(e, folder, bound)
@@ -474,11 +487,11 @@ def install(e, folder: Path, asked: Asked) -> int:
     e.refuse_nested(folder, "")
 
     found, left = walk(folder)
+    stood.update({f.path: e.placing(f.path) for f in found})
     login, said = pin(e, [f.slug for f in found], asked.gh_account, entry.gh_account if entry else None)
-    known = {f.slug.lower() for f in found} | {m.repository.lower() for m in members} | {
-        fact.slug.lower() for facts in said.values() for fact in facts.values() if isinstance(fact, Repository)}
+    names = known(found, members, said)
     for flag, named in (("--with", asked.takes), ("--skip", asked.skips), ("--charter", (asked.charter,) if asked.charter else ())):
-        if missing := [n for n in named if n.lower() not in known]:
+        if missing := [n for n in named if n.lower() not in names]:
             raise e.Stop(f"{flag} {missing[0]}: {_shown(folder)} holds no checkout of it")
 
     door, view = _standing(e, folder, entry, bound, asked.door)
@@ -489,6 +502,7 @@ def install(e, folder: Path, asked: Asked) -> int:
     picks, more = sift(folder, found, login, said, members, asked.takes, skipped)
     left += more
     new = picks
+    stuck: list = []  # members the workspace no longer wants whose checkouts could not be unwired, kept for the next run
     if row is not None:
         if asked.charter:
             raise e.Stop(_CHOSEN.format(door=door))
@@ -497,15 +511,16 @@ def install(e, folder: Path, asked: Asked) -> int:
         left += [Left(str(p.path.relative_to(folder)), _removed(p)) for p in gone_there]
         skipped = _skipping(skipped, gone_there)
         new = [p for p in picks if not wanted(row.get("repositories"), p)]
-        for p in gone_there:
-            _let_go(e, p.path, roots)
+        with e.writing(stood, folder):
+            stuck = [p.member for p in gone_there if not _let_go(e, p.path, roots)]
     ids = {p.fact.id for p in picks}
     gone = [m for m in members if m.id not in ids]
     if row is not None:
-        gone = _unwired(e, row.get("repositories"), gone, [*picks, *gone_there], roots)
+        with e.writing(stood, folder):
+            gone = [*_unwired(e, row.get("repositories"), gone, [*picks, *gone_there], roots), *stuck]
     skips = {s.lower() for s in asked.skips}
     for m in members:
-        if (m in gone or m.id in ids) and skips & {m.repository.lower(), *(n for p in picks if p.fact.id == m.id for n in p.names)}:
+        if (m in gone and m not in stuck or m.id in ids) and skips & {m.repository.lower(), *(n for p in picks if p.fact.id == m.id for n in p.names)}:
             raise e.Stop(f"--skip {m.repository}: it is in the workspace already; remove it in Workspace settings on {door}, then run "
                          "install again")
     _say_folder(e, folder, picks, new, left, gone, row is not None)
@@ -551,17 +566,19 @@ def install(e, folder: Path, asked: Asked) -> int:
             door, authority = e.admitted(console, token, w)
             e.say("machine", f"this machine is admitted to {authority}")
             gone_there = removed(w.get("repositories"), picks, members, asked.takes) if held_as == authority and not created else []
-            for p in gone_there:
-                e.say("left out", f"{p.path.relative_to(folder)}: {_removed(p)}")
-                _let_go(e, p.path, roots)
-            if held_as == authority and not created:
-                gone = _unwired(e, w.get("repositories"), gone, [*picks, *gone_there], roots)
+            with e.writing(stood, folder):
+                for p in gone_there:
+                    e.say("left out", f"{p.path.relative_to(folder)}: {_removed(p)}")
+                    if not _let_go(e, p.path, roots):
+                        stuck.append(p.member)
+                if held_as == authority and not created:
+                    gone = [*_unwired(e, w.get("repositories"), gone, [*picks, *gone_there], roots), *stuck]
             new = [] if created else [p for p in picks if p not in gone_there and not wanted(w.get("repositories"), p)]
             picks = [p for p in picks if p not in gone_there and p not in new]
             skipped = _skipping(skipped, [*others, *gone_there])
             if new and not owner:
                 skipped, new = _owners(e, folder, name, skipped, new)
-            door = _publish(e, folder, door, authority, entry, login, picks, gone, skipped)
+            door = _publish(e, folder, door, authority, entry, login, picks, gone, skipped, stood)
             _say_more(e, w.get("name") or name, new)  # before the page, which shows these as not in the workspace
             e.tell_browser(console, token, {"folder": name, "workspace": authority, "team": team["id"], "created": created})
         else:
@@ -588,7 +605,7 @@ def install(e, folder: Path, asked: Asked) -> int:
             picks = [p for p in picks if wanted(row.get("repositories"), p)]
         picks = sorted([*picks, *new], key=lambda p: p.path)
         if new or row is not None:
-            door = _publish(e, folder, door, authority, entry, login, picks, gone, skipped)
+            door = _publish(e, folder, door, authority, entry, login, picks, gone, skipped, stood)
         e.say("hooks", "written")
         now, passed = _grants(e, console, token, door, team["id"] if team else None, authority, picks,
                               [p for p in approved if p in picks], owner)
@@ -820,21 +837,23 @@ def _grants(e, console: str, token: str | None, door: str, team: str | None, aut
     return wait(e, on_session, passed_over, picks, asked, console)
 
 
-def _publish(e, folder: Path, door: str, authority: str, entry, login: str, picks: list[Pick], gone: list, skipped: tuple[str, ...]) -> str:
+def _publish(e, folder: Path, door: str, authority: str, entry, login: str, picks: list[Pick], gone: list, skipped: tuple[str, ...],
+             stood: dict[Path, tuple]) -> str:
     """The folder and its checkouts wired to the workspace, and the door they are wired at. The folder goes before its
     checkouts, which name it, so a run stopped between two of them resumes on what the registry holds."""
     e.say_moves(folder, authority, door)
     where = machine_workspaces.directory(Path.home())
-    with machine_workspaces.locked(where):
-        door = e.followed_door(where, authority, folder, door)
-        e.record(folder, door, authority)
-        machine_workspaces.replace_locked(where, authority, machine_workspaces.Entry(
-            folder, door, entry.capability_file if entry else None, entry.port if entry else None, login,
-            tuple([*(p.member for p in picks), *(m for m in gone if folder in m.path.parents)]), skipped))
-    machine_workspaces.poke()
-    hooks.hooks_install(folder, local=False, workspace_id=authority)
-    for p in picks:
-        wire(e, p.path, folder, authority)
+    with e.writing(stood, folder, *(p.path for p in picks)):
+        with machine_workspaces.locked(where):
+            door = e.followed_door(where, authority, folder, door)
+            e.record(folder, door, authority)
+            machine_workspaces.replace_locked(where, authority, machine_workspaces.Entry(
+                folder, door, entry.capability_file if entry else None, entry.port if entry else None, login,
+                tuple([*(p.member for p in picks), *(m for m in gone if folder in m.path.parents)]), skipped))
+        machine_workspaces.poke()
+        hooks.hooks_install(folder, local=False, workspace_id=authority)
+        for p in picks:
+            wire(e, p.path, folder, authority)
     return door
 
 
@@ -857,6 +876,8 @@ def unwire(e, checkout: Path) -> None:
     """What `wire` wrote, taken back; the exclusions stay, as an uninstalled checkout's do."""
     if not local_workspace.own_checkout(checkout):
         return
+    if (checkout / ".claude").is_symlink():
+        raise _Kept(f"{checkout / '.claude'} is a link, and what it leads to may not be install's")
     hooks.uninstall(checkout)
     hooks.launcher_path(checkout).unlink(missing_ok=True)
     done = subprocess.run(["git", "-C", str(checkout), "config", "--local", "--unset-all", "steering.served"],
@@ -872,16 +893,25 @@ def _wired(checkout: Path, roots: tuple[Path, ...]) -> bool:
     return bool(served) and any(machine_workspaces.same(Path(served), root) for root in roots)
 
 
-def _unwired(e, rows: list[dict] | None, gone: list, picks: list[Pick], roots: tuple[Path, ...]) -> list:
-    """`gone`, the members no pick is, without those removed in the workspace's settings, whose checkouts are unwired
-    and said: GitHub may show this login nothing of one by now, so no pick says it."""
+def ended(rows: list[dict] | None, gone: list) -> list:
+    """Those of `gone`, the members no pick is, that were removed in the workspace's settings."""
     held = {r.get("repository_id") or (r.get("repository") or "").lower() for r in rows or []}
-    ended = [m for m in gone if m.id not in held and m.repository.lower() not in held]
-    for m in ended:
+    return [m for m in gone if m.id not in held and m.repository.lower() not in held]
+
+
+def _unwired(e, rows: list[dict] | None, gone: list, picks: list[Pick], roots: tuple[Path, ...]) -> list:
+    """`gone` without those removed in the workspace's settings, whose checkouts are unwired and said: GitHub may show
+    this login nothing of one by now, so no pick says it. One that could not be unwired stays, for the next run."""
+    over = ended(rows, gone)
+    for m in list(over):
         # Another repository may have been cloned where it was, and is this folder's in its own right.
-        if m.path not in {p.path for p in picks} and _wired(m.path, roots) and _release(e, m.path):
+        if m.path in {p.path for p in picks} or not _wired(m.path, roots):
+            continue
+        if _release(e, m.path):
             e.say("left out", f"{m.repository}: removed in Workspace settings, so {_shown(m.path)} is unwired")
-    return [m for m in gone if m not in ended]
+        else:
+            over.remove(m)
+    return [m for m in gone if m not in over]
 
 
 def _let_go(e, checkout: Path, roots: tuple[Path, ...]) -> bool:
@@ -923,14 +953,24 @@ def _named(folder: Path, *roots: Path) -> set[Path]:
 def installed(e, folder: Path) -> bool:
     """Whether a folder that no lookup finds still holds what an install left, for an uninstall to finish: one that
     was stopped or refused part-way has let go of the registry entry or the binding a lookup reads."""
-    home = Path.home().resolve()
-    return home in folder.parents and (checkout_binding.id_at(folder) is not None or e.moving(folder) is not None
-                                       or any(machine_workspaces.same(held.root, folder) for _, held in e.registered()) or bool(_named(folder)))
+    return Path.home().resolve() in folder.parents and _stands(e, folder)
+
+
+def _stands(e, folder: Path) -> bool:
+    return (checkout_binding.id_at(folder) is not None or e.moving(folder) is not None or install_grow.around(e, folder) is not None
+            or any(machine_workspaces.same(held.root, folder) for _, held in e.registered()) or bool(_named(folder)))
 
 
 def uninstall(e, folder: Path, machine: bool = False) -> int:
     """The folder's own wiring and every checkout that names it: the members, and any the walk finds."""
     folder = folder.resolve()
+    if not _stands(e, folder):
+        e.say("folder", f"{_shown(folder)} is uninstalled already")
+        return 0 if not machine or e.unprovision_machine(Path.home()) else 1
+    if install_grow.around(e, folder) is not None:
+        if machine:
+            raise e.Stop(f"{folder} gave its repositories to another checkout's workspace: run uninstall --machine in that checkout")
+        return install_grow.uninstall(e, sys.modules[__name__], folder)
     _foldable(e, [folder], "uninstall")
     bound = checkout_binding.id_at(folder)
     was = next((held.root for key, held in e.registered() if key == bound), folder)
@@ -952,7 +992,7 @@ def uninstall(e, folder: Path, machine: bool = False) -> int:
     return code if len(unwired) == len(wired) else 1
 
 
-def checkout_of(e, root: Path, action: str) -> bool:
+def checkout_of(e, root: Path, action: str, machine: bool = False) -> bool:
     """Whether the checkout at `root` was a folder's and is no more: one moved out of its folder is unwired here,
     alone. One that still is stops the run, since the folder is what is installed."""
     served = "" if (root / checkout_binding.BINDING).exists() else local_workspace.named_served(root)
@@ -960,6 +1000,11 @@ def checkout_of(e, root: Path, action: str) -> bool:
         return False
     if e.agentjob.root(Path.home()).resolve() in root.resolve().parents:
         raise e.Stop(f"{root} is a clone 2mw2lt made for a launch; run {action} on {served}")
+    if action == "uninstall" and install_grow.leave(e, sys.modules[__name__], root, machine):
+        return True
+    beside = next((held for _, held in e.registered() if held.around and machine_workspaces.same(held.root, Path(served))), None)
+    if beside is not None:
+        raise e.Stop(f"{root} is in the workspace of {beside.root}: run {action} on {beside.around.folder}, which holds both")
     folder = next((held.root for _, held in e.registered() if held.members is not None
                    and machine_workspaces.same(held.root, Path(served)) and machine_workspaces.holds(held.root, root)), None)
     if folder is not None:

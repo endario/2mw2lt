@@ -33,6 +33,15 @@ class Member:
 
 
 @dataclass(frozen=True)
+class Around:
+    """The folder a checkout's workspace took other repositories from, those it took, and those left out. The root
+    stays the checkout (the agent's registry.Entry.Around)."""
+    folder: Path
+    members: tuple[Member, ...]
+    skipped: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class Entry:
     root: Path
     door: str
@@ -43,6 +52,7 @@ class Entry:
     # was told to leave out (stage 2 design S1; the agent's registry.Entry).
     members: tuple[Member, ...] | None = None
     skipped: tuple[str, ...] = ()
+    around: Around | None = None  # a checkout's alone
     # Set by `entries` alone: the other registered roots this one holds, lies inside or is under
     # another spelling.
     nested: tuple[Path, ...] = ()
@@ -70,7 +80,7 @@ def parse(text: str) -> Entry:
     if name is not None and (not isinstance(name, str) or not name.strip()):
         raise ValueError("gh_account is a nonempty login or null")
     members, skipped = _folder(o, Path(root))
-    return Entry(Path(root), door.rstrip("/"), Path(cap) if cap else None, port, name, members, skipped)
+    return Entry(Path(root), door.rstrip("/"), Path(cap) if cap else None, port, name, members, skipped, _around(o, Path(root)))
 
 
 _OWNER_NAME = re.compile(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}")
@@ -99,6 +109,28 @@ def _folder(o: dict, root: Path) -> tuple[tuple[Member, ...] | None, tuple[str, 
         seen.add(number)
         members.append(Member(Path(path), repository, number))
     return tuple(members), tuple(skipped)
+
+
+def _around(o: dict, root: Path) -> Around | None:
+    """What a checkout's entry says of the folder around it. One that does not fit the root is no entry, as the agent
+    reads it."""
+    if "around" not in o:
+        return None
+    said = o["around"]
+    folder = said.get("folder") if isinstance(said, dict) else None
+    if "members" in o or not isinstance(folder, str) or "members" not in said:
+        raise ValueError("around is a folder, its members and what was skipped, of a root that is a checkout")
+    if not os.path.isabs(folder) or os.path.normpath(folder) != folder or Path(folder) not in root.parents:
+        raise ValueError("around names the folder the root lies in")
+    members, skipped = _folder(said, Path(folder))
+    if any(m.path == root or root in m.path.parents for m in members):
+        raise ValueError("a member around the root is another checkout")
+    return Around(Path(folder), members, skipped)
+
+
+def _listed(members: tuple[Member, ...], skipped: tuple[str, ...]) -> dict:
+    return {"members": [{"path": str(m.path), "repository": m.repository, "id": m.id} for m in members],
+            **({"skipped": list(skipped)} if skipped else {})}
 
 
 def entries(where: Path, log: Callable[[str], None] = print) -> dict[Path, Entry]:
@@ -229,9 +261,9 @@ def _write(where: Path, authority: str, entry: Entry) -> Path:
            "capability_file": str(entry.capability_file) if entry.capability_file else None,
            "port": entry.port, "gh_account": entry.gh_account}
     if entry.members is not None:
-        doc["members"] = [{"path": str(m.path), "repository": m.repository, "id": m.id} for m in entry.members]
-        if entry.skipped:
-            doc["skipped"] = list(entry.skipped)
+        doc |= _listed(entry.members, entry.skipped)
+    elif entry.around is not None:
+        doc["around"] = {"folder": str(entry.around.folder), **_listed(entry.around.members, entry.around.skipped)}
     spool.write_atomic(path, json.dumps(doc, indent=1) + "\n", mode=0o600)
     return path
 

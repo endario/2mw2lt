@@ -70,8 +70,10 @@ python_floor.require()
 import asyncio
 import base64
 import contextlib
+import fcntl
 import contextvars
 import dataclasses
+import datetime
 import getpass
 import hashlib
 import http.client
@@ -110,6 +112,7 @@ import door as door_mod  # noqa: E402
 import envfile  # noqa: E402
 import machine_workspaces  # noqa: E402
 import checkout_binding  # noqa: E402
+import local_workspace  # noqa: E402
 import spool  # noqa: E402
 import tracksdoc  # noqa: E402
 import ghauth  # noqa: E402
@@ -1459,7 +1462,25 @@ def is_reading(answer: dict) -> bool:
     worker = answer.get("worker")
     return (isinstance(answer.get("host"), str) and blocks(answer.get("reviews_off")) and isinstance(worker, dict)
             and worker.get("state") in ("ready", "blocked", "unknown") and blocks(worker.get("blocks"))
-            and (worker["state"] == "blocked") == bool(worker["blocks"]) and isinstance(worker.get("why", ""), str))
+            and (worker["state"] == "blocked") == bool(worker["blocks"]) and isinstance(worker.get("why", ""), str)
+            and waits(worker))
+
+
+def waits(worker: dict) -> bool:
+    """Whether what the reading says a worker would wait for, if it says any, is in the shape this install can say."""
+    wait = worker.get("waits")
+    return wait is None or (worker["state"] == "unknown" and isinstance(wait, dict) and isinstance(wait.get("said"), str)
+                            and bool(wait["said"]) and isinstance(wait.get("until") or "", str))
+
+
+def until(stamp: str | None) -> str:
+    """When a wait ends, on this machine's clock, with its date where that is not today's; "" where none is known."""
+    try:
+        at = datetime.datetime.fromisoformat(stamp or "").astimezone()
+    except ValueError:
+        return ""
+    today = datetime.datetime.fromtimestamp(time.time()).date() == at.date()
+    return f", until {at:%H:%M}" if today else f", until {at.day} {at:%b %H:%M}"
 
 
 def ask_readiness(door: str, seconds: float) -> tuple[dict | None, str, float | None]:
@@ -1500,7 +1521,8 @@ def wait_for_readiness(door: str, console: str) -> dict:
         if got is None and pause is None:
             break
         state = got["worker"]["state"] if got else ""
-        if state == "ready" or state == "blocked" and now - since >= SETTLED:
+        stands = state == "blocked" or bool(got and got["worker"].get("waits"))
+        if state == "ready" or stands and now - since >= SETTLED:
             return say_readiness(got, door, console)
         if not waiting:
             say("", "checking whether it can start work on this machine, two minutes at most…")
@@ -1508,7 +1530,7 @@ def wait_for_readiness(door: str, console: str) -> dict:
         sleep(max(0.0, min(max(READY_POLL, pause or 0.0), deadline - now)))
     if got is None:
         got = {"host": "", "worker": {"state": "unknown", "blocks": [], "why": why}, "reviews_off": []}
-    elif got["worker"]["state"] == "blocked":
+    elif stands:
         got = {**got, "worker": {"state": "unknown", "blocks": [], "why": "what this machine tells 2mw2lt was still changing"}}
     return say_readiness(got, door, console)
 
@@ -1518,6 +1540,9 @@ def say_readiness(got: dict, door: str, console: str) -> dict:
     worker = got["worker"]
     if worker["state"] == "ready":
         say("ready", f"{WORKER} can start on this machine now")
+    elif wait := worker.get("waits"):
+        say("waits", f"{WORKER} would wait on this machine for now: {wait['said']}{until(wait.get('until'))}")
+        say("", f"that ends by itself; your desk shows whether a worker can start: {door}")
     elif worker["state"] == "unknown":
         say("not known", f"whether {WORKER} can start on this machine: {worker.get('why') or '2mw2lt gave no reason'}")
         say("", f"the install itself is done; your desk shows the answer once there is one: {door}")
@@ -1973,6 +1998,13 @@ def run_installer(installed: Path, root: Path, door: str, port: int) -> None:
 def ensure_agent(root: Path, authority: str, door: str) -> int:
     """The port of the machine's one agent, serving this workspace (doc 130). The workspace must
     already name `door` in its `.env`: the agent serves a registered workspace only then."""
+    with wiring():
+        if not any(key == authority and machine_workspaces.same(held.root, root) for key, held in registered()):
+            raise Stop(f"{root} was uninstalled while this ran: run install again")
+        return _agent_serving(root, door)
+
+
+def _agent_serving(root: Path, door: str) -> int:
     port = machine_port()
     if agent_answers(port, root):
         # A fleet machine already serving this workspace otherwise runs no installer again. Its
@@ -2155,6 +2187,49 @@ def grant_codex(root: Path) -> None:
 # the earlier one.
 KEYCHAIN_CLOSED = "usually because a Mac's login keychain is closed to a session away from its screen"
 UNLOCK = "unlock the login keychain in this shell (`security unlock-keychain`)"
+
+
+@contextlib.contextmanager
+def wiring():
+    """One install writing at a time, or one uninstall, on this machine: what either writes is the registry and every
+    checkout it names, and a run between the two would leave one without the other. The registry's own lock is
+    taken within it and is the agent's too, which waits for a door an uninstall ends."""
+    where = machine_workspaces.directory(Path.home())
+    where.mkdir(parents=True, exist_ok=True, mode=0o700)
+    fd = os.open(where, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            say("machine", "another install or uninstall is writing here; this one goes on when it ends")
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        try:
+            stands = os.path.samestat(os.fstat(fd), os.stat(where))
+        except FileNotFoundError:
+            stands = False
+        if not stands:
+            raise machine_workspaces.Removed("2mw2lt was uninstalled from this machine meanwhile")
+        yield
+    finally:
+        os.close(fd)
+
+
+def placing(at: Path) -> tuple:
+    """What this machine's records make of a place: its binding, whose checkout it is, and what is registered there."""
+    return (checkout_binding.id_at(at), local_workspace.named_served(at),
+            [(key, held.members, held.around) for key, held in registered() if machine_workspaces.same(held.root, at)])
+
+
+@contextlib.contextmanager
+def writing(stood: dict[Path, tuple], *places: Path):
+    """`wiring`, by an install that has asked or waited since it read each of `places` into `stood` (`placing`): refused
+    where another run has changed one, since what this one is about to write was decided on what it was."""
+    with wiring():
+        for at in places:
+            if placing(at) != stood[at]:
+                raise Stop(f"{at} was installed or uninstalled by another run while this one was under way, so this one stopped: run install again")
+        yield
+        stood.update({at: placing(at) for at in places})
 
 
 def _named(said: dict[str, str]) -> str:
@@ -2550,6 +2625,11 @@ def install(root: Path | None, team: str | None = None,
         unnamed = served_identity(root)
         sandboxed(Path.home())
         service_plugin(Path.home())
+    import install_folder
+    with wiring():
+        if machine is None:
+            install_folder.checkout_of(sys.modules[__name__], root, "install")
+        stood = {root: placing(root)}
     repo = repository(root)
     say("repository", repo)
     refuse_nested(root, repo)
@@ -2638,13 +2718,15 @@ def install(root: Path | None, team: str | None = None,
             # Named before admission, written after it: a sign-in that cannot admit leaves the root bare.
             author = noreply_identity(access, console) if unnamed else {}
             door, authority, team_id, owner = admit_on_go(console, token, access, repo, team, door_named, bound)
-            if unnamed:
-                give_identity(root, unnamed, author)
-            begin_move(root, door, priors)
-            record(root, door, authority)
+            with writing(stood, root):
+                if unnamed:
+                    give_identity(root, unnamed, author)
+                begin_move(root, door, priors)
+                record(root, door, authority)
             say("machine", f"this machine is admitted to {authority}")
             wait_for_go_grant(console, door, token, team_id, repo, owner)
-            left, kept_doors = let_go(priors, authority, door, root)
+            with writing(stood, root):
+                left, kept_doors = let_go(priors, authority, door, root)
         finally:
             end_session(console, token)
     else:
@@ -2661,11 +2743,12 @@ def install(root: Path | None, team: str | None = None,
         else:
             say("github", f"the workspace's door does not say whether the App reaches {repo}: it runs a release "
                           "before this plugin's, so this run cannot check the grant")
-        if priors and move is None:
-            # Written before the old doors go: a stop before the binding is durable leaves a checkout bound
-            # to its alias, which only this record shows an install of this machine's was moving.
-            begin_move(root, door, priors)
-        left, kept_doors = let_go(priors, authority, door, root)
+        with writing(stood, root):
+            if priors and move is None:
+                # Written before the old doors go: a stop before the binding is durable leaves a checkout bound
+                # to its alias, which only this record shows an install of this machine's was moving.
+                begin_move(root, door, priors)
+            left, kept_doors = let_go(priors, authority, door, root)
         if machine is not None and unnamed:
             repair_identity(console, root, authority, unnamed, f"install {repo} on {label}", login)
     # The .env and the entry are published under the registry's lock, which the agent's move of a
@@ -2677,22 +2760,24 @@ def install(root: Path | None, team: str | None = None,
     # Said before the lock: it asks the agent which sessions each moved root holds.
     say_moves(root, authority, door)
     where = machine_workspaces.directory(Path.home())
-    with machine_workspaces.locked(where):
-        if reinstalled:
-            door = followed_door(where, authority, root, door)
-        # Any entry of this root's, however it spells it and whoever else names its door; a folder's first,
-        # whose members are kept: without them its root would be served as a checkout.
-        held = min((e for _, e in registered() if machine_workspaces.same(e.root, root)),
-                   key=lambda e: e.members is None, default=None)
-        wire(root, door, authority)
-        machine_workspaces.replace_locked(where, authority, machine_workspaces.Entry(
-            root.resolve(), door, held.capability_file if held else None, held.port if held else None, name,
-            tuple(dataclasses.replace(m, path=root.resolve() / m.path.relative_to(held.root)) for m in held.members)
-            if held and held.members is not None else None, held.skipped if held else ()))
-    say("hooks", "written")
-    grant_codex(root)
-    machine_workspaces.poke()
-    finish_move(root, kept_doors)
+    with writing(stood, root):
+        with machine_workspaces.locked(where):
+            if reinstalled:
+                door = followed_door(where, authority, root, door)
+            # Any entry of this root's, however it spells it and whoever else names its door; a folder's first,
+            # whose members are kept: without them its root would be served as a checkout. A checkout's keeps what
+            # its workspace took in beside it, spelled as its root was.
+            held = min((e for _, e in registered() if machine_workspaces.same(e.root, root)),
+                       key=lambda e: (e.members is None, e.around is None), default=None)
+            wire(root, door, authority)
+            machine_workspaces.replace_locked(where, authority, machine_workspaces.Entry(
+                held.root if held and held.around else root.resolve(), door, held.capability_file if held else None, held.port if held else None, name,
+                tuple(dataclasses.replace(m, path=root.resolve() / m.path.relative_to(held.root)) for m in held.members)
+                if held and held.members is not None else None, held.skipped if held else (), held.around if held else None))
+        say("hooks", "written")
+        grant_codex(root)
+        machine_workspaces.poke()
+        finish_move(root, kept_doors)
     port = ensure_agent(root, authority, door)
     say("agent", f"serving {authority} on 127.0.0.1:{port}")
     if machine is None:
@@ -3006,6 +3091,19 @@ def uninstall(root: Path, machine: bool = False) -> int:
     # admitted on the platform however clean this checkout is, so the exit says it: a scripted
     # decommission learns it was not whole.
     return 0 if resolved and swept else 1
+
+
+def uninstall_at(root: Path, folder: Path | None, machine: bool) -> int:
+    """`uninstall` of whatever stands there: a folder, a checkout some folder or checkout took in, or one of its own."""
+    import install_folder
+    this = sys.modules[__name__]
+    if folder is not None:
+        return install_folder.uninstall(this, folder, machine)
+    if install_folder.checkout_of(this, root, "uninstall", machine):
+        return 0 if not machine or unprovision_machine(Path.home()) else 1
+    if held := next((h for _, h in registered() if h.around and machine_workspaces.same(h.root, root)), None):
+        return install_folder.install_grow.uninstall_root(this, install_folder, root, held, machine)
+    return uninstall(root, machine)
 
 
 def _remove_local(root: Path, bound: str | None, held: Path | None) -> None:
@@ -3735,18 +3833,17 @@ def main(argv: list[str]) -> int:
             return adopt_lanes(root, merge, gh_account)
         if action == "desk":
             return open_desk(root)
+        if action == "uninstall":
+            with wiring():
+                return uninstall_at(root, folder, machine)
         if folder is not None:
-            return install_folder.uninstall(this, folder, machine) if action == "uninstall" else install_folder.install(
+            return install_folder.install(
                 this, folder, install_folder.Asked(team, gh_account, invite, login, move_root, door, tracks,
                                                    *(named.get(f, [None])[0] for f in ("--name", "--charter")),
                                                    *(tuple(named.get(f, ())) for f in ("--with", "--skip"))))
-        if root is not None and install_folder.checkout_of(this, root, action) and action == "uninstall":
-            return 0
-        if action == "install" and root is not None and paths:
+        if root is not None and paths:
             install_folder.refuse_inside(this, root, Path(paths[0]))
-        return uninstall(root, machine) if action == "uninstall" else install(root, team, gh_account, invite,
-                                                                              login, machine_only, move_root, door, tracks,
-                                                                              **({"cloned": True} if clone else {}))
+        return install(root, team, gh_account, invite, login, machine_only, move_root, door, tracks, **({"cloned": True} if clone else {}))
     except KeyboardInterrupt:
         raise Stop(f"stopped at {_at or action}; run {action} again to resume") from None
     except LocalReadTimeout as e:

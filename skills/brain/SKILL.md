@@ -901,13 +901,19 @@ waiting. A session that would otherwise sit polling for a moment can end its tur
 by the firing instead, which is what releases its capacity to the work that needs it now.
 
 Lodge one on your own enrolment (`timer_lodge`, or `timer.py <your session> lodge --json-file -`
-where no typed tool exists). It fires once, at a moment or after a delay, addressed to yourself,
-the seat, or a named session:
+where no typed tool exists), addressed to yourself, the seat, or a named session. It fires once, at a
+moment or after a delay, or repeats on a cron schedule:
 
 ```json
 {"text": "ship the release notes", "target": {"kind": "self"}, "when": {"at": "2026-11-01T09:00:00Z"}}
 {"text": "brief the owner", "target": {"kind": "seat"}, "when": {"after_seconds": 3600}}
+{"text": "read the week's lessons", "target": {"kind": "seat"}, "when": {"cron": "0 9 * * 1", "zone": "Asia/Singapore", "until": "2027-06-30T00:00:00Z"}}
 ```
+
+A reminder you would lodge again each time it fires is one repeating timer. `cron` is five fields, its
+minutes at least five apart, read in `zone`, UTC without one; `until` ends it, and so does a cancel. An outage costs one late firing, never a burst. A firing nobody answered is replaced by the
+next, and its delivery can no longer be answered: answer the newest. A snooze moves one firing and
+the schedule goes on. When the session it addresses has left, the seat is told once and it ends.
 
 The text is your own words for the moment it fires, carried whole. A **seat-targeted timer
 follows the current holder**, not the session that lodged it: whoever holds the seat when it
@@ -921,9 +927,6 @@ firing text and a delivery id; it is answered (`timer_answer`) with that exact d
 named. `timer_cancel` ends one the same way. `timer_list` pages what stands; with `history` it
 also pages the settled timers after them. `timer_read` reads one timer, and `timer_history` (under
 `timer.py <session> history <id>`) pages what fired.
-
-This build takes `at` and `after_seconds` only. Cron, conditions, move and re-address are not
-implemented, and a body naming one is refused outright — never accepted and left inert.
 
 ## Claim work before a branch exists
 

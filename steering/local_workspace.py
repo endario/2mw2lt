@@ -152,8 +152,12 @@ def placed_served(root: Path) -> Path | None:
     cuts it. None for any other checkout, or for a served root that is not a directory. A session
     resumed or rehomed in such a clone is told no STEERING_WORKSPACE, and its hold, enrolment and
     records still belong to the served root the agent serves, never to the clone. The configuration
-    file is read, never git asked: this runs in every hook, under its budget (#3064)."""
+    file is read, never git asked: this runs in every hook, under its budget (#3064). A folder whose
+    repositories a checkout's workspace took in answers for that checkout."""
     served = named_served(root)
+    if not served and not _is_checkout(root) and (beside := _folder_serves(root)) not in (None, root):
+        _trusted_folder(root)
+        return beside
     if not served or not os.path.isabs(served) or not Path(served).is_dir():
         return None
     folder = Path(served)
@@ -315,18 +319,26 @@ _WORKSPACE_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 
 def _named_folder(d: Path) -> bool:
-    """Whether the binding in `d` names a workspace this login's own registry, outside `d`, holds as `d`."""
+    """Whether the binding in `d` names a workspace this login's own registry, outside `d`, holds as `d`, or as a
+    checkout's that took in the repositories of `d`."""
+    return _folder_serves(d) is not None
+
+
+def _folder_serves(d: Path) -> Path | None:
+    """The root of the workspace the folder `d` is of: `d`, or the checkout whose workspace took in what it holds."""
     try:
         if not stat.S_ISREG(os.lstat(d / _BINDING).st_mode):
-            return False
+            return None
         bound = (d / _BINDING).read_text().strip()
         if not _WORKSPACE_ID.fullmatch(bound):
-            return False
+            return None
         where = os.environ.get("STEERING_AGENT_REGISTRY") or Path.home() / ".config" / "2mw2lt" / "workspaces"
         entry = json.loads((Path(where) / f"{bound}.json").read_text())
-        return os.path.samefile(entry["root"], d)
+        if "around" in entry:
+            return Path(entry["root"]) if os.path.samefile(entry["around"]["folder"], d) and own_checkout(Path(entry["root"])) else None
+        return d if os.path.samefile(entry["root"], d) else None
     except (OSError, ValueError, KeyError, TypeError):
-        return False
+        return None
 
 
 class UntrustedFolder(subprocess.CalledProcessError):

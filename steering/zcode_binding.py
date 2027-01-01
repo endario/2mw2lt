@@ -20,6 +20,7 @@ from pathlib import Path
 
 import atomic_file  # noqa: E402  # steering/ is on the path of every importer
 import bearer_file  # noqa: E402
+import runtime_id  # noqa: E402
 from local_workspace import errno_name, local_read  # noqa: E402
 
 # The claim cadence (holder.FRESH_S): a binding older than this names a process whose session
@@ -78,6 +79,12 @@ def publish(ws: Path, psession: str, cwd: str, pid: int | None = None, at: float
     path = binding_path(ws, pid)
     now = at if at is not None else time.time()
     record = {"psession": psession, "cwd": str(cwd), "pid": pid, "at": now}
+    # The birth names the process where `at` cannot: a stepped clock moves one against the other (#15532).
+    # A Linux cage numbers its processes apart from the machine, so there a sandboxed launch's hook would
+    # read another process's birth, or none, for the pid the machine's readers know: it records none.
+    apart = bearer_file.launched() and sys.platform != "darwin"
+    if (since := None if apart else runtime_id.born(pid)) is not None:
+        record["since"] = since
     if workspace is not None:
         record["workspace"] = str(workspace)
     if proof is None:
