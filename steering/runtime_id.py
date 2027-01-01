@@ -3,6 +3,7 @@ from __future__ import annotations
 import ctypes
 import ctypes.util
 import hashlib
+import io
 import json
 import math
 import os
@@ -16,6 +17,10 @@ from pathlib import Path
 import atomic_file
 import bearer_file
 from local_workspace import process_argv, process_env as process_env
+
+TYPE_CHECKING = False  # a type checker reads it as true; typing's own would load typing in every hook
+if TYPE_CHECKING:
+    import datetime
 
 NODE_FILE = Path(os.environ.get("STEERING_NODE_FILE", str(Path.home() / ".steering" / "node-id")))
 
@@ -58,19 +63,59 @@ def process_start(pid: int, timeout: float = 1.0) -> str | None:
     """`pid`'s start as `ps` prints it, counted from the boot instant the agent kept for this boot where
     it kept one: `ps` counts from the kernel's, which a stepped clock moves (#15532). So where one is kept
     and `/proc` does not answer, the start is unreadable, never `ps`'s."""
-    kept = _kept_boot()
-    if kept is None:
+    kept, zone = _kept_boot(), _kept_zone()
+    if kept is not None:
+        sec = _proc_start(pid, kept)
+    elif zone is None:
         return _clock_start(pid, timeout)
-    sec = _proc_start(pid, kept)
-    return _printed(sec) if sec is not None else None
+    else:
+        b = birth(pid)
+        sec = b[0] if b else _proc_start(pid)
+        if sec is None:
+            sec = _ps_epoch(pid, timeout)
+    return _printed(sec, zone) if sec is not None else None
 
 
-def _printed(sec: int) -> str:
-    """sec as `ps` prints an lstart in the C locale, whatever locale this process has set."""
-    t = time.localtime(sec)
+def _printed(sec: int, zone: datetime.tzinfo | None = None) -> str:
+    """sec as `ps` prints an lstart in the C locale, whatever locale this process has set: in `zone`, or in
+    this process's own."""
+    if zone is None:
+        t = time.localtime(sec)
+    else:
+        import datetime  # only where a zone is kept, as zoneinfo is in _kept_zone
+        t = datetime.datetime.fromtimestamp(sec, zone).timetuple()
     day = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")[t.tm_wday]
     month = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")[t.tm_mon - 1]
     return f"{day} {month} {t.tm_mday:2d} {t.tm_hour:02d}:{t.tm_min:02d}:{t.tm_sec:02d} {t.tm_year}"
+
+
+def _kept_zone() -> datetime.tzinfo | None:
+    """The zone the agent kept beside the node id (Go's `proc.KeepZone`), which a start is printed in, or None
+    where it kept none. Read here and never written, as `_kept_boot` is."""
+    try:
+        raw = (Path(os.path.realpath(NODE_FILE)).parent / "zone").read_bytes()
+    except OSError:
+        return None
+    # One that ends before its footer's last line break is torn, and version 1 has no footer to tell.
+    if raw[4:5] < b"2" or not raw.endswith(b"\n"):
+        return None
+    import zoneinfo  # only where a zone is kept: a hook pays for each import
+    try:
+        return zoneinfo.ZoneInfo.from_file(io.BytesIO(raw))
+    except Exception:  # what a file that is no zone raises is not one kind
+        return None
+
+
+def _ps_epoch(pid: int, timeout: float) -> int | None:
+    """`pid`'s start in whole Unix seconds by `ps`, asked in UTC: it opens no zone file outside the system's."""
+    import calendar  # only where a zone is kept and the kernel gives no birth
+    try:
+        out = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True, timeout=timeout,
+                             env={**os.environ, "LC_ALL": "C", "TZ": "UTC0"}).stdout.split()
+        month = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split().index(out[1]) + 1
+        return calendar.timegm(time.strptime(f"{month} {' '.join(out[2:])}", "%m %d %H:%M:%S %Y"))
+    except (OSError, subprocess.TimeoutExpired, ValueError, IndexError):
+        return None
 
 
 def _clock_start(pid: int, timeout: float = 1.0) -> str | None:
@@ -243,7 +288,7 @@ def same_birth(one: str, other: str) -> bool:
     def printed(birth: str) -> str | None:
         native = _NATIVE_BIRTH.fullmatch(birth)
         try:
-            return _printed(int(native[1])) if native else None
+            return _printed(int(native[1]), _kept_zone()) if native else None
         except (OverflowError, ValueError, OSError):
             return None  # no instant a clock can show
     return one == other or printed(one) == other or printed(other) == one
@@ -282,6 +327,13 @@ def started_epoch(pid: int) -> float | None:
         return candidates.pop() if len(candidates) == 1 else None
     except (ValueError, OverflowError, OSError):
         return None
+
+
+def kept_epoch(pid: int) -> float | None:
+    """Unix start seconds counted from the boot instant the agent kept (Go's `proc.KeptEpoch`), or None
+    where it kept none: the clock a file's time was written by before a step `started_epoch` has followed."""
+    ticks, boot = boot_ticks(pid), _kept_boot()
+    return None if ticks is None or boot is None else boot + int(ticks) / os.sysconf("SC_CLK_TCK")
 
 
 def _user_data_dir(args: list[str] | None) -> str | None:

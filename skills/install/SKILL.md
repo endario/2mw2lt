@@ -507,7 +507,8 @@ That is the whole of leaving: removing this machine from a workspace is a plain 
 no flag, and the workspace keeps serving its other machines.
 
 With `--machine`, it then takes the machine's agent down by running the active release's own
-`2mw2lt uninstall`, the act the app's Uninstall runs too, and relays what it says. That verb
+`2mw2lt uninstall`, the act the app's Uninstall runs too, and relays what it says. The plugin goes too from
+each harness the agent installed it in. That verb
 refuses while the agent still serves another workspace: uninstall that one's checkout first. What
 it keeps, such as a credential whose revocation failed or a served root holding work that exists
 only there, it names with the remedy, and the run fails. While its release stands, deal with that

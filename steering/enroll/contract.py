@@ -569,7 +569,7 @@ QUERY = {
     "GET /{team}/{workspace}/api/v1/timers": {"limit": None, "next": None, "history": frozenset({"true"})},
     "GET /{team}/{workspace}/api/v1/timers/{timer}/firings": {"limit": None, "next": None},
     "GET /{team}/{workspace}/api/v1/work/regroups": {"state": frozenset({"pending"}), "limit": None},
-    "GET /{team}/{workspace}/steering/agent/stream": {"accepts": frozenset({"policy", "closed", "watch", "unwatch", "history", "keepalive", "ci", "ci-carry", "ci-layers", "gate-stop", "restart"})},
+    "GET /{team}/{workspace}/steering/agent/stream": {"accepts": frozenset({"policy", "closed", "watch", "unwatch", "history", "keepalive", "ci", "ci-carry", "ci-layers", "ci-layer-by-digest", "gate-stop", "restart"})},
     "GET /{team}/{workspace}/steering/authorities": {"held": frozenset({"no"})},
 }
 

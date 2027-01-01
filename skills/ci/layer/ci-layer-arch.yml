@@ -1,0 +1,181 @@
+name: Linux layer, one arch
+
+# One arch's layer, for ci-layer.yml alone: found kept, or built and kept as a draft release's files. Three jobs, so that
+# what the recipe installs never meets a token that writes: find looks for the layer, which as a draft only a token that
+# writes contents may see; build runs the recipe, with a token that reads; keep takes the zip build hands over, judged by
+# its sha256 and never extracted, and uploads it.
+#
+# 2mw2lt's `ci` skill holds this file. Take its newer one whole when a digest below moves, and change nothing here: the
+# jobs' names and this file's are how a kept layer is told from a forged one.
+on:
+  workflow_call:
+    inputs:
+      arch:
+        description: The arch of the hosts the layer is for, as uname -m names it.
+        type: string
+        required: true
+      again:
+        description: Whether an evicted layer started this run, which then starts no other.
+        type: boolean
+        default: false
+
+permissions: {}
+
+env:
+  ARCH: ${{ inputs.arch }}
+  PACKAGE: ghcr.io/endario/2mw2lt/lima-ci-runner
+  BUILDER: sha256:038b3f1e4558e36e4ff34d4584d21ed8b4bd6c4eea7012b0939d2a52dfbefe0a
+  # The base the hosts boot: a layer on another is refused.
+  BASE_aarch64: sha256:566f6132ab8f515d7848303da43ec1b53486b0434583160cb42306659e08adfb
+  BASE_x86_64: sha256:c9cdc445573dd010f765f813e269e65f7c69115371d1a8396c3c2bfa6e3838fd
+  ORAS: 1.4.0
+  ORAS_AMD64: d8e1dce2fd8ce996f1d901845b688eb0cf505a6082897606f053825bb47935d1
+  ORAS_ARM64: 0791fc200831563e498638d30e8ee8aac20ad1da2610760120fe3f770e12a8a4
+
+jobs:
+  find:
+    name: Find
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      actions: read
+      checks: read
+    outputs:
+      base: ${{ steps.name.outputs.base }}
+      recipe: ${{ steps.name.outputs.recipe }}
+      tag: ${{ steps.name.outputs.tag }}
+      release: ${{ steps.kept.outputs.release }}
+      digest: ${{ steps.kept.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: The builder, by its digest
+        run: |
+          set -euo pipefail
+          case $(uname -m) in aarch64) deb=arm64 sha=$ORAS_ARM64 ;; *) deb=amd64 sha=$ORAS_AMD64 ;; esac
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 --connect-timeout 20 --max-time 120 -o oras.tar.gz "https://github.com/oras-project/oras/releases/download/v$ORAS/oras_${ORAS}_linux_$deb.tar.gz"
+          echo "$sha  oras.tar.gz" | sha256sum -c --quiet -
+          tar -xzf oras.tar.gz oras
+          timeout 5m ./oras pull --no-tty -o builder "$PACKAGE@$BUILDER"
+      - name: The layer this commit names
+        id: name
+        run: |
+          set -euo pipefail
+          base=BASE_$ARCH; base=${!base:?no base is built for this arch}
+          recipe=$(bash .2mw2lt/ci/recipe.sh)
+          [[ $recipe =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::.2mw2lt/ci/recipe.sh prints no digest ($recipe)"; exit 1; }
+          # This file names the builder and how it is called, so a change of either is built again.
+          how=$(sha256sum .github/workflows/ci-layer-arch.yml | cut -c1-12)
+          {
+            echo "base=$base"
+            echo "recipe=$recipe"
+            echo "tag=ci-layer-$ARCH-${recipe:7:12}-${base:7:12}-$how"
+          } >> "$GITHUB_OUTPUT"
+      - name: The layer, where it is kept already
+        id: kept
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          TAG: ${{ steps.name.outputs.tag }}
+        run: bash "$RUNNER_TEMP/builder/keep.sh" find "$ARCH" "$TAG" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build
+    needs: find
+    if: needs.find.outputs.release == ''
+    runs-on: ${{ inputs.arch == 'x86_64' && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    outputs:
+      digest: ${{ steps.pack.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: The tools the build drives
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq qemu-utils fdisk e2fsprogs curl zstd python3-yaml
+      - name: The builder, by its digest
+        run: |
+          set -euo pipefail
+          case $(uname -m) in aarch64) deb=arm64 sha=$ORAS_ARM64 ;; *) deb=amd64 sha=$ORAS_AMD64 ;; esac
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 --connect-timeout 20 --max-time 120 -o oras.tar.gz "https://github.com/oras-project/oras/releases/download/v$ORAS/oras_${ORAS}_linux_$deb.tar.gz"
+          echo "$sha  oras.tar.gz" | sha256sum -c --quiet -
+          tar -xzf oras.tar.gz oras
+          timeout 5m ./oras pull --no-tty -o builder "$PACKAGE@$BUILDER"
+      - name: Build the layer
+        env:
+          BASE: ${{ needs.find.outputs.base }}
+        run: |
+          set -euo pipefail
+          timeout 20m "$RUNNER_TEMP/oras" pull --no-tty -o "$RUNNER_TEMP/base" "$PACKAGE@$BASE"
+          packer=$RUNNER_TEMP/builder/layerpack-$ARCH; chmod 755 "$packer"
+          sudo env PATH="$PATH" LAYER_PACKER="$packer" bash "$RUNNER_TEMP/builder/layer.sh" "$RUNNER_TEMP/base" "$BASE" . "$RUNNER_TEMP/ci-layer"
+          sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/ci-layer"
+      - name: The layer is packed
+        id: pack
+        run: |
+          digest=$(bash "$RUNNER_TEMP/builder/keep.sh" pack "$RUNNER_TEMP/ci-layer" "$RUNNER_TEMP/handed/layer.zip")
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - name: The layer is handed over
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ runner.temp }}/handed
+          key: ci-layer-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.arch }}
+
+  keep:
+    name: Keep
+    needs: [find, build]
+    # A layer kept already is stated again, so each green run says what to promote.
+    if: ${{ !cancelled() && needs.find.result == 'success' && (needs.find.outputs.release != '' || needs.build.result == 'success') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.find.outputs.tag }}
+      RELEASE: ${{ needs.find.outputs.release }}
+      DIGEST: ${{ needs.find.outputs.digest || needs.build.outputs.digest }}
+      AGAIN: ${{ inputs.again }}
+      KEY: ci-layer-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.arch }}
+    steps:
+      - name: The builder, by its digest
+        run: |
+          set -euo pipefail
+          case $(uname -m) in aarch64) deb=arm64 sha=$ORAS_ARM64 ;; *) deb=amd64 sha=$ORAS_AMD64 ;; esac
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 --connect-timeout 20 --max-time 120 -o oras.tar.gz "https://github.com/oras-project/oras/releases/download/v$ORAS/oras_${ORAS}_linux_$deb.tar.gz"
+          echo "$sha  oras.tar.gz" | sha256sum -c --quiet -
+          tar -xzf oras.tar.gz oras
+          timeout 5m ./oras pull --no-tty -o builder "$PACKAGE@$BUILDER"
+      # The cache action extracts with tar -P, which writes wherever the archive says.
+      - name: The archive is set aside, never extracted
+        if: env.RELEASE == ''
+        run: bash "$RUNNER_TEMP/builder/keep.sh" aside >> "$GITHUB_PATH"
+      - name: The layer is taken
+        if: env.RELEASE == ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ runner.temp }}/handed
+          key: ${{ env.KEY }}
+      - name: The layer is kept as a draft release
+        if: env.RELEASE == ''
+        run: |
+          release=$(bash "$RUNNER_TEMP/builder/keep.sh" keep "$TAG" "$DIGEST")
+          echo "RELEASE=$release" >> "$GITHUB_ENV"
+      - name: The value to promote
+        env:
+          BASE: ${{ needs.find.outputs.base }}
+          RECIPE: ${{ needs.find.outputs.recipe }}
+        run: bash "$RUNNER_TEMP/builder/keep.sh" state "$ARCH" "$TAG" "$RELEASE" "$DIGEST" "$BASE" "$RECIPE"
+      - name: What was handed over is deleted
+        if: ${{ always() && needs.build.result == 'success' }}
+        run: gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/caches?key=$KEY" --jq .total_count || echo "The cache $KEY was not deleted, for the reason above"

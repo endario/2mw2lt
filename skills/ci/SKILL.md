@@ -291,4 +291,34 @@ fault, tell the brain the run's link and the step.
 
 **Going back** is the old `runs-on` line.
 
+## 5. Where its jobs install much, a layer of its own
+
+A layer is the base image with the repository's tools already on it, so no job installs them. It is built on GitHub's
+hosted runners, in the plan's included time, and kept as a draft release, which
+GitHub charges nothing for on any plan. Skip this where the setup steps are quick once the cache disk is warm.
+
+1. On a branch, copy the four files:
+
+   ```bash
+   from="${CLAUDE_PLUGIN_ROOT}/skills/ci/layer"
+   mkdir -p .2mw2lt/ci .github/workflows
+   cp "$from/linux.sh" "$from/recipe.sh" .2mw2lt/ci/
+   cp "$from/ci-layer.yml" "$from/ci-layer-arch.yml" .github/workflows/
+   ```
+2. Write the tools into `linux.sh`, at the versions the repository already pins. Name each file it reads from outside
+   `.2mw2lt/ci` in `.2mw2lt/ci/inputs`, one a line, and again under `paths` in `ci-layer.yml`.
+3. In `ci-layer.yml`, set the default branch, and leave out a processor none of the team's hosts has: the pools
+   `scale-set:linux-x64` and `scale-set:linux-arm64` list them. Change nothing in `ci-layer-arch.yml`.
+4. Merge it by the repository's own rules. The push builds the layer, and the run's summary states the value to promote.
+   Where the organization allows only chosen actions, `actions/checkout` and `actions/cache` have to be among them.
+5. Ask the brain to promote it: the value goes to the workspace's `ci.linux.layer`, or to `ci.linux.layer.x86_64` for an
+   x86_64 layer beside an arm64 one. A host reads `ci-layer-fetching` until it holds the layer, and then starts jobs in it.
+
+Keep the jobs' version checks. A job starts in the promoted layer whatever its own branch's `linux.sh` says, so a branch
+that moves a version installs it itself until its layer is merged and promoted.
+
+After an update of this plugin, compare `ci-layer-arch.yml` with the one here. Where they differ, the base or the builder
+has moved: copy it again, merge, and have what it builds promoted. Once the base has moved, the hosts refuse a layer built
+on the one before. 2mw2lt deletes old layers by itself, never one that is promoted or was just before.
+
 Report the pull request, both runs with their times, and what you changed beyond `runs-on`.

@@ -598,7 +598,7 @@ def _devin_rows() -> Path:
     return root / "devin" / "cli" / "session_locks"
 
 
-def _devin_lock_names(lock: Path, holder: int) -> bool:
+def _devin_lock_names(lock: Path, holder: int, kept: bool = False) -> bool:
     """A lock names its holder only while that process is live, its birth reads, and it was born
     no later than the lock was written: one naming a dead pid, or a pid born after it, is stale
     and names no session — the lock survives SIGKILL with its holder gone (#9781 design §2, §4.5).
@@ -606,15 +606,37 @@ def _devin_lock_names(lock: Path, holder: int) -> bool:
     hand the census's registry rows keep (`runtime_id.serving_session`). The birth is read at
     the kernel's grain and the row's mtime at the filesystem's, so a row written within the
     second of the birth still names its holder; one a pid reused past that grain owns predates
-    it by more (#10181)."""
+    it by more (#10181). `kept` reads the birth on the clock the agent kept (`_devin_session_at`)."""
     if runtime_id.started_at(holder) is None:
         return False
     try:
         written = lock.stat().st_mtime
     except OSError:
         return False
-    birth = runtime_id.started_epoch(holder)
+    birth = (runtime_id.kept_epoch if kept else runtime_id.started_epoch)(holder)
     return birth is not None and birth <= written + 1
+
+
+def _devin_session_at(pid: int) -> str | None:
+    """The session a lock names live `pid` the holder of, as Go's `devin.LockAtAny` answers it: by the
+    clock as it stands, and where no lock names it so, by the clock the agent kept, if one lock alone names
+    the pid. A clock stepped forward since the lock was written makes a live session's read as a reused
+    pid's (#15687)."""
+    try:
+        locks = sorted(_devin_rows().glob("*.lock"))
+    except OSError:
+        return None
+    naming = []
+    for lock in locks[:CENSUS_REGISTRY_LIMIT]:
+        try:
+            if int(lock.read_text().strip()) != pid:
+                continue
+        except (OSError, ValueError):
+            continue
+        if _devin_lock_names(lock, pid):
+            return lock.stem
+        naming.append(lock)
+    return naming[0].stem if len(naming) == 1 and _devin_lock_names(naming[0], pid, kept=True) else None
 
 
 def _devin_lock_session() -> str | None:
@@ -626,17 +648,8 @@ def _devin_lock_session() -> str | None:
         argv = runtime_id.process_argv(pid)
         if argv is None or _devin_process(argv) != "worker":
             continue
-        try:
-            locks = sorted(_devin_rows().glob("*.lock"))
-        except OSError:
-            return None
-        for lock in locks[:CENSUS_REGISTRY_LIMIT]:
-            try:
-                holder = int(lock.read_text().strip())
-            except (OSError, ValueError):
-                continue
-            if holder == pid and _devin_lock_names(lock, holder):
-                return lock.stem
+        if session := _devin_session_at(pid):
+            return session
     return None
 
 
@@ -905,7 +918,11 @@ def _devin_pid(psession: str) -> int | None:
         holder = int(lock.read_text().strip())
     except (OSError, ValueError):
         return None
-    return holder if _devin_lock_names(lock, holder) else None
+    if _devin_lock_names(lock, holder):
+        return holder
+    # Only a `devin acp` is asked on the clock the agent kept: a dead holder's pid may be any process's now.
+    acp = _devin_process(runtime_id.process_argv(holder)) == "worker"
+    return holder if acp and _devin_session_at(holder) == psession else None
 
 
 def _devin_loaded(psession: str) -> bool:

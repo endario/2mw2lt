@@ -719,12 +719,22 @@ again before acting: if it has moved, say what changed first, and ask again wher
 words. The words are theirs and start nothing by themselves; a delete still needs its own yes. Answer with
 `request`, always: the line shows them only an answer that names it.
 
-**A quote that ends `; on round …):` or `; on run …):` carries one of that line's choices**, which a late line offers to press. It
+**A quote that ends `; on session …):`, `; on round …):` or `; on run …):` carries one of that line's choices**, which a late line offers to press. It
 proves no press, so it has the weight its `from:` line gives it and no more. Read `/now?since=$(date -u +%Y-%m-%dT00:00:00Z)` first, as below: naming a beginning has it built for you, where a plain `/now` may have been kept from before. Where that line no longer
 has that `say` in its `choices` with that `on`, do nothing and answer what changed. Where it has, do it without asking again, and answer
 with what you found or did:
 
 - **Find out why**: read the round or the run it names and say in plain words what holds it, and what you are doing about it, if anything.
+- **Start it again**, **Wake it**: [wake](#wake-a-session-that-has-gone-dark) that session, and say whether it took a turn.
+- **Hand it over**: a session that still runs writes its `handover` checkpoint first, and you launch on that. One that is gone, or writes none, you retire,
+  then launch the card with a brief naming its branch and last pushed head, its pull request, and where the old session's transcript is.
+- **Find a reviewer**, **Find a critic**: read what the round waits for and clear it, where it is yours to: a bench to lift, a floor to
+  lower, an account to free. Say which it was.
+- **Raise its priority**: set the card's to high ([Triage the band](#triage-the-band)). Where the round still reads lower, its author
+  stated one, which wins: have them cancel it and ask again with `--priority high`.
+- **Start the review again**: what the round has read is lost, so first be sure of who asks for the next: the session that commissioned it or the one that
+  executes its card, still enrolled. With neither, launch the card, or where the line has none a session on its pull request, and go on once that session has connected. Then [cancel the round](#cancel-a-round), and have
+  that session commission another.
 
 **"status?", in any words, is answered from what Now draws.** Read it and answer from that read, never from
 memory or an earlier answer:

@@ -1,0 +1,48 @@
+name: Linux layer
+
+# This repository's toolchain laid on 2mw2lt's base image by .2mw2lt/ci/linux.sh, for the VMs its jobs run in. Each layer is
+# kept as the files of a draft release; a run whose layer is kept already builds nothing. Its summary states the value to
+# promote, which a person or the brain writes to the workspace's ci.linux.layer. 2mw2lt deletes the old ones.
+on:
+  push:
+    branches: [main] # the default branch
+    # Every file the layer's name is made from: add what .2mw2lt/ci/inputs names.
+    paths:
+      - .2mw2lt/ci/**
+      - .github/workflows/ci-layer.yml
+      - .github/workflows/ci-layer-arch.yml
+  workflow_dispatch:
+    inputs:
+      arch:
+        description: The arch of the hosts the layer is for, as uname -m names it.
+        type: choice
+        options: [x86_64, aarch64]
+      again:
+        description: Set by a run whose layer GitHub evicted before it was kept. Leave it off.
+        type: boolean
+        default: false
+
+permissions: {}
+
+jobs:
+  layer:
+    name: ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # A push builds these: leave out an arch none of the team's CI hosts has.
+        arch: ${{ fromJSON(inputs.arch && format('["{0}"]', inputs.arch) || '["x86_64","aarch64"]') }}
+    # One at a time in the whole repository, since the cache a layer is handed over in holds the largest one a host takes
+    # and no second.
+    concurrency:
+      group: ci-layer
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      contents: write
+      actions: write
+      checks: read
+    uses: ./.github/workflows/ci-layer-arch.yml
+    with:
+      arch: ${{ matrix.arch }}
+      again: ${{ inputs.again || false }}

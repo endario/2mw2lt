@@ -1805,16 +1805,18 @@ def refuse_stranding(root: Path, repo: str, chosen: bool) -> None:
                        "to move the served root anyway, stranding them")
 
 
-def say_moves(root: Path, authority: str, door: str) -> None:
+def say_moves(root: Path, authority: str, door: str) -> list[Path]:
     """Say every served root the registry write moves (#10535), which is what
     `machine_workspaces.replace` takes from another checkout: the entry under `authority`, and any
-    other at `door`. Another workspace of the same repository keeps its root (#11467)."""
-    moves = [(key, e.root) for key, e in registered()
+    other at `door`. Another workspace of the same repository keeps its root (#11467). The checkouts
+    those entries served, for `drop_moved_grants`."""
+    moves = [(key, e) for key, e in registered()
              if (key == authority or e.door == door.rstrip("/")) and not machine_workspaces.same(e.root, root)]
     if not moves:
-        return
+        return []
     port = machine_port()
-    for key, old in moves:
+    for key, entry in moves:
+        old = entry.root
         live = live_sessions(port, old)
         if live is None:
             say("machine", f"{key}: no agent answers on 127.0.0.1:{port}, so nothing it holds in {old} "
@@ -1824,6 +1826,17 @@ def say_moves(root: Path, authority: str, door: str) -> None:
                            f"sessions ({', '.join(live)})")
         else:
             say("machine", f"{key}: no session is live in {old}; moving the served root to {root}")
+    return [path for _, e in moves
+            for path in (e.root, *(m.path for m in (*(e.members or ()), *(e.around.members if e.around else ()))))]
+
+
+def drop_moved_grants(left: list[Path]) -> None:
+    """Take Codex's rule for each checkout a move left behind, where the launcher it names is gone: an
+    uninstall at the new path computes the new path's rule, so nothing later would find the old one."""
+    import codex_rules
+    for old in left:
+        if not Path(codex_rules.launcher(old)).exists() and codex_rules.remove(old):
+            say("forge", f"removed Codex's rule for {old}, which has moved")
 
 
 def _probe(release: Path, *argv: str) -> tuple[Path, subprocess.CompletedProcess] | None:
@@ -2089,10 +2102,11 @@ def record(root: Path, door: str, authority: str) -> None:
     os.environ["STEERING_DOOR"] = door
 
 
-# What install writes into a checkout, relative to its root, and where its sessions' worktrees go:
-# a rescue's `git add -A` in a repository that does not ignore them would commit each as a gitlink.
+# What install and the agent write into a checkout, relative to its root, and where its sessions' worktrees
+# go. A new one goes last: an agent of an older release reads the block up to the first it does not know.
+# A rescue's `git add -A` in a repository that does not ignore them would commit each as a gitlink.
 LOCAL_FILES = (".env", ".claude/settings.local.json", ".claude/.settings.local.json.lock", ".claude/steering-*",
-               ".claude/worktrees")
+               ".claude/worktrees", ".claude/session-markers", ".claude/seat-replies")
 # What install itself writes under the steering pattern, which older installs listed one by one.
 STEERING_FILES = (".claude/steering-launch.py", ".claude/steering-workspace", ".claude/steering-tokens",
                   ".claude/steering-titles")
@@ -2793,7 +2807,7 @@ def install(root: Path | None, team: str | None = None,
     if reinstalled:
         follow(root, door, view)
     # Said before the lock: it asks the agent which sessions each moved root holds.
-    say_moves(root, authority, door)
+    moved_from = say_moves(root, authority, door)
     where = machine_workspaces.directory(Path.home())
     with writing(stood, root):
         with machine_workspaces.locked(where):
@@ -2811,6 +2825,7 @@ def install(root: Path | None, team: str | None = None,
                 if held and held.members is not None else None, held.skipped if held else (), held.around if held else None))
         say("hooks", "written")
         grant_codex(root)
+        drop_moved_grants(moved_from)
         machine_workspaces.poke()
         finish_move(root, kept_doors)
     port = ensure_agent(root, authority, door)

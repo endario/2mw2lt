@@ -870,7 +870,7 @@ def _publish(e, folder: Path, door: str, authority: str, entry, login: str, pick
              stood: dict[Path, tuple]) -> str:
     """The folder and its checkouts wired to the workspace, and the door they are wired at. The folder goes before its
     checkouts, which name it, so a run stopped between two of them resumes on what the registry holds."""
-    e.say_moves(folder, authority, door)
+    moved_from = e.say_moves(folder, authority, door)
     where = machine_workspaces.directory(Path.home())
     with e.writing(stood, folder, *(p.path for p in picks)):
         with machine_workspaces.locked(where):
@@ -883,6 +883,7 @@ def _publish(e, folder: Path, door: str, authority: str, entry, login: str, pick
         hooks.hooks_install(folder, local=False, workspace_id=authority)
         for p in picks:
             wire(e, p.path, folder, authority)
+        e.drop_moved_grants(moved_from)
     return door
 
 
