@@ -130,6 +130,8 @@ ROUTES = frozenset({
     "POST /{team}/{workspace}/api/v1/accounts/signin",
     "POST /{team}/{workspace}/api/v1/accounts/signin/code",
     "GET /{team}/{workspace}/api/v1/accounts/signin/{request}",
+    "POST /{team}/{workspace}/api/v1/accounts/team-shares",
+    "POST /{team}/{workspace}/api/v1/accounts/team-shares/end",
     "POST /{team}/{workspace}/api/v1/accounts/transfer",
     "GET /{team}/{workspace}/api/v1/actions",
     "POST /{team}/{workspace}/api/v1/actions",
