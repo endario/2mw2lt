@@ -273,6 +273,10 @@ TOOLS = {
         {"topic": "status", "usage": _SPEAKER_USAGE + " <session> status <mail>", "example": "mail violet status 1b6f6a8e-3c1d-4f7e-9a2b-5d4c3b2a1f00"},
         {"topic": "read", "usage": _SPEAKER_USAGE + " <session> read [<mail> [--file <file id>] | --cursor <cursor>]", "example": "mail violet read 1b6f6a8e-3c1d-4f7e-9a2b-5d4c3b2a1f00"},
     ]},
+    "show": {"forms": [
+        {"topic": None, "usage": _SPEAKER_USAGE + " <session> <picture>... [--name \"<words>\"]  (PNG, JPEG, WebP or GIF, several as one set; no scan finds a credential in a picture, so look first)",
+         "example": "show violet form.png --name \"Launch form, 3 layouts\""},
+    ]},
     "rest": {"forms": [
         {"topic": None, "usage": _SPEAKER_USAGE + " [--lease] [--root] [--delegated [--workspace <team>/<workspace>]] [--post [--json <body>] [--key <key>] | --put --json <body> --key <key> | --delete --key <key>] <api-v1-path> [--all]", "example": "rest /openapi.json"},
     ]},

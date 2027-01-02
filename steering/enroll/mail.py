@@ -133,7 +133,7 @@ def _digest(*parts: object) -> str:
     return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()
 
 
-def _is_id(value: object) -> bool:
+def is_id(value: object) -> bool:
     try:
         return isinstance(value, str) and str(uuid.UUID(value)) == value
     except ValueError:
@@ -145,8 +145,8 @@ def _is_text(value: object) -> bool:
 
 
 # What each answer must name for this client to use it.
-UPLOADED = {"id": _is_id, "name": _is_text}
-MAILED = {"id": _is_id, "state": lambda v: isinstance(v, str) and v in MEANS, "to": _is_text, "subject": _is_text}
+UPLOADED = {"id": is_id, "name": _is_text}
+MAILED = {"id": is_id, "state": lambda v: isinstance(v, str) and v in MEANS, "to": _is_text, "subject": _is_text}
 
 
 def _is_str(value: object) -> bool:
@@ -173,11 +173,11 @@ def _each(fields: dict):
 
 
 # A received mail, as the platform's contract has it (coordination/internal/protocol/mail_in.go).
-ROW = {"id": _is_id, "from": _is_str, "member": _is_str, "subject": _is_str, "file_count": _is_count,
+ROW = {"id": is_id, "from": _is_str, "member": _is_str, "subject": _is_str, "file_count": _is_count,
        "at": _is_text, "reply": _optional(_is_str)}
 LISTED = {"items": _each(ROW), "next": _optional(_is_text)}
 CAME = {**ROW, "notice": _is_text, "text": _is_str, "quoted": _optional(_is_str), "cut": _optional(_is_bool),
-        "files": _each({"id": _is_id, "name": _is_text, "type": _is_str, "size": _is_count, "kept": _is_bool})}
+        "files": _each({"id": is_id, "name": _is_text, "type": _is_str, "size": _is_count, "kept": _is_bool})}
 
 
 def answered(operation: str, answer: object, fields: dict) -> dict:
@@ -235,7 +235,7 @@ def describe(answer: dict) -> str:
     return "\n".join(lines)
 
 
-# What `_failed` says: a route's refusal or silence, or this machine's credential not to be had.
+# What `failed` says: a route's refusal or silence, or this machine's credential not to be had.
 FAILURES = (session_routes.Refused, credential.NoCredential, OSError)
 
 
@@ -305,7 +305,7 @@ def received(session: str, token: str, mail: str | None, file: str | None, curso
         if not data:
             raise session_routes.Unsent("the answer to the download carried no bytes")
     except FAILURES as e:
-        return _failed(e, session, "ask again")
+        return failed(e, session, "ask again")
     try:
         path = save(found["name"], data)
     except OSError as e:
@@ -315,7 +315,7 @@ def received(session: str, token: str, mail: str | None, file: str | None, curso
     return 0
 
 
-def _failed(e: Exception, session: str, resend: str) -> int:
+def failed(e: Exception, session: str, resend: str) -> int:
     """A refusal, an answer that never came, or a machine credential that could not be had. `resend`
     is how to ask again where that is safe."""
     if isinstance(e, session_routes.Refused):
@@ -429,7 +429,7 @@ def main(argv: list[str]) -> int:
         try:
             answer = answered("status", session_routes.get(f"/sessions/{urllib.parse.quote(session, safe='')}/mails/{urllib.parse.quote(trailing[0], safe='')}", token), MAILED)
         except FAILURES as e:
-            return _failed(e, session, "ask again")
+            return failed(e, session, "ask again")
         print(describe(answer))
         return 0
     this = retry_id or occurrence()
@@ -437,7 +437,7 @@ def main(argv: list[str]) -> int:
     try:
         answer, kept = deliver(session, token, this, mail, files)
     except FAILURES as e:
-        return _failed(e, session, f"run the same command with --retry={this}: it never sends twice")
+        return failed(e, session, f"run the same command with --retry={this}: it never sends twice")
     print(describe(answer))
     for (name, _), f in zip(files, kept):
         if f.get("renamed"):
