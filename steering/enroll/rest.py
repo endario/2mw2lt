@@ -9,7 +9,7 @@ sends the seat holder's own enrolment, which Go judges at each call. With nothin
 session's own enrolment token goes, found as `say.py` finds it (#3551). `--post` sends the path a POST with no body, or with `--json`'s body and
 `--key` as its `Idempotency-Key`, as a room's messages take (doc 156). `--put` sends `--json`'s body under
 `--key`, as appointing a goal's steward takes (doc 198). `--delete` sends a DELETE with `{}` as
-its JSON body under `--key`, as closing an understudy cast takes: the door reads every session write as one JSON object. `--root` sends the path under the door's root
+its JSON body under `--key`, as ending an account's co-ownership takes: the door reads every session write as one JSON object. `--root` sends the path under the door's root
 `/api/v1` rather than the workspace's, as a team's or a host's settings are, naming the workspace on
 the `X-Steering-Workspace` header, since the path names none. `--delegated` exchanges the enrolment the
 call would carry, the seat's with `--lease`, and its machine's credential at the console for the seat's delegated bearer (7601-seat-settings

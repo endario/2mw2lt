@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """`card.py --lease [--provider <harness> --provider-session <id>] <verb> <args…>`: a brain's board
-write (doc 32 §4), sent to Go as the seat's holder on the session's own enrolment. `cards.py --token -
-<verb> <args…>` writes the ledger where it is this machine's."""
+write (doc 32 §4), sent to Go as the seat's holder on the session's own enrolment."""
 from __future__ import annotations
 
 import sys
@@ -16,14 +15,10 @@ sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
 import door  # noqa: E402
 from card_grammar import USAGE_REFUSAL, bare as card_grammar_bare, built, validate  # noqa: E402
-from secret_input import read_secret  # noqa: E402
-from ulids import new_ulid  # noqa: E402
 from verb_help import help_requested, script_help  # noqa: E402
 
 
-def main(argv: list[str], local=None, prog: str = "card.py") -> int:
-    """`local(token, verb, rest, usage)` is the writer a caller holding the ledger passes, for
-    `--token -`; it answers None when the ledger is not this machine's."""
+def main(argv: list[str]) -> int:
     usage = ("usage: card.py --lease scope [--card <ulid>] <name> <track> [<verb>:<n>[,...]|<verb>:<owner>/<name>#<n>[,...] ...] [repo:<owner>/<name>] [major]\n"
              "              [--executor <session>] [--goal <uuid> --goal-why <reason> [--goal-source <source>]]\n"
              "       (<track> is the lane's id, or off-track where the workspace has no lanes)\n"
@@ -37,27 +32,20 @@ def main(argv: list[str], local=None, prog: str = "card.py") -> int:
              "       card.py --lease unconclude <card> [<why>]  (Go requires the why)\n"
              "       card.py --lease retire <card> <why>\n"
              "       card.py --lease reclassify <card> track <lane>|off-track <why>\n"
-             "       card.py --lease reclassify <card> significance|state|priority <value> <why>\n"
+             "       card.py --lease reclassify <card> state|priority <value> <why>\n"
              "       card.py --lease reclassify <card> major major|ordinary <why>\n"
              "       card.py --lease reclassify <card> name <new name, one line of at most 80 characters> <why>\n"
              "       card.py --lease reanchor <card> [<verb>:<n>[,...]|<verb>:<owner>/<name>#<n>[,...] ...] <why>\n"
              "       card.py --lease link <card> requires <card>|requires <owner>/<name>#<n>|part-of <goal> [--source <where>] <why>\n"
              "       card.py --lease unlink <card> requires <card>|requires <owner>/<name>#<n>|part-of <goal> resolved|withdrawn <why>\n"
-             "       card.py --lease outcome <card> need <how it is handled now> "
-             "[reading facts <state> [<field>=<value>] per <state> [<field>=<value>]] target <comparison> "
-             "window <n>d [uses <n>] starts merge|rollout [baseline stated <value and how measured>|baseline none] "
-             "[stop <rule>]\n"
              "\n"
              "       `major` is the brain's declaration that a card's work is major (doc 148 §5): "
              "a major card owes a spec until a critic-passed knowledge record names it.\n"
              "       `retier` sets a stage's floor (#6499): <floor> is legendary|epic|rare|uncommon; "
              "the executor's own stage only rises, while the seat and the owner re-tier any stage "
              "either way, each saying why (#7146) — a lowering also spends the rungs authors asked "
-             "the series at before it (#8671).\n"
-             "       `outcome` is the brain's alone (doc 185): each text field is one quoted argument, and a "
-             "brief with a reading has the daemon take its baseline as it is written.")
-    usage = usage.replace("card.py", prog)
-    if prog == "card.py" and help_requested("card", argv, bare=False):
+             "the series at before it (#8671).")
+    if help_requested("card", argv, bare=False):
         print(script_help("card"))
         return 0
     if argv[:1] == ["--lease"]:
@@ -88,21 +76,8 @@ def main(argv: list[str], local=None, prog: str = "card.py") -> int:
             print(usage, file=sys.stderr)
             return 2
         return _on_go(held, rest[0], rest[1:], usage, retry)
-    if len(argv) < 3 or argv[0] != "--token":
-        print(usage, file=sys.stderr)
-        return 2
-    token, verb, rest = argv[1], argv[2], argv[3:]
-    if token != "-":
-        print("refused: --token takes only -, and reads the lease token from stdin", file=sys.stderr)
-        return 2
-    if local is None:
-        print("refused: no lease token is kept; send the verb with card.py --lease", file=sys.stderr)
-        return 2
-    token = read_secret("lease token: ")
-    if not token:
-        print("refused: --token - reads the lease token from stdin, and none arrived", file=sys.stderr)
-        return 2
-    return _scoped(token, verb, rest, usage, local)
+    print(usage, file=sys.stderr)
+    return 2
 
 
 def _on_go(held: dict, verb: str, rest: list[str], usage: str, retry: str | None = None) -> int:
@@ -111,10 +86,6 @@ def _on_go(held: dict, verb: str, rest: list[str], usage: str, retry: str | None
     write, named by the command id it prints; `--retry=<id>` sends that write again."""
     import refusal
     import session_routes
-    ruled = session_routes.ruled_out(f"card {verb} {rest[1]}" if verb == "reclassify" and len(rest) > 1 else f"card {verb}")
-    if ruled:
-        print(ruled)
-        return 1
     key = retry or door.occurrence()
     # A scope with no --card is named by its write, so `--retry=<id>` resends the same card.
     if verb == "scope" and rest[:1] != ["--card"]:
@@ -170,26 +141,6 @@ def _on_go(held: dict, verb: str, rest: list[str], usage: str, retry: str | None
                 retry += f" --goal-source {shlex.quote(fact['goal']['source'])}"
         print(f"to retry this scope under the same card, send it with {retry}", file=sys.stderr)
     return 1
-
-
-def _scoped(token: str, verb: str, rest: list[str], usage: str, local) -> int:
-    if verb == "scope" and rest[:1] != ["--card"]:
-        # The id is minted here, before anything is sent, so the same write can be made again
-        # under it: a rerun with it is answered from the record (doc 125 §3).
-        rest = ["--card", new_ulid(), *rest]
-        code = _send(token, verb, rest, usage, local)
-        if code:
-            print(f"to retry this scope under the same card, send it with --card {rest[1]}", file=sys.stderr)
-        return code
-    return _send(token, verb, rest, usage, local)
-
-
-def _send(token: str, verb: str, rest: list[str], usage: str, local) -> int:
-    code = local(token, verb, rest, usage)
-    if code is not None:
-        return code
-    print("refused: the ledger is not this machine's; send the verb with card.py --lease", file=sys.stderr)
-    return 2
 
 
 if __name__ == "__main__":

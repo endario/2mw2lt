@@ -1611,15 +1611,6 @@ def seat_answer(session: str, token: str, episode: str, body: dict, key: str) ->
     return f"answered: {episode}, {body['verdict']}"
 
 
-def intervened(session: str, token: str, card: str, cause: str, why: str, key: str) -> str:
-    """The holder records an act no verb sees (`POST /interventions`) at its seat generation.
-    `key` is the line's occurrence, so a resend after a lost answer records nothing twice.
-    Raises `NotSeated`, `Refused` or `Unsent`."""
-    body = {"card": card, "cause": cause, "why": why, "generation": seat_generation(session, token)}
-    write("/interventions", body, _own_key("intervention.record", session, key), SESSION_CARRIER, token)
-    return f"intervened: {card} {cause}"
-
-
 def production(session: str, token: str, act: str, arg: str, key: str) -> str:
     """The holder holds production on its release, releases its hold, or retries an attempt
     (`POST /production/<act>`, documentation/ci/34 §5), at the generation it holds. Go admits it only
@@ -1775,8 +1766,6 @@ def _card_write(fact: dict, repo: str) -> tuple[str, dict] | None:
 # What the seat ruled Go will not keep (2026-10-09, #4812): refused with why, never as a verb Go
 # is said to lack.
 RULED_OUT = {
-    "card reclassify significance": "a Go card has no significance, and nothing on Go reads one (#4812)",
-    "card outcome": "Go has no outcome brief (#4812)",
     "effort": "a Go card has no effort (#4812)",
     "authorship establish": "Go attests a model only from what the machine observed (#4812)",
 }

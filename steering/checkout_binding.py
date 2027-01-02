@@ -11,7 +11,7 @@ HERE = Path(__file__).resolve().parent
 MANIFEST = HERE / "workspaces.json"
 
 # Where a checkout records which workspace of this deployment it is. Written by
-# `hooks.py install`; `connect` writes it back from the door when a checkout wired before
+# install; `connect` writes it back from the door when a checkout wired before
 # bindings carries none (#4282). Read by everything else.
 BINDING = Path(".claude") / "steering-workspace"
 
@@ -28,20 +28,13 @@ def entry(workspace_id: str) -> dict | None:
     return next((w for w in workspaces() if w.get("id") == workspace_id), None)
 
 
-def id_for_repo(slug: str) -> str | None:
-    """The workspace id this deployment gives a repository, or None if it names none."""
-    return next((w["id"] for w in workspaces()
-                 if w.get("repo") == slug and w.get("id")), None)
-
-
 def id_at(root: Path) -> str | None:
     """The workspace id this checkout is bound to, or None when nothing has bound it.
 
     Read rather than derived. The id used to be the root's directory name, which made the
     binding a coincidence: the same repository is checked out under a different name on
     the next machine, and the daemon then drew another workspace's board or none at all.
-    `hooks.py install` resolves it once, from the checkout's own `origin` and the manifest
-    above, and writes it here — one file read on the card write path, no git.
+    Install writes it here once — one file read on the card write path, no git.
     """
     try:
         wid = (Path(root) / BINDING).read_text().strip()

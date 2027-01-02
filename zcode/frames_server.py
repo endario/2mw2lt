@@ -11,7 +11,7 @@ plugin answers itself (#7229). Two things the module does that no
 zcode plugin can: submit a prompt to wake the session (no such channel exists — the hooks point
 at event boundaries instead), and refuse a subagent's tool call (MCP carries no caller identity;
 the pointer is only ever spoken to the session's own context, and the ack still follows the
-frames reaching the model). Measured ground: `spikes/zcode-glue/probe.py`, 2026-10-13.
+frames reaching the model). Measured ground: `documentation/steering/plans/2026-10-13-zcode-seated-glue-design.md`.
 """
 from __future__ import annotations
 

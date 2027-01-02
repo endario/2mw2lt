@@ -876,8 +876,8 @@ def _devin_process_names() -> tuple[str, ...]:
 
 
 # Devin's global options that take the next argument as their value, so it is never the
-# subcommand — the launch's own argv puts `--config <path>` ahead of `acp` (spikes/
-# 9781-devin-worker RECORD.md F2, `devin --help`); and options that take an optional one:
+# subcommand — the launch's own argv puts `--config <path>` ahead of `acp` (plans/
+# 9781-devin-harness/worker-record.md F2, `devin --help`); and options that take an optional one:
 # `devin -r acp` resumes a session named acp, it serves none.
 _DEVIN_FLAGS = ("--config", "--model", "--prompt-file", "--permission-mode", "--verbosity")
 _DEVIN_MAYBE_FLAGS = ("-p", "--print", "--export", "-r", "--resume", "--respect-workspace-trust")

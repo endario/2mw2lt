@@ -521,7 +521,7 @@ def _legacy_positive(raw: str | None, default: int) -> int:
 def migrate_host_limit(home: Path, jobs: list[tuple[Path, dict]]) -> Path:
     """`[capacity].host_limit` in `tunables(home)`, reconciled once from whatever every installed
     job's own legacy `STEERING_GATE_HOST_LIMIT`/`STEERING_GATE_AGENT_LIMIT` agree on — left unset
-    when none of them has an opinion, so `settings.gate_host_limit()`'s own `agent_limit`/env
+    when none of them has an opinion, so the agent's own `agent_limit`/env
     derivation applies exactly as if this migration had never run (a literal default here would
     pin `host_limit` away from an already-configured `agent_limit`, #2394 code review; round 2's
     original concern — re-deriving "has this run before" on every activation — does not apply,
@@ -537,8 +537,7 @@ def migrate_host_limit(home: Path, jobs: list[tuple[Path, dict]]) -> Path:
     except (OSError, tomllib.TOMLDecodeError) as e:
         # A file that exists but cannot be parsed is refused, not silently rebuilt: overwriting
         # it would discard whatever real config — vendor_limit, agent_limit, max_workers — it
-        # already held, the same "never a silent fall back" discipline settings.py's own reader
-        # applies to a running agent (#2394 code review).
+        # already held (#2394 code review).
         raise RuntimeError(f"{destination} exists but cannot be read: {e}") from e
     # Judged by the reader's own rules, so a file an agent reads is one activation accepts: a
     # copy of them here refused the file's own [placement] and [routing] tables (#2394). Refused
@@ -614,7 +613,7 @@ def prune(release: Path, previous: Path | None = None) -> None:
                   if path.is_dir() and not path.is_symlink() and SHA.fullmatch(path.name)]
     # A release removed by a deploy running beside this one is one fewer to consider, not an
     # error: the stat happens inside `sort`, so one that cannot answer takes the whole prune
-    # down with it, the same window `spool.pending_at` tolerates (#1870).
+    # down with it (#1870).
     dated = []
     for path in candidates:
         try:

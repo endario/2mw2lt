@@ -367,14 +367,6 @@ def former_doors(d: dict) -> list[str]:
     return history(d)[0]
 
 
-def transport_for_url(url: str) -> str:
-    entry = entry_for(url)
-    held = _read(entry) if entry is not None else None
-    if held is None:
-        raise NoCredential('report transport registration unavailable')
-    return 'native' if held.get('native') else 'legacy'
-
-
 def post(console: str, path: str, body: dict, timeout: float = 10.0) -> dict:
     """A JSON POST to the console on a secret alone, as the exchange and a review host's listing
     make it. `NoCredential` on any refusal or silence."""
@@ -475,20 +467,6 @@ def _claims(token: str) -> dict:
     return c
 
 
-def lifetime(token: str) -> float:
-    """How long a credential is issued for, from its own times: renewed with a third of it left. A
-    native credential is opaque, so its times are the ones Go answered with, kept beside it."""
-    try:
-        c = _claims(token)
-    except NoCredential:
-        for f in home().glob("*.json") if home().is_dir() else ():
-            d = _read(f)
-            if d and d.get("native") and d.get("credential") == token and isinstance(d.get("exp"), int) and isinstance(d.get("iat"), int):
-                return d["exp"] - d["iat"]
-        raise
-    return c["exp"] - c["iat"]
-
-
 def _fresh(d: dict, clock) -> bool:
     exp, iat = d.get("exp"), d.get("iat")
     if not d.get("credential") or not isinstance(exp, (int, float)) or not isinstance(iat, (int, float)):
@@ -506,22 +484,6 @@ def for_url(url: str) -> str | None:
                            "agent relays its own session's requests")
     p = entry_for(url)
     return current(p) if p is not None else None
-
-
-def enrol(door: str, console: str, secret: str, cluster: str | None = None) -> dict:
-    """Store an enrolment and make its first exchange, which binds this OS user and the machine
-    its hardware resolves to."""
-    p = path_for(door)
-    d = {"door": door.rstrip("/"), "console": console.rstrip("/"), "secret": secret}
-    if cluster:
-        d["cluster"] = cluster
-    _write(p, d)
-    try:
-        current(p)
-    except NoCredential:
-        p.unlink(missing_ok=True)
-        raise
-    return _read(p) or d
 
 
 try:
@@ -836,72 +798,3 @@ def revoke_native(p: Path) -> str | None:
     if got.get("status") != "revoked":
         raise NoCredential(f"coordination's answer to the revocation did not say it revoked: {got}")
     return "revoked on coordination"
-
-
-def _sweep_superseded(files: list[Path], failures: dict, clock, say) -> None:
-    """Remove an enrolment whose renewal Go refused by name while another, at another door, holds a
-    live credential for the same workspace on the same origin: the copy an alias's door rewrite or
-    a renamed team or workspace left behind, whose binding the live copy's renewal superseded
-    (#6773). One with no live copy is kept: its refusal is the only word that it must enrol again."""
-    held = {p: d for p in files if (d := _read(p))}
-    live = {(d.get("origin"), d.get("workspace")): d.get("door") for d in held.values()
-            if d.get("native") and not d.get("refused") and d.get("credential") and d.get("exp", 0) > clock()}
-    for p, d in held.items():
-        at = live.get((d.get("origin"), d.get("workspace")))
-        if not d.get("refused") or not at or str(at).rstrip("/") == str(d.get("door", "")).rstrip("/"):
-            continue
-        try:
-            with locked(p):
-                # Read again under the lock: an enrolment written since is its writer's, and a live
-                # copy read before may have gone.
-                now, copy = _read(p), _read(path_for(at))
-                if (not now or not now.get("refused") or now.get("door") != d.get("door")
-                        or (now.get("origin"), now.get("workspace")) != (d.get("origin"), d.get("workspace"))
-                        or not copy or copy.get("refused") or not copy.get("credential") or copy.get("exp", 0) <= clock()
-                        or (copy.get("origin"), copy.get("workspace")) != (d.get("origin"), d.get("workspace"))):
-                    continue
-                p.unlink(missing_ok=True)
-        except (OSError, NoCredential) as e:
-            if say:
-                say(f"credential for {d.get('workspace')} at {d.get('door')}: refused and superseded by {at}, but not removed: {e}")
-            continue
-        failures.pop(p, None)
-        if say:
-            say(f"credential for {d.get('workspace')} at {d.get('door')} removed: refused, and {at} holds the workspace's live credential")
-
-
-RENEW_POLL = 60.0
-RENEW_BACKOFF = (30.0, 900.0)
-
-
-def renew_native(failures: dict, clock=time.time, say=None) -> float:
-    """Renew each of this OS user's native credentials that is due, whether or not anything asks for
-    it, and return the seconds until the next look. Go renews one up to its grace past expiry
-    (go-unit7-enrolment-design.md §4), so a machine woken from sleep renews here within a poll. One
-    that did not renew is tried again after a backoff doubling from 30 s to 15 min, kept per
-    enrolment in `failures`. The poll is short because a sleeping Mac's timers stop with it."""
-    wait = RENEW_POLL
-    files = sorted(home().glob("*.json")) if home().is_dir() else []
-    _sweep_superseded(files, failures, clock, say)
-    for p in files:
-        d = _read(p)
-        if not d or not d.get("native") or not d.get("credential") or _native_fresh(d, clock) or d.get("refused"):
-            failures.pop(p, None)
-            continue
-        tried, retry_at = failures.get(p, (0, 0.0))
-        if clock() < retry_at:
-            wait = min(wait, retry_at - clock())
-            continue
-        try:
-            current(p, clock)
-        except NoCredential as e:
-            # A refusal by name was told where it was kept.
-            if say and not (_read(p) or {}).get("refused"):
-                say(f"credential for {d.get('workspace')}: not renewed: {e}")
-        if _native_fresh(_read(p) or d, clock):
-            failures.pop(p, None)
-            continue
-        delay = min(RENEW_BACKOFF[1], RENEW_BACKOFF[0] * 2 ** tried)
-        failures[p] = (tried + 1, clock() + delay)
-        wait = min(wait, delay)
-    return max(1.0, wait)

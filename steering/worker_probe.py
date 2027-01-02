@@ -24,10 +24,9 @@ def read(directory: Path, worker: str) -> dict | None:
 def shape(rel: Path) -> tuple[bool, str | None]:
     """A worker's transcript is one file directly under the root, named for the worker.
 
-    `.jsonl` because `enroll.identify_transcript` admits no other suffix, which is what doc 55
-    meant by the file being a real one. Named `.ndjson`, an enrolment naming it was refused and
-    a worker could enrol only unobserved — no transcript, and so no reading and no board row
-    (#949).
+    `.jsonl`, which is what doc 55 meant by the file being a real one. Named `.ndjson`, an
+    enrolment naming it was refused and a worker could enrol only unobserved — no transcript,
+    and so no reading and no board row (#949).
     """
     if len(rel.parts) != 1 or rel.suffix != ".jsonl":
         return False, None

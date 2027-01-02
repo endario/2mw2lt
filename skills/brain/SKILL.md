@@ -187,7 +187,7 @@ say `from: session <id>` naming the session it is about. Every standing kind has
 `signals.session_<kind>.*` settings (`signals.launch_brief_unheard.*` for the brief), and a
 threshold there moves the standing itself, on the Fleet and in the snapshot as in the signal; a
 kind turned off is not told, and its standing still reads. Eight of them are the foreman's to
-hear first — see [Read the blocked-on line, the ledger and escalations](#read-the-blocked-on-line-the-ledger-and-escalations):
+hear first — see [Read the blocked-on line and escalations](#read-the-blocked-on-line-and-escalations):
 
 - **`session-concluded`**: the session said done and holds no work. It is free now: delegate to it.
   `closed_card` names a card whose pull requests all closed unmerged, for you to conclude.
@@ -1046,15 +1046,10 @@ lands, in everyday words, as one short sentence: `The team page loads its member
 holds the headline's full size. Leave out its kind (`Concept:`, `fix(desk):`), issue numbers, code
 names, and a second clause; the detail belongs on the issue. Title a goal the same way.
 
-A floor is met by the team's model ladder (#6565): the platform's ratings, with whatever the team
-rates on top. You rate when the owner tells you a rating, with why.
-Each rating is a rung, `none` to unrate a model the platform rates, or `platform` to take the
-platform's rating again. Read the ladder before you rate it:
+A floor is met by the platform's model ladder, the same for every team. Read it:
 
 ```bash
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/rest.py" --lease /ladder
-"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/rest.py" --lease --post /ladder --key <a key of your own for this rating> \
-  --json '{"ratings": [{"selector": "\\bmimo-v2\\.6-pro\\b", "rarity": "rare", "model": "mimo-v2.6-pro"}], "why": "…"}'
 ```
 
 When your team is the platform's, you also keep the platform's registry on the owner's word: the
@@ -1224,7 +1219,7 @@ names, from whichever machine you are on, with the agent credential. It prints `
 stderr before it sends. It exits 0 on an answer, 1 on a refusal or on a door that never answered,
 and the text says which. A line whose answer was lost goes again as
 `printf '%s' "<line>" | "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/lease.py" say --retry=<id>`, so the door answers it from its
-record rather than taking it twice. `effort:` keeps no record, so it is sent once:
+record rather than taking it twice:
 
 ```bash
 say() { printf '%s' "$1" | "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/lease.py" say; }
@@ -1808,8 +1803,7 @@ Apply these at a unit boundary: after a session's `done:`, before its next direc
 usage frame moves its account. Name the evidence in `because`: the fill, the verdict, the card.
 
 - **Effort.** The effort the work asks for: higher for design, security, or a gate the session keeps
-  failing; lower for mechanical follow-through. An `effort-mismatch` still goes to the owner;
-  answer it with `control:` too.
+  failing; lower for mechanical follow-through.
 - **Model.** Off a model whose account the evaluator excludes, or whose model-scoped window
   binds. Larger for the work you would raise effort for, smaller for mechanical work.
 - **Checkpoint first.** A compact is refused until the session's `checkpoint` is current. Ask
@@ -1857,10 +1851,8 @@ it first; only after that announce, record the new holder, in this order:
 ```
 
 The card takes its branch from the new holder's `on` when it is named, which is why the
-announce comes first. The token arrives on stdin rather than as an argument so it stays out of
-the machine's process list, and `card.py` sends the write through the door, since the daemon's
-state is not on this machine (#1676). A write that cannot reach the board
-refuses; it does not fall back to speech, which records nothing.
+announce comes first. A write that cannot reach the board refuses; it does not fall back to
+speech, which records nothing.
 
 ## Triage the band
 
@@ -1917,8 +1909,6 @@ correction too, and the row folds once each is settled.
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/card.py" --lease reclassify <card> track <lane> "<why>"
 # repository upkeep drawn in a product lane
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/card.py" --lease reclassify <card> track off-track "<why>"
-# a minor edit that earned a card by its gate, or back again
-"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/card.py" --lease reclassify <card> significance minor "<why>"
 # a card named wrongly, or whose name no longer says its work
 "${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/card.py" --lease reclassify <card> name "<new name>" "<why>"
 # the whole anchor set the card declares, replacing what it declared before
@@ -1948,7 +1938,7 @@ do not delegate new work on it. The risk is stacking on top of an edit in flight
 reached GitHub yet; it clears on its own once that machine reports the branch clean and
 confirmed, or once a session is live there again.
 
-## Read the blocked-on line, the ledger and escalations
+## Read the blocked-on line and escalations
 
 A card's life from its pass to released is the platform's to drive: the reconciler takes the
 steps that need no judgement, and the foreman the ones that need judgement but no new direction.
@@ -1960,26 +1950,6 @@ group 3`, `waits on the foreman: session silent 22m`, `waits on the owner: Needs
 It is on every card read and on each desk row. Read it before you act on a card: it is the
 platform's one answer to where the card stands, and it replaces reconstructing that from five
 signals.
-
-**The ledger records what the brain and the owner still do by hand.** Every non-decision act on a
-card records itself from your verbs — relay, wake, lift, retire, the card writes, a merge or carry
-on another's behalf. An act no verb sees, such as typing into a pane, record yourself:
-
-```bash
-say "intervened: token @lease <card> <cause> <why>"
-```
-
-A cause is one of `unheard`, `stalled`, `dead`, `conflict`, `queue-red`, `ceiling`, `stale-card`,
-`release-red`, `other`. Name the standing the act answered: a hand dispatch of the release
-workflow after a red run records `release-red`, a hand re-enqueue after the queue dropped the head
-`queue-red`. The verbs name these themselves where the platform holds the standing (#9352): a
-relay, retire or other act on a session records the unheard, stalled or dead standing its subject
-held, a replacement launch the death it released, a carry, enqueue or squash the merge-group red
-still standing for the pass. The foreman's acts are counted separately, as its own, never as
-interventions. Read the ledger and its measures — interventions per merged pull request, the
-touchless rate — with `rest.py --lease '/interventions?since=<RFC 3339>'`; the read refuses a
-plain session. The cause standing highest in the ledger is the platform's next piece of work:
-carry it into your next regroup, not a status line.
 
 **After `ship it` the platform merges.** The reconciler enqueues a passed head its author readied
 — a draft it leaves to its author, and it never readies one — merges `main` into a passed head
@@ -2294,7 +2264,7 @@ already running.
   or an epic session at `medium`.
   The platform ladder orders the models by rung; within a rung, which is strongest is your
   judgement. An epic session at `medium` takes this work too (owner's ruling, 2026-09-19, repeated
-  2026-09-22): delegate it, send no `effort: … high` for it, and never ask the owner to raise it.
+  2026-09-22): delegate it, and never ask the owner to raise it.
 - Mechanical fixes, doc edits and guard backfills on an uncommon model at its rung's `max`, and on
   an epic model at `low`, which is at least a lower rung's `high` (the
   owner's ruling, 2026-09-20). A level is a
@@ -2305,16 +2275,6 @@ already running.
 - Nothing else at `low` except relay and simple engineering on an epic model.
 - When no session is observed at the level, **hold the work and say so**. Handing it down and
   hoping is how a cross-cutting design got done at `medium`.
-
-Say the effort the work asks for, so a session taking it below that reaches the owner rather than
-nobody:
-
-```bash
-say "effort: token @lease 882 high"
-```
-
-The owner is raised when a session announces that item below that effort, once per requirement.
-Only the owner can act on it, so the line names the remedy in their words.
 
 ## Abandon an unattested author
 
@@ -2409,93 +2369,6 @@ say "gate-cancel: token @lease <commission id> because <why>"
 
 A round that has already ended answers `gate-ended`. The typed tool
 `gate_cancel` sends the same.
-
-## Cast an understudy
-
-An understudy replays a settled review round with a model the ladder does not rate, on spare quota,
-so the owner can see how it judges beside the rated judge that ran the round
-(the design). Nothing it says
-reaches a pull request. Cast nothing until #6499's legacy floor mapping is on `main`: before it, a
-legacy-tier round can still place an unrated model.
-
-**Find the pool.** What each account serves and what it costs are the accounts'; the model cards
-are the platform's; the ratings are the ladder's:
-
-```bash
-"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/rest.py" --lease /accounts   # each account's routes, and their costs: class free, offer (with until) or metered
-"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/rest.py" --lease /platform/models   # each canonical model id's card: intelligence, input/output/cache rates, source, as_of
-"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/rest.py" --lease /ladder   # a row's selector rates the models it matches at its rarity
-```
-
-A model is rated when a ladder row's selector matches it; its rung is that row's rarity. Rungs,
-least first: uncommon, rare, epic, legendary. Of the unrated models, these may be cast (the owner's
-ruling, 2026-10-14), each for one rung:
-
-- **Free**: a route whose cost is `free`, or `offer` (its `until` is the promotion's end), or an id
-  ending `-free` or `:free`. `costs` is keyed by the route's id lowercased, with everything up to its
-  last `/` and any `[…]` window suffix dropped. Go places it: the highest rung that has at least one rated
-  model with an `intelligence`, and whose every such model's it reaches; uncommon when its card publishes
-  none or no rung qualifies.
-- **Cost-effective**: a model whose card has an `intelligence` and a blended price above zero. Go places
-  it at the highest rung that has at least one rated model with an index and a price above zero, and
-  whose every such model's intelligence per blended dollar is at or below its own; no such rung, no cost
-  case. Blended price is `(3 × input + output) / 4` per million.
-- **Named by the owner**: a model in the workspace's `understudy.allow` setting. Only the owner
-  writes it, from the desk; a model with no index that is not free waits for them to name it.
-- **Calibration**: a rated model, cast for its own rung. Cast one beside each candidate, at the
-  candidate's rung, so the read has the rung's own figures to set the candidate's against.
-
-**Cast it** under a fresh key, the basis naming the rung and exactly one reason. Send a cost or free
-basis empty: Go computes the rung from the cards and the ladder, refuses a cast for any other, and
-stores the figures it judged a cost case on; read them back from `rest.py --lease /understudies`.
-
-```bash
-"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/rest.py" --lease --post /understudies/casts --key <uuid> \
-  --json '{"model": "<model>", "tier": "<rung>", "rounds": 10, "basis": <basis>}'
-```
-
-```jsonc
-{"tier": "uncommon", "free": {}}   // until is the routes' word; where no route has one, send the promotion's end as "until"
-{"tier": "rare", "cost": {}}        // Go stores {index, price, source, as_of, mates} from the cards
-{"tier": "rare", "allowed": true}
-{"tier": "rare", "calibration": true}
-```
-
-Go refuses a model no account serves (`model-not-served`), a rated model cast off its rung
-(`rated-model-other-rung`), a cost or free cast for a rung other than the one its card reaches
-(`understudy-basis-other-rung`), a cost cast whose card lacks an index or input and output rates
-(`understudy-card-missing`) or that reaches no rung or is priced at nothing
-(`understudy-basis-not-cost-effective`), `allowed` for a model the owner has not named (`model-not-allowed`),
-`calibration` for an unrated model, a basis whose tier is not the cast's, a second open cast of one
-model (`cast-already-open`), and `free` for a model every route that has a word on its cost meters
-(`understudy-basis-not-free`). Where routes do have a word, a free cast's `until` is theirs, not
-yours: none for a model served free, the latest offer's end otherwise; the cast closes at it. From
-there the work is the tick's: every ten minutes, one understudy at a time, only while none of the
-team's work waits and the account has quota to spare, or the route serves the model free. A model whose
-last two understudies failed on its model or route sits out an hour; a calibration never does.
-
-**Close a cast** early when its model leaves the pool or its read already says enough; one closes by
-itself at its rounds:
-
-```bash
-"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/rest.py" --lease --delete /understudies/casts/<cast> --key <uuid>
-```
-
-**Read it to the owner** when they ask, or when a cast closes:
-
-```bash
-"${STEERING_PYTHON:-python3}" "${CLAUDE_PLUGIN_ROOT}/steering/enroll/rest.py" --lease /understudies
-```
-
-`models` holds each model's five observations as count of pairs with a 95% interval, and `rung` the
-same observations over the rung's calibration casts. Say each model in one sentence before any
-table: what it held, passed and caught, against its rung, with the intervals; ten pairs prove
-little, and the sentence says so. **Caught earlier** is the only observation by which a model beats
-the judge it replayed, so lead with it when it is above zero. For a pair the owner wants to see,
-`casts[].runs[]` lays out both verdicts, every matched finding with its two claims, the
-understudy's unconfirmed findings (`corroborated` when another model's understudy of the round
-raised it too) and the twin's confirmed findings it missed. File nothing from an unconfirmed
-finding, and propose no rung from a read: that is a later stage's, and the owner's.
 
 ## Keep the brain's own house
 

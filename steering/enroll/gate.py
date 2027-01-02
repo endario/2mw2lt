@@ -152,9 +152,6 @@ def main(argv: list[str]) -> int:
     if gone := [a for a in argv if a in ("--sandbox", "--full")]:
         print(f"{gone[0]} is gone: every round runs the full harness, inside its cage", file=sys.stderr)
         return 1
-    if any(a.split("=", 1)[0] == "--exclude" for a in argv):
-        print("--exclude is gone: name each judge that may take the round with --judge <vendor>/<model>, repeated", file=sys.stderr)
-        return 1
     split = gate_flags(argv)
     if split is None:
         return error("gate", "malformed gate flags")

@@ -54,7 +54,6 @@ _RAW_FORMS = {
     "spend-mode": ["spend-mode: token <lease token> <vendor> <account> normal|conservative|reserve via <where and when>: <their words>"],
     "answer": ["answer: token <lease token> <episode> acted because <why>", "answer: token <lease token> <episode> considered because <why>"],
     "regroup": ["regroup: token <lease token> because <why reconsider now>"],
-    "intervened": ["intervened: token <lease token> <card> <cause> <why>"],
     "production": ["production: token <lease token> hold <why>", "production: token <lease token> release", "production: token <lease token> retry <attempt>"],
     "roster": ["roster: token <lease token> [with gone]"],
     "gate": ["gate: review <repo> <branch> pr <n> [head <sha>] [tier <tier>] [harness <harness>] [exclude <vendor>[,<vendor>]] [final] token <t>", "gate: critic <repo> <branch> doc <path> [head <sha>] [tier <tier>] [harness <harness>] [exclude <vendor>[,<vendor>]] [final] token <t>", "gate: status <commission> token <t>", "gate: cancel <commission> token <t>", "gate: pr <n> token <t>", "gate: carry <n> head <sha> [equivalent] token <t>"],
@@ -78,7 +77,7 @@ _RAW_FORMS = {
 
 _AUDIENCE = {
     **{verb: "session" for verb in ("announce", "blocked", "wait", "done", "recommend", "ask", "claim", "taking", "declare", "checkpoint", "holds", "enroll", "bind", "ack", "say", "detach", "gate")},
-    **{verb: "seat" for verb in ("aim", "note", "launch", "withdraw", "relay", "retire", "card", "effort", "wake", "control", "rehome", "park", "interrupt", "respond", "cancel", "keep", "unkeep", "peak-override", "peak-override-end", "burn", "burn-stop", "spend-mode", "answer", "regroup", "intervened", "production", "roster", "lift", "floor", "gate-cancel", "authorship", "dispose", "promote", "answer-ask", "out-of-band", "close", "propose-close", "hand-back", "backlog")},
+    **{verb: "seat" for verb in ("aim", "note", "launch", "withdraw", "relay", "retire", "card", "effort", "wake", "control", "rehome", "park", "interrupt", "respond", "cancel", "keep", "unkeep", "peak-override", "peak-override-end", "burn", "burn-stop", "spend-mode", "answer", "regroup", "production", "roster", "lift", "floor", "gate-cancel", "authorship", "dispose", "promote", "answer-ask", "out-of-band", "close", "propose-close", "hand-back", "backlog")},
     "rebind": "operator",
     "supersede": "operator",
 }
@@ -128,7 +127,6 @@ _EXAMPLES = {
     "answer": ["answer: token <lease token> <episode from the snapshot> acted because I relaunched the stalled worker",
                "answer: token <lease token> <episode from the snapshot> considered because nothing in it needed me"],
     "regroup": ["regroup: token <lease token> because the owner moved the release to Friday"],
-    "intervened": ["intervened: token <lease token> 010101010101010101010101 unheard typed the launch brief into the pane"],
     "production": ["production: token <lease token> hold the release's contracting migration needs the owner watching",
                    "production: token <lease token> release",
                    "production: token <lease token> retry 20261210T030000Z-abcdef012345-4242"],
@@ -375,7 +373,7 @@ TOOLS = {
     ]},
 }
 
-EXEMPTIONS = {"outbox": "library", "witness": "library", "probe-stop": "fixture"}
+EXEMPTIONS = {"outbox": "library", "witness": "library"}
 
 # A wire form references the tool forms that can issue it. Client syntax remains in TOOLS only.
 _CLIENTS = {
@@ -422,18 +420,6 @@ def _script(script: str) -> dict:
         return TOOLS[script]
     except KeyError:
         raise ValueError(f"{script}: no help entry") from None
-
-
-def wire_help(verb: str) -> str:
-    """Render static wire usage for one documented verb."""
-    try:
-        forms = VERBS[verb]["forms"]
-    except KeyError:
-        raise ValueError(f"{verb}: no wire help") from None
-    lines = [f"usage: {verb}:"]
-    for form in forms:
-        lines.extend((f"  {form['grammar']}", f"example: {form['example']}"))
-    return "\n".join(lines)
 
 
 def _client_form(script: str, topic: str) -> dict:

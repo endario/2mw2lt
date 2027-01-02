@@ -1,7 +1,7 @@
 """A zcode session's binding names the process to serve (#6257).
 
 A zcode session cannot name itself: no variable it exports reaches the processes it runs
-(measured 2026-10-13, spikes/zcode-glue — the session id reaches hooks and stops there), and no
+(measured, 2026-10-13-zcode-seated-glue-design.md — the session id reaches hooks and stops there), and no
 MCP template carries one. What the session does have is a process: every hook, every tool child
 and the plugin's MCP server hang off the same zcode process, so a binding keyed by that pid —
 published by the hooks, which know the session id, resolved by walking the reader's own

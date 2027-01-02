@@ -320,8 +320,8 @@ def told(kind: str, **fields: object) -> None:
 
 def present(ws: Path, psession: str, rid: str, provider: str) -> None:
     """Spool this process's presence for the agent to relay, which makes a resumed process that
-    has fired no hook yet an observed incarnation Go will bind (`supervision.WITNESSED`). One
-    file per incarnation, however often the plugin asks, named for the provider it holds for."""
+    has fired no hook yet an observed incarnation Go will bind. One file
+    per incarnation, however often the plugin asks, named for the provider it holds for."""
     key = "present-" + hashlib.sha256(f"{psession} {rid}".encode()).hexdigest()[:32]
     spool.admit_at(spool.spool_dir(ws), key, {
         "v": 4, "source": provider, "session": psession, "runtime_id": rid, "event": "Present",

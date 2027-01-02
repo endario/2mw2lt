@@ -535,11 +535,6 @@ def branch_of(cwd: str | None) -> tuple[str, str]:
     return run.stdout.strip(), ""
 
 
-def current_branch(cwd: str | None) -> str:
-    """The branch the checkout at cwd is on, or empty when it is on none or cannot be read."""
-    return branch_of(cwd)[0]
-
-
 def _gh(args: list[str], what: str) -> tuple[str | None, str]:
     """gh's answer to args within the hook's budget, or None and why: its exit and GitHub's words, or
     the timeout."""

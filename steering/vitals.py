@@ -24,39 +24,18 @@ from datetime import datetime
 from pathlib import Path
 
 from wire_instants import is_instant
-import records
 
 V = 1
 SOURCE = "claude"
-_REGISTRY = json.loads(
-    (Path(__file__).resolve().parent / "harness_identity.json").read_text())["harnesses"]
-# What may state a reading: every harness the registry declares, as the plugin is given it. A
-# harness with a hook states its own; one without it is read from outside by the agent on its
-# machine (doc 47 §4), and the source names the harness either way because the binding that
-# attributes a reading is keyed on the provider.
-SOURCES = tuple(e["name"] for e in _REGISTRY)
 TAIL = 256 * 1024  # bytes read from the end of a transcript; a long session's file is unbounded
 
-_FIELDS = {"v", "source", "source_version", "provider_session", "runtime_id", "observed_at",
-           "model", "vendor", "tokens", "branch", "cwd", "permission_mode", "effort",
-           "context_window",
-           "stop_reason", "background_tasks", "session_crons", "entrypoint", "agent_type",
-           "machine_id", "hostname", "turn", "tmux", "active_at", "background"}
 _REQUIRED = {"v", "source", "source_version", "provider_session", "observed_at"}
-_TOKENS = ("input", "output", "thinking", "cache_read", "cache_creation")
 # Claude Code's own permission modes; anything else is a string this does not recognise.
 PERMISSION_MODES = {"acceptEdits", "auto", "bypassPermissions", "default", "dontAsk", "plan"}
 # `off` was Goose's, resolved as `thinking_effort` (doc 58 §5), and the records that hold it
 # outlive the harness (#6908). The set refuses garbage rather than naming one harness's levels,
 # and a whole record is refused for a value outside it.
 EFFORTS = {"off", "low", "medium", "high", "xhigh", "max"}
-# Where a reading's session stands in its turn, for a harness that posts no turn-end observation of
-# its own (#1795): read from its transcript by the agent that reaches it.
-TURNS = {"open", "ended", "aborted"}
-# Whether a window is on the tmux session the harness runs in, as its machine saw it when it stated
-# the reading: present only for a session in a tmux pane. What a person is watching is not in the
-# transcript, so only the sender can say it.
-TMUX = {"attached", "detached"}
 
 
 def tail(path: Path, limit: int = TAIL) -> str:
@@ -207,131 +186,6 @@ def stated(source: str, facts: dict | None) -> dict | None:
     if host:
         rec["hostname"] = host
     return rec if _REQUIRED <= set(rec) else None
-
-
-def validate(rec: object) -> str | None:
-    """Why this is not a vitals record the sender could have produced, or None."""
-    why = records.shape(rec, _REQUIRED, _FIELDS)
-    if why:
-        return why
-    if rec["v"] != V or rec["source"] not in SOURCES:
-        return "unknown version or source"
-    why = records.short_strings(rec, ("provider_session", "observed_at", "source_version"), 200)
-    if why:
-        return why
-    # `Store.admit` and `project` both keep the newest by comparing these, and doc 41 §5's join
-    # takes an age from one: a stamp that is not an instant is newest for good and ageless.
-    if not is_instant(rec["observed_at"]):
-        return "observed_at must be an instant"
-    if rec.get("active_at") is not None and not is_instant(rec["active_at"]):
-        return "active_at must be an instant"
-    why = records.short_strings(rec, ("model", "vendor", "branch", "cwd", "entrypoint", "stop_reason",
-                                      "agent_type", "runtime_id", "machine_id", "hostname"),
-                                200, optional=True)
-    if why:
-        return why
-    if rec.get("permission_mode") is not None and rec["permission_mode"] not in PERMISSION_MODES:
-        return "permission_mode outside the closed set"
-    if rec.get("effort") is not None and rec["effort"] not in EFFORTS:
-        return "effort outside the closed set"
-    if rec.get("turn") is not None and rec["turn"] not in TURNS:
-        return "turn outside the closed set"
-    if rec.get("tmux") is not None and rec["tmux"] not in TMUX:
-        return "tmux outside the closed set"
-    why = records.integers(rec, ("background_tasks", "session_crons", "context_window", "background"),
-                           least=0, what="a non-negative integer")
-    if why:
-        return why
-    t = rec.get("tokens")
-    if t is not None:
-        if not isinstance(t, dict) or not set(t) <= set(_TOKENS):
-            return "tokens outside the allow-list"
-        if any(not isinstance(v, int) or isinstance(v, bool) or v < 0 for v in t.values()):
-            return "token counts must be non-negative integers"
-    return None
-
-
-class Store:
-    """The latest reading per incarnation, in memory.
-
-    Vitals state what is true now, so a persisted one is worthless by the time a restarted
-    daemon could replay it: a restart starts blank and refills at each live session's next
-    turn end. Keyed by the full identity tuple doc 17 keeps apart rather than by the provider
-    session alone — two incarnations of one session are two runtimes, and a late record from
-    the dead one must not overwrite the live one's reading.
-    """
-
-    def __init__(self, cap: int = 512):
-        self._cap = cap
-        self._by_key: dict[tuple[str, str, str], dict] = {}
-        self.revision = 0
-
-    def admit(self, rec: object) -> dict:
-        why = validate(rec)
-        if why:
-            return {"refused": why}
-        key = (rec["source"], rec["provider_session"], rec.get("runtime_id") or "")
-        held = self._by_key.get(key)
-        if held is not None and held["observed_at"] > rec["observed_at"]:
-            return {"stored": False, "why": "a later reading is held"}
-        self._by_key[key] = rec
-        if len(self._by_key) > self._cap:  # oldest reading first; the cap is the only eviction
-            for k in sorted(self._by_key, key=lambda k: self._by_key[k]["observed_at"])[:len(self._by_key) - self._cap]:
-                del self._by_key[k]
-        self.revision += 1
-        return {"stored": True}
-
-    def latest(self) -> dict[tuple[str, str, str], dict]:
-        return dict(self._by_key)
-
-    def counts(self) -> dict:
-        return {"vitals_held": len(self._by_key)}
-
-
-def project(binding: dict, latest: dict, enrolled: dict) -> dict[str, dict]:
-    """One reading per steering session: the newest the session's enrollment still owns.
-
-    The binding is what maps an incarnation to an enrollment (doc 17 §5), so a record whose
-    tuple nothing has bound projects to nothing rather than to a guess about whose it is. On
-    top of that a reading must pass the enrollment it claims, on three counts, because being
-    bound once is not the same as being current:
-
-    - **State.** A detached enrollment owns nothing, so a session that has ended shows no
-      reading rather than the last one it happened to send.
-    - **Epoch.** A binding at any other epoch is a finished incarnation's. Newest-timestamp
-      alone let one of those win — a delayed send, or a clock running ahead — and put a dead
-      incarnation's model and branch on the board as current.
-    - **Node.** `rebind:` moves an enrollment to another tailnet node and does NOT rotate its
-      epoch (`enroll.fold`), so the node a session has left keeps a bound tuple at the same
-      epoch and would otherwise go on publishing over the node it moved to.
-    - **Instant.** A rebound tuple passes all three of the above, so a reading older than the
-      enrollment claiming it is refused as well.
-
-    A local enrollment and a loopback reading both carry no node, which compares equal, so the
-    node test is the same test in both directions rather than a remote-only special case.
-    """
-    per: dict[str, dict] = {}
-    for key, val in binding.items():
-        if val is None:  # a conflict tuple attributes nothing
-            continue
-        session, epoch = val
-        rec, e = latest.get(key), enrolled.get(session)
-        if rec is None or e is None or e.get("state") != "enrolled" or e.get("epoch") != epoch:
-            continue
-        if rec.get("machine_id") != e.get("machine_id"):
-            continue
-        # - **Instant.** The binding is last-write-wins per tuple and a successor may rebind the
-        #   very tuple its predecessor ran on, at which point the epoch no longer separates them.
-        #   A reading taken before the enrollment claiming it is the predecessor's, and admitting
-        #   it would put a dead incarnation's model and branch on the successor's pill. One-second
-        #   resolution and a remote clock make this a floor rather than a proof, and it errs
-        #   toward showing no reading (doc 41 §5).
-        if rec["observed_at"] < (e.get("ts") or ""):
-            continue
-        held = per.get(session)
-        if held is None or rec["observed_at"] > held["observed_at"]:
-            per[session] = rec
-    return per
 
 
 def last_write(path: Path) -> float | None:

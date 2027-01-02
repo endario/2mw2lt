@@ -166,8 +166,6 @@ _ANSWER_USAGE = "answer: token @lease <episode> acted because <why>` or `answer:
 # the request id, so `say --retry=<id>` returns the regroup the first send raised or joined.
 _REGROUP = re.compile(r"^regroup:\s*token\s+@lease\s+because\s+(?P<reason>\S.*?)\s*$", re.S)
 _REGROUP_USAGE = "regroup: token @lease because <why reconsider now>"
-# Acts no verb sees (doc 202 D16), recorded by the holder, never by a named actor in the prose.
-_INTERVENED = re.compile(r"^intervened:\s*token\s+@lease\s+(?P<card>[0-9a-f]{1,24})\s+(?P<cause>\S+)\s+(?P<why>\S.*?)\s*$", re.S)
 # The seat holds production on its release, releases its hold, or retries an attempt the host's release
 # deploy made (documentation/ci/34 §5).
 _PRODUCTION = re.compile(r"^production:\s*token\s+@lease\s+(?:(?P<act>hold)\s+(?P<why>\S.*?)|(?P<release>release)|(?P<retry>retry)\s+(?P<attempt>\S+))\s*$", re.S)
@@ -185,9 +183,8 @@ _BURN_USAGE = {
     "burn": "burn: token @lease <vendor> <account> [workspace|team|everywhere] via <where and when>: <their words>",
     "burn-stop": "burn-stop: token @lease <vendor> <account> via <where and when>: <their words>",
 }
-_INTERVENED_CAUSES = ("unheard", "stalled", "dead", "conflict", "queue-red", "ceiling", "stale-card", "release-red", "other")
 # Every lease verb `go_say` sends to Go, so a refusal of another names what this client takes.
-GO_VERBS = tuple(sorted({"aim", "answer-ask", "authorship", "backlog", "cancel", "close", "dispose", "floor", "gate-cancel", "hand-back", "intervened", "launch", "lift", "out-of-band", "production", "promote", "propose-close", "relay", "roster", "spend-mode",
+GO_VERBS = tuple(sorted({"aim", "answer-ask", "authorship", "backlog", "cancel", "close", "dispose", "floor", "gate-cancel", "hand-back", "launch", "lift", "out-of-band", "production", "promote", "propose-close", "relay", "roster", "spend-mode",
                          "withdraw", "answer", "regroup", *_BURN_USAGE, *_ACTION, *_KEEP_USAGE, *_PEAK}))
 # The paths `go_post` takes: each is the seat's own command, translated to the route Go serves.
 POST_TARGETS = ("/steering/seat/read", "/steering/brain/reply", "/steering/brain/attach",
@@ -255,8 +252,6 @@ def go_say(rec: dict, line: str, key: str) -> tuple[int, str, bool]:
         return _go_answer(rec, line, key)
     if verb == "regroup":
         return _go_regroup(rec, line, key)
-    if verb == "intervened":
-        return _go_intervened(rec, line, key)
     if verb == "production":
         return _go_production(rec, line, key)
     if verb == "aim":
@@ -893,39 +888,6 @@ def _go_regroup(rec: dict, line: str, key: str) -> tuple[int, str, bool]:
             return 1, GO_NOT_SEATED.format(why=e), False
         if session_routes.settled(e):
             return 1, refusal.answered("regroup", e), False
-        return 1, refusal.retry(str(e)), True
-    return 0, said, False
-
-
-def _go_intervened(rec: dict, line: str, key: str) -> tuple[int, str, bool]:
-    """Record a manual act on a card as the seat, under the line's occurrence for safe retries."""
-    import refusal
-    import session_routes
-    m = _INTERVENED.match(line)
-    if not m:
-        return 2, refusal.use("intervened", "malformed intervened: invocation"), False
-    if m["cause"] not in _INTERVENED_CAUSES:
-        return 2, refusal.use("intervened", f"a cause is one of {', '.join(_INTERVENED_CAUSES)}"), False
-    why = " ".join(m["why"].split())
-    try:
-        bounded = len(why.encode("utf-8")) <= 1000
-    except UnicodeEncodeError:
-        bounded = False
-    if not bounded:
-        return 2, refusal.use("intervened", "a why is at most 1000 UTF-8 bytes"), False
-    try:
-        said = session_routes.intervened(rec["session"], rec["token"], m["card"], m["cause"], why, key)
-    except session_routes.NotSeated as why:
-        return 1, GO_NOT_SEATED.format(why=why), False
-    except session_routes.Unsent as e:
-        return 1, refusal.retry(str(e)), True
-    except session_routes.Refused as e:
-        if (stale := session_routes.unrepairable(e, rec["session"])) is not None:
-            return 1, stale, False
-        if e.code in SEAT_LOST:
-            return 1, GO_NOT_SEATED.format(why=e), False
-        if session_routes.settled(e):
-            return 1, refusal.answered("intervened", e), False
         return 1, refusal.retry(str(e)), True
     return 0, said, False
 

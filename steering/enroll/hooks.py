@@ -26,11 +26,9 @@ import checkout_binding  # noqa: E402
 import spool  # noqa: E402
 import supervision  # noqa: E402
 import verb_help  # noqa: E402
-from local_workspace import (LOCAL_READ_SECONDS, LocalReadTimeout, common_root, origin_slug,  # noqa: E402
-                             workspace_root)
+from local_workspace import LOCAL_READ_SECONDS, LocalReadTimeout, common_root, workspace_root  # noqa: E402
 
 SENDER = HERE / "observe.py"
-READOUT = HERE / "readout.py"
 LAUNCHER = HERE / "launch.py"      # the file installed into a workspace, not the one it runs
 LAUNCH_NAME = "steering-launch.py"  # what it is called once it is there
 TOKENS = ("steering-observe-token",)
@@ -107,11 +105,6 @@ def _command_path(h: object) -> str | None:
     # `<interpreter> <script>` and `<interpreter> <launcher> <verb>` alike: the script is what
     # identifies the handler, and the verb is which of the pack's entry points it asks for.
     return parts[1] if len(parts) in (2, 3) and parts[0] in _INTERPRETERS else None
-
-
-def siblings(sender: Path) -> tuple[Path, ...]:
-    """Every other script an install of this sender owns: the readout it packs."""
-    return (sender.parent / "readout.py",)
 
 
 def is_ours(h: object, sender: Path = SENDER) -> bool:
@@ -437,121 +430,14 @@ def settings_transaction(path: Path):
                 return
 
 
-def bind(workspace: Path) -> str | None:
-    """Record which workspace of this deployment a checkout is, from its own `origin`.
-
-    The manifest says which repository each workspace draws; a checkout says which
-    repository it is. That pair is the same on every machine, which a path is not, and it
-    is resolved here — once, at install — so nothing on a read path runs git for it.
-    """
-    try:
-        root = common_root(Path(workspace), timeout=LOCAL_READ_SECONDS)
-        slug = origin_slug(root)
-    except LocalReadTimeout:
-        # Never "binds nothing": the install would go on unbound, and could wire a named workspace to the primary.
-        raise
-    except Exception:
-        return None
-    wid = checkout_binding.id_for_repo(slug) if slug else None
-    if wid:
-        checkout_binding.bind(root, wid)
-    return wid
-
-
 def bound_id(workspace: Path) -> str | None:
     """The workspace id this checkout already carries, without writing one."""
     try:
         return checkout_binding.id_at(common_root(Path(workspace), timeout=LOCAL_READ_SECONDS))
     except LocalReadTimeout:
-        raise  # a miss is not "unbound": refuse_unplaced would then refuse nothing
+        raise  # a miss is not "unbound"
     except Exception:
         return None
-
-
-def authority_of(doc: dict, workspace: Path) -> str | None:
-    """The id of the authority this workspace is, or None.
-
-    A workspace the daemon holds authority over already has its own ledger, brain and
-    tokens; it is addressed at its own door and must not be handed another authority's
-    credentials, which the daemon refuses to start with. A wired repository — one no
-    authority holds — names the primary and takes a copy of its tokens, as it always has.
-
-    Matched on the id the workspace is bound to, and only then on where it sits. The daemon
-    reports its own machine's paths, so a second machine's checkout of the same repository
-    matched nothing and was wired to the primary — the air gap open exactly where it was
-    needed. The path is still what places a workspace no binding can name: one whose
-    repository this deployment does not name, or which has no `origin` to be asked. Callers
-    bind first; this only reads.
-    """
-    wid = bound_id(workspace)
-    if wid and any(a.get("id") == wid for a in doc.get("authorities", [])):
-        return wid
-    try:
-        mine = common_root(Path(workspace), timeout=LOCAL_READ_SECONDS).resolve()
-    except LocalReadTimeout:
-        raise  # a miss matches no authority, and a wired workspace would not be recognised as the daemon's
-    except Exception:
-        return None
-    for a in doc.get("authorities", []):
-        try:
-            if Path(a["workspace"]).resolve() == mine:
-                return a["id"]
-        except (KeyError, TypeError, OSError):
-            continue
-    return None
-
-
-def refuse_unplaced(base: str, doc: dict, workspace: Path) -> None:
-    """Refuse when a workspace this deployment names is not one of the daemon's authorities.
-
-    Wiring is the only alternative, and for a named workspace it is always wrong: the door
-    goes to the primary, the sessions file in the primary's ledger, and a local install
-    copies the primary's tokens. That is the air gap open, and it looks exactly like a
-    correct install. So the two ways to arrive here are both refused — the daemon could not
-    be asked, and the daemon answered without this workspace in it.
-
-    A repository this deployment names nothing for is unaffected. Those are the wired
-    repositories one brain has always served, and the primary is where they belong.
-    """
-    wid = bound_id(workspace)
-    if not wid:
-        return
-    held = [a.get("id") for a in doc.get("authorities", [])]
-    if not held:
-        raise SystemExit(
-            f"{base} did not say which workspaces it holds, and {workspace} is {wid!r} in "
-            f"this deployment. Wiring it to the bare door would file its sessions in "
-            f"another workspace's ledger. Check the daemon is up and reachable, then run "
-            f"this again.")
-    if wid not in held:
-        raise SystemExit(
-            f"{base} holds {', '.join(sorted(str(h) for h in held))}, and {workspace} is "
-            f"{wid!r} in this deployment. Name its root in STEERING_WORKSPACES and restart "
-            f"the daemon, or take it out of steering/workspaces.json if it is not a "
-            f"workspace of this deployment.")
-
-
-def primary_root(doc: dict) -> Path | None:
-    """Where the authority a wired workspace names keeps the tokens it will be handed."""
-    for a in doc.get("authorities", []):
-        if a.get("id") == doc.get("primary"):
-            try:
-                return Path(a["workspace"])
-            except (KeyError, TypeError):
-                return None
-    return None
-
-
-def token_source(doc: dict) -> Path | None:
-    """Where an install reads the daemon's tokens from.
-
-    The daemon answers for the deployment it belongs to. When STEERING_WORKSPACE redirects this
-    run at a scratch workspace, the primary named in that answer is still the real deployment's,
-    and reading tokens from it copies live credentials into the fixture (#375). The override is
-    the whole statement of which workspace this run is about, so it decides the source too.
-    """
-    override = os.environ.get("STEERING_WORKSPACE")
-    return Path(override) if override else primary_root(doc)
 
 
 def read_tokens(workspace: Path, source: Path | None = None) -> dict[str, str]:
@@ -622,17 +508,6 @@ def hooks_install(workspace: Path, local: bool | None = None, planned: dict | No
     with settings_transaction(p):
         write(p, merge(load(p), workspace))
     return p
-
-
-def installed_door(workspace: Path) -> str | None:
-    """The door this workspace's repository already names, if any."""
-    try:
-        lines = (common_root(Path(workspace), timeout=LOCAL_READ_SECONDS) / ".env").read_text().splitlines()
-    except LocalReadTimeout:
-        raise  # a miss is not "no door installed"
-    except Exception:
-        return None
-    return next((l.strip().split("=", 1)[1] for l in lines if l.strip().startswith("STEERING_DOOR=")), None)
 
 
 def daemon_workspace(workspace: Path) -> bool | None:
