@@ -211,9 +211,8 @@ TOOLS = {
         {"topic": None, "usage": "[--handover <checkpoint id>] [session]", "example": "disconnect --current"},
     ]},
     "door": {"forms": [
-        {"topic": "say", "usage": "--say [--retry=<id>]", "example": "door --say < request.txt"},
         {"topic": "get", "usage": "--get <target>", "example": "door --get /steering/work"},
-        {"topic": "post", "usage": "--post <target>", "example": "door --post /steering/door < request.json"},
+        {"topic": "post", "usage": "--post <target>", "example": "door --post /steering/observe < request.json"},
         {"topic": "--url", "usage": "--url", "example": "door --url"},
         {"topic": "workspace", "usage": "<workspace>", "example": "door ."},
     ]},

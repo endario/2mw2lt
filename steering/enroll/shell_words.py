@@ -16,7 +16,15 @@ SHELLS = {"sh", "bash", "zsh", "dash", "ksh"}
 SSH_VALUED = set("BbcDEeFIiJLlmOoPpQRSWw")
 # Words that run the word after them, with options of their own: the command is further along.
 WRAPPERS = {"sudo", "env", "timeout", "nice", "nohup", "exec", "command", "time", "doas"}
-WRAPPER_VALUED = {"-u", "-g", "-n", "-s", "-k", "-C", "-D", "-p", "-r", "-t", "-U", "-h"}
+# Each one's options that take the word after them: `-n` is nice's number and sudo's "ask nothing" (#15827).
+WRAPPER_VALUED = {
+    "sudo": ("CDghpRrTtUu", {"--chdir", "--chroot", "--close-from", "--command-timeout", "--group", "--host", "--other-user",
+                             "--prompt", "--role", "--type", "--user"}),
+    "doas": ("Cu", set()), "env": ("aCPu", {"--argv0", "--chdir", "--unset"}), "nice": ("n", {"--adjustment"}), "exec": ("a", set()),
+    "time": ("fo", {"--format", "--output"}), "timeout": ("ks", {"--kill-after", "--signal"}),
+    "xargs": ("adEIJLnPRSs", {"--arg-file", "--delimiter", "--max-args", "--max-chars", "--max-procs", "--process-slot-var"})}
+# The shell's own words that a command may stand straight after.
+OPENERS = {"if", "then", "elif", "else", "while", "until", "do", "{", "!"}
 
 
 class Unresolvable(Exception):
@@ -232,6 +240,18 @@ def ssh_command(args: list[str]) -> str | None:
     return " ".join(rest) if rest else None
 
 
+def past_options(name: str, words: list[str], i: int) -> int:
+    """Where a wrapper's own options end, from i: a letter that takes a value takes the rest of its word, or the next."""
+    letters, long = WRAPPER_VALUED.get(name, ("", set()))
+    while i < len(words) and words[i].startswith("-"):
+        word, i = words[i], i + 1
+        if word == "--":
+            break
+        valued = next((n for n, c in enumerate(word) if n and c in letters), None)
+        i += word in long if word.startswith("--") else valued == len(word) - 1
+    return i
+
+
 def command_at(words: list[str], env: dict) -> int | None:
     """Where the command is among a segment's words, past any wrapper and its options."""
     i = 0
@@ -239,12 +259,10 @@ def command_at(words: list[str], env: dict) -> int | None:
         name = command_name(words[i], env)
         if name not in WRAPPERS:
             return i
-        i += 1
-        if name == "timeout":
-            while i < len(words) and words[i].startswith("-"):
-                i += 2 if words[i] in ("-k", "-s", "--kill-after", "--signal") else 1
-            i += 1                                   # the duration
-            continue
-        while i < len(words) and (words[i].startswith("-") or (name == "env" and ASSIGNMENT.match(words[i]))):
-            i += 2 if words[i] in WRAPPER_VALUED else 1
+        i = past_options(name, words, i + 1)
+        i += name == "timeout"                       # the duration
+        while name == "time" and words[i:i + 1] and words[i] in OPENERS:   # the shell's own `time` takes a whole pipeline
+            i += 1
+        while name in ("env", "sudo") and i < len(words) and ASSIGNMENT.match(words[i]):
+            i += 1
     return None

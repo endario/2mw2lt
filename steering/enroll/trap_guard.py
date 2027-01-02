@@ -34,8 +34,8 @@ from urllib.parse import urlsplit
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import app_hook  # noqa: E402
 import credential_check  # noqa: E402
-from shell_words import (ASSIGNMENT, SHELLS, Unresolvable, assigned, command_at, command_name, expand, heredocs,  # noqa: E402
-                         mark_quoted, plain, readings, segments, shell_script, ssh_command)
+from shell_words import (ASSIGNMENT, OPENERS, SHELLS, Unresolvable, assigned, command_at, command_name, expand, heredocs,  # noqa: E402
+                         mark_quoted, past_options, plain, readings, segments, shell_script, ssh_command)
 
 # This process's start, from which a hook's reads share the budget the hook is registered with (local_workspace.Budget):
 # python_floor's, taken before this module's own imports, so they count against the hook's timeout.
@@ -202,11 +202,15 @@ def refusal(command: str, env: Known, ground: list[str], depth: int = 0) -> str 
     env = Known(env)
     for marked in segments(mark_quoted(command), marked=True):
         words = [plain(word) for word in marked]
-        while words and ASSIGNMENT.match(marked[0]):
-            name, value = ASSIGNMENT.match(words[0]).groups()
-            env[name] = assigned(value, env)
+        while words and (words[0] in OPENERS or ASSIGNMENT.match(marked[0])):
+            if ASSIGNMENT.match(marked[0]):
+                name, value = ASSIGNMENT.match(words[0]).groups()
+                env[name] = assigned(value, env)
             words, marked = words[1:], marked[1:]
         at = command_at(words, env)
+        while at is not None and command_name(words[at], env) == "xargs":   # it runs the command its words go on to name
+            words = words[past_options("xargs", words, at + 1):]
+            at = command_at(words, env)
         if at is None:
             continue
         name, args = command_name(words[at], env), words[at + 1:]

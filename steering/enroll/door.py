@@ -6,7 +6,6 @@ from __future__ import annotations
 import contextlib
 import hmac
 import contextvars
-import http.client
 import ipaddress
 import json
 import socket
@@ -20,8 +19,6 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-
-sleep = time.sleep
 
 # A script a session runs from a stale plugin-cache path hands its turn to the current install
 # before any of its own work (#7185); the launcher already resolves current for the hooks.
@@ -481,11 +478,8 @@ def brain_route(kind: str) -> tuple[str, dict] | None:
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from refusal import PREFIX as REJECTED, reason_of, retry, wire_up  # noqa: E402
+from refusal import PREFIX as REJECTED  # noqa: E402
 from verb_help import error, help_requested, script_help  # noqa: E402
-import requestlog  # noqa: E402
-
-NO_ANSWER = retry("the door answered with no reply")
 
 
 def display_reply(reply: str, limit: int = 400) -> str:
@@ -530,36 +524,6 @@ def record(hook: str, line: str, workspace: Path | None = None) -> None:
             f.write(f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())} {text}\n")
     except Exception:
         pass
-
-
-def _dig(node: object, *keys: str) -> object:
-    for key in keys:
-        if not isinstance(node, dict):
-            return None
-        node = node.get(key)
-    return node
-
-
-def answer(reply: object) -> str:
-    """The door's answer to one verb line: `reply` from the remote door, the task's artifact from
-    the loopback one. Nothing else in the response is ever returned — the task's `history` holds
-    the verb line that was sent, token and all, so a response this cannot read becomes a constant,
-    never a rendering of itself."""
-    remote_reply = _dig(reply, "reply")
-    if isinstance(remote_reply, str):
-        return remote_reply
-    artifacts = _dig(reply, "result", "task", "artifacts")
-    texts = [part["text"]
-             for artifact in (artifacts if isinstance(artifacts, list) else [])
-             for part in (artifact.get("parts") if isinstance(artifact, dict) and isinstance(artifact.get("parts"), list) else [])
-             if isinstance(part, dict) and isinstance(part.get("text"), str)]
-    return "\n".join(texts).strip() or NO_ANSWER
-
-
-# The waits before each resend. A send that timed out may have been settled, so it goes again
-# under the same id, which the door answers from its record of the first (doc 73 §3.2). A
-# stalled route needs more than two tries before one loss is called the door's answer (#5974).
-RETRY_WAITS = (1.0, 2.0, 4.0, 8.0)
 
 
 SEND_TIMEOUT = 5.0
@@ -627,131 +591,6 @@ def retry_args(argv: list[str]) -> tuple[list[str], str | None]:
     return [a for a in argv if a != flags[0]], flags[0].partition("=")[2]
 
 
-def unkeyed(line: str) -> bool:
-    """The brain's `note:` and `effort:` keep no record a resend could be answered from, so they
-    are sent once. A `say:` is settled once by the door's message id (doc 73 §3.1) like every
-    keyed verb: its lost answer goes again under the id the sender printed."""
-    return line.startswith(("note:", "effort:"))
-
-
-SETTLED, UNSENT, REFUSED = "settled", "unsent", "refused"
-# What the request itself is refused for: its method or shape, or a line too long. 401, 403, 429
-# and 5xx are the credential's or the door's state, and pass; so does 404, which the remote door
-# also answers for an agent credential of another cluster (`principal.WrongCluster`), a fault
-# fixed by correcting the credential, not the line. A wrong door is the recorded-door check's.
-PERMANENT = frozenset({400, 405, 410, 413, 414, 422})
-
-
-# Refusals `remote.py` makes of a request that never fully arrived: the same request sent whole
-# again can be admitted, whatever status they carry.
-TRANSIENT = frozenset({"client left", "body did not arrive in time"})
-# The remote door's refusal of a request that carried no agent credential (`remote.py`): this
-# machine holds none for the door, which only admitting it gives.
-# remote.py writes this refusal; door_retry_test pins the two halves together.
-NO_CREDENTIAL = "an agent credential is required"
-# What the gateway answers when the silo behind it does not.
-SILO_DOWN = frozenset({502, 503, 504})
-
-
-def _refused(code: int) -> str:
-    return REFUSED if code in PERMANENT else UNSENT
-
-
-def say(line: str, timeout: float = SEND_TIMEOUT, occurrence_id: str | None = None) -> str:
-    """The door's answer to one verb line as text; `outcome` says whether it settled."""
-    return outcome(line, timeout, occurrence_id)[1]
-
-
-def outcome(line: str, timeout: float = SEND_TIMEOUT,
-            occurrence_id: str | None = None) -> tuple[str, str]:
-    """One verb line to whichever door this workspace has, and the door's answer as text.
-
-    `occurrence_id` names the write. Passing the one a previous attempt used is how a resend
-    after a lost answer is settled once rather than twice: the door answers it from its record
-    (doc 73 §3.1). The id must therefore come from something that outlives this process —
-    doc 103 — and the default is a fresh one, because a caller that does not say otherwise is
-    making a new write.
-
-    `SETTLED` only when the door dispatched the line and answered it. A failure to reach it, and a
-    refusal made before dispatch (`{"refused": …}` with no `reply`), come back as a `REJECTED …
-    again` line all the same, which is why the text cannot tell them apart (#1798): `UNSENT` is one
-    a resend may yet deliver, `REFUSED` one no resend will — a status the request itself earns,
-    not the credential or the door's state.
-    """
-    base = door_url()
-    if occurrence_id is not None and not OCCURRENCE.fullmatch(occurrence_id):
-        raise ValueError(f"an occurrence is 16 to 64 letters, digits or dashes, not {occurrence_id!r}")
-    key = occurrence_id or occurrence()
-    far = remote()
-    if far:
-        req = urllib.request.Request(f"{base}/steering/door", data=json.dumps({"text": line, "id": key}).encode(),
-                                     headers={"Content-Type": "application/json",
-                                              requestlog.HEADER: requestlog.of_key(key)}, method="POST")
-    else:
-        verb = line.split(":", 1)[0].strip() or "say"
-        msg = {"jsonrpc": "2.0", "id": "1", "method": "SendMessage",
-               "params": {"message": {"messageId": f"{verb}-{key}", "role": "ROLE_USER", "parts": [{"text": line}]}}}
-        req = urllib.request.Request(f"{base}/", data=json.dumps(msg).encode(),
-                                     headers={"Content-Type": "application/json", "A2A-Version": "1.0"}, method="POST")
-    waits = () if unkeyed(line) else RETRY_WAITS
-    for wait in (*waits, None):
-        try:
-            with send(req, timeout=timeout) as r:
-                text = answer(json.load(r))
-                return (SETTLED if text != NO_ANSWER else UNSENT), text
-        except urllib.error.HTTPError as e:  # a refusal answers 403 with its reason
-            body = e.read().decode(errors="replace")
-            try:
-                parsed = json.loads(body or "{}")
-            except ValueError:
-                parsed = None
-            # The remote door's own reason for a refusal it answers without a reply: a limit, its
-            # admission, a restart. Dropped, it reads as the door having said nothing.
-            why = parsed.get("refused") if isinstance(parsed, dict) else None
-            if _dig(parsed, "reply") is None and isinstance(why, str) and why.strip():
-                why = why.strip()
-                if why == NO_CREDENTIAL:
-                    return UNSENT, wire_up(f"the door at {base} answered {e.code}: {why}, and this machine holds none for it")
-                reason = reason_of(why)
-                state = UNSENT if (reason if reason is not None else why) in TRANSIENT else _refused(e.code)
-                if reason is not None:
-                    return state, why
-                return state, retry(f"{e.code} from the door: {why[:200]}")
-            if parsed is not None:
-                text = answer(parsed)
-                if text != NO_ANSWER:
-                    return SETTLED, text
-            # Answered without the daemon's word: the gateway in front of a remote door, or a
-            # route the daemon does not have.
-            text = body.strip() if parsed is None else ""
-            detail = f"{e.code} at {base}" + (f": {text[:200]}" if text else "")
-            if e.code == 404:
-                return _refused(e.code), wire_up(f"the door does not know this workspace ({detail})")
-            if far and e.code in SILO_DOWN:
-                if wait is None:
-                    return UNSENT, retry(f"the team's silo did not answer behind the door ({detail})")
-                print(f"door: the team's silo did not answer behind the door ({detail}); retrying",
-                      file=sys.stderr, flush=True)
-                sleep(wait)
-                continue
-            return _refused(e.code), retry(f"the door answered {detail} with no reply")
-        except ValueError as e:
-            return UNSENT, retry(f"the door at {base} did not answer: {e}")
-        except CredentialRefused as e:
-            return UNSENT, wire_up(e.reason)
-        except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
-            if not configured_door():
-                # Named before any wait: a checkout with no door to resend to is a misconfiguration
-                # the first refusal already names, not an outage to wait out (#5974).
-                return UNSENT, wire_up(f"this checkout names no STEERING_DOOR, and no loopback daemon "
-                                       f"answered at {base} ({e})")
-            if wait is None:
-                return UNSENT, retry(f"the door at {base} did not answer: {e}")
-            print(f"door: the door at {base} did not answer ({e}); resending under the same id",
-                  file=sys.stderr, flush=True)
-            sleep(wait)
-
-
 def post(target: str, body: bytes, timeout: float = SEND_TIMEOUT) -> tuple[int, str]:
     """A JSON POST to a door route (a path under this workspace's door, or a whole URL), through
     `send`, so it carries the credential a remote door requires: the skills' curl did not."""
@@ -777,18 +616,6 @@ def get(target: str, timeout: float = SEND_TIMEOUT) -> tuple[int, str]:
         return e.code, e.read().decode(errors="replace")
 
 
-def line_from(stdin: str, occurrence_id: str | None = None) -> tuple[str, str]:
-    """`--say`: one verb line from stdin to this workspace's door, as `outcome` sends it: the
-    state a caller derives its answer from — `SETTLED` for an answer that is not a refusal,
-    `UNSENT` for one the door never gave, `REFUSED` for a refusal the request itself earned —
-    with the text. A blank line is refused here, as `"blank"`."""
-    line = stdin.strip()
-    if not line:
-        return "blank", "nothing to say: the line on stdin is blank"
-    state, text = outcome(line, occurrence_id=occurrence_id)
-    return state, text
-
-
 if __name__ == "__main__":
     argv = sys.argv[1:]
     if help_requested("door", argv):
@@ -797,29 +624,6 @@ if __name__ == "__main__":
     if argv == ["--url"]:
         print(door_url())
         sys.exit(0)
-    if argv[:1] == ["--say"]:
-        # The line is read from stdin, so a lease token in it stays out of the process table.
-        # `--retry=<id>` resends under the id an earlier send printed, so a lost answer is answered
-        # from the door's record rather than written twice.
-        if len(argv) > 2:
-            sys.exit(error("door", "--say takes at most one --retry=<id> flag"))
-        retry_id = argv[1].removeprefix("--retry=") if len(argv) == 2 else None
-        if retry_id is not None and (not argv[1].startswith("--retry=") or not OCCURRENCE.fullmatch(retry_id)):
-            sys.exit(error("door", "--retry=<id> needs the id a previous send printed"))
-        key = retry_id or occurrence()
-        print(f"id {key}", file=sys.stderr)
-        line = sys.stdin.read()
-        state, text = line_from(line, key)
-        if not line.strip():
-            sys.exit(error("door", text))
-        print(text)
-        # `UNSENT`, and not one of the unkeyed lines: a line the door answered was registered,
-        # and its answer is final however it reads (#1798) — the words a resend may yet deliver
-        # are the ones worth naming the id for.
-        if state == UNSENT and not unkeyed(line.strip()):
-            # Last on stdout, so it is the line a piped reader keeps (#3303).
-            print(f"if this line may have been registered, resend with --retry={key}")
-        sys.exit(0 if state == SETTLED and not text.startswith(REJECTED) else 1)
     if argv[:1] in (["--get"], ["--post"]):
         flag = argv[0]
         if len(argv) != 2 or argv[1].startswith("--"):
@@ -847,4 +651,4 @@ if __name__ == "__main__":
         os.environ["CLAUDE_PROJECT_DIR"] = str(Path(argv[0]).resolve())
         print(door_url())
         sys.exit(0)
-    sys.exit(error("door", "name --url, --say, --get, --post, or one workspace path"))
+    sys.exit(error("door", "name --url, --get, --post, or one workspace path"))

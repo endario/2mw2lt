@@ -38,7 +38,7 @@ from typing import Iterator, NamedTuple
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import app_hook  # noqa: E402
 import delete_danger  # noqa: E402
-from shell_words import (ASSIGNMENT, KEPT, MARKS, OPAQUE, QUOTED, SHELLS, VARIABLE, Unresolvable, assigned as _assigned,  # noqa: E402
+from shell_words import (ASSIGNMENT, KEPT, MARKS, OPAQUE, OPENERS, QUOTED, SHELLS, VARIABLE, Unresolvable, assigned as _assigned,  # noqa: E402
                          command_name as _command_name, expand as _expand, segments as _segments,
                          glob_of, heredoc_scripts, mark_quoted, plain, readings, shell_script as _shell_script, unglobbed)
 
@@ -68,7 +68,6 @@ _OPTION = re.compile(r"(?:^|\s|\\[nrt]|\$\{?\w+\}?)[-\\]")  # where a word, or o
 _VARIABLE = re.compile(r"\$(?:(\w+)|\{(\w+)[^}]*\})")
 _FIND_VALUED = {"-name", "-iname", "-path", "-ipath", "-wholename", "-iwholename", "-regex", "-iregex", "-lname", "-ilname", "-newer", "-anewer",
                 "-cnewer", "-samefile", "-user", "-group", "-perm", "-size", "-type", "-maxdepth", "-mindepth", "-mtime", "-mmin", "-printf"}
-_OPENERS = {"do", "then", "else", "elif", "if", "while", "until", "{", "!"}
 # How long one command's targets are looked through, together, inside the hook's own timeout.
 _LOOK_SECONDS = 1.5
 _BRACES = re.compile(r"\{([^{}]*,[^{}]*)\}")
@@ -348,7 +347,7 @@ class _Reader:
             marked = [self._shown(word) for word in marked]
             words = [plain(word) for word in marked]
             given = self._copy()
-            while words and (words[0] in _OPENERS or ASSIGNMENT.match(marked[0])):
+            while words and (words[0] in OPENERS or ASSIGNMENT.match(marked[0])):
                 if ASSIGNMENT.match(marked[0]):
                     mark = given._shown(marked[0])
                     given._assign(*ASSIGNMENT.match(mark if OPAQUE in mark else words[0]).groups())

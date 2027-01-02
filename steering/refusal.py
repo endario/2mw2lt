@@ -183,11 +183,6 @@ def gate_forms(reason: str) -> str:
     return use("gate", reason)
 
 
-def wire_up(reason: str) -> str:
-    """Steering has seen nothing from this incarnation: `/2mw2lt:install` wires the workspace."""
-    return refuse(reason, send="/2mw2lt:install")
-
-
 def escalate(reason: str, actor: str = "the operator", to: str = "session") -> str:
     """Only `actor` can act: the reader raises it with a `recommend:` that says what is wanted."""
     return refuse(reason, hand_to=(actor, f"recommend: <session> token <t> {_prose(reason)}"), to=to)
@@ -211,13 +206,6 @@ def conforms(reply: str, to: str = "seat") -> bool:
         return bool(lines) and all(_line(line, to) for line in lines)
     except ValueError:
         return False
-
-
-def reason_of(reply: str) -> str | None:
-    """Read a conforming refusal's reason at the final remedy separator."""
-    if not conforms(reply, to="operator"):
-        return None
-    return reply[len(PREFIX):].rpartition(_SEP)[0]
 
 
 def audit(reply: str, rejected: bool = False, to: str = "seat") -> None:
